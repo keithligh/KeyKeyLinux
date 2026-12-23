@@ -190,17 +190,25 @@ static Palette resolve_palette(const KkAppearance *a) {
 }
 
 void kk_ui_highlight_rgb(const KkAppearance *appearance, unsigned *r, unsigned *g, unsigned *b) {
+    kk_ui_palette_rgb(appearance, "highlight", r, g, b);
+}
+
+void kk_ui_palette_rgb(const KkAppearance *appearance, const char *role, unsigned *r, unsigned *g, unsigned *b) {
     KkAppearance fallback;
     const KkAppearance *a = appearance;
+    Rgba color;
     if (!a) {
         memset(&fallback, 0, sizeof(fallback));
         snprintf(fallback.theme_mode, sizeof(fallback.theme_mode), "Auto");
         a = &fallback;
     }
     Palette p = resolve_palette(a);
-    if (r) *r = (unsigned)(p.hi.r * 255.0 + 0.5);
-    if (g) *g = (unsigned)(p.hi.g * 255.0 + 0.5);
-    if (b) *b = (unsigned)(p.hi.b * 255.0 + 0.5);
+    color = p.hi;
+    if (role && !strcmp(role, "background")) color = p.bg;
+    else if (role && !strcmp(role, "text")) color = p.fg;
+    if (r) *r = (unsigned)(color.r * 255.0 + 0.5);
+    if (g) *g = (unsigned)(color.g * 255.0 + 0.5);
+    if (b) *b = (unsigned)(color.b * 255.0 + 0.5);
 }
 
 static void set_rgba(cairo_t *cr, Rgba c) {

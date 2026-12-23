@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.55"
+#define KEYKEY_APP_VERSION "1.0.56"
 
 typedef struct {
     char name[128];
@@ -823,6 +823,8 @@ static void ensure_combo_id(PrefsApp *app, GtkWidget *combo, const char *id, con
 static void fill_reverse_combo(PrefsApp *app);
 static void load_color(PrefsApp *app, GtkWidget *preset, GtkWidget *entry, const char *value);
 static void sync_color_preset(PrefsApp *app, GtkWidget *preset, const char *value);
+static void fill_preview_appearance(PrefsApp *app, KkAppearance *out);
+static void apply_color_button(PrefsApp *app, GtkWidget *btn, const char *value);
 static void refresh_generic_list(PrefsApp *app);
 static void load_generic_pane(PrefsApp *app);
 static void refresh_phrases(PrefsApp *app);
@@ -1169,13 +1171,11 @@ static void on_color_preset(GtkComboBox *box, gpointer data) {
     if (app->suppress) return;
     GtkWidget *entry = (GtkWidget *)g_object_get_data(G_OBJECT(box), "kk-entry");
     const char *id = gtk_combo_box_get_active_id(box);
-    if (entry && id) gtk_entry_set_text(GTK_ENTRY(entry), id);
+    if (entry) gtk_entry_set_text(GTK_ENTRY(entry), id ? id : "");
     GtkWidget *btn = (GtkWidget *)g_object_get_data(G_OBJECT(box), "kk-color");
-    if (btn && id && id[0]) {
-        GdkRGBA rgba;
-        if (gdk_rgba_parse(&rgba, id)) gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(btn), &rgba);
-    }
+    apply_color_button(app, btn, id ? id : "");
     mark_dirty(app);
+    refresh_preview(app);
 }
 
 static void on_color_button(GtkColorButton *btn, gpointer data) {
@@ -1220,19 +1220,37 @@ static void sync_color_preset(PrefsApp *app, GtkWidget *preset, const char *valu
     }
 }
 
-static void apply_color_button(GtkWidget *btn, const char *value) {
-    if (!btn || !value || !value[0]) return;
-    GdkRGBA rgba;
+static void apply_color_button(PrefsApp *app, GtkWidget *btn, const char *value) {
+    if (!btn) return;
+    GdkRGBA rgba = {0.5, 0.5, 0.5, 1.0};
     unsigned r = 0, g = 0, b = 0;
-    if (kk_linux_parse_candidate_color(value, &r, &g, &b)) {
+    if (value && value[0] && kk_linux_parse_candidate_color(value, &r, &g, &b)) {
         rgba.red = r / 255.0;
         rgba.green = g / 255.0;
         rgba.blue = b / 255.0;
         rgba.alpha = 1.0;
-        gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(btn), &rgba);
-    } else if (gdk_rgba_parse(&rgba, value)) {
-        gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(btn), &rgba);
+    } else if (value && value[0] && gdk_rgba_parse(&rgba, value)) {
+        /* keep parsed rgba */
+    } else if (app) {
+        KkAppearance appearance;
+        const char *role = "highlight";
+        fill_preview_appearance(app, &appearance);
+        if (btn == app->bg_btn) {
+            role = "background";
+            appearance.background_color[0] = 0;
+        } else if (btn == app->fg_btn) {
+            role = "text";
+            appearance.text_color[0] = 0;
+        } else {
+            appearance.highlight_color[0] = 0;
+        }
+        kk_ui_palette_rgb(&appearance, role, &r, &g, &b);
+        rgba.red = r / 255.0;
+        rgba.green = g / 255.0;
+        rgba.blue = b / 255.0;
+        rgba.alpha = 1.0;
     }
+    gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(btn), &rgba);
 }
 
 static void on_color_entry_changed(GtkEditable *editable, gpointer data) {
@@ -1243,7 +1261,7 @@ static void on_color_entry_changed(GtkEditable *editable, gpointer data) {
     int saved = app->suppress;
     app->suppress = 1;
     sync_color_preset(app, preset, text);
-    if (preset) apply_color_button((GtkWidget *)g_object_get_data(G_OBJECT(preset), "kk-color"), text);
+    if (preset) apply_color_button(app, (GtkWidget *)g_object_get_data(G_OBJECT(preset), "kk-color"), text);
     app->suppress = saved;
     mark_dirty(app);
     refresh_preview(app);
@@ -1255,7 +1273,7 @@ static void load_color(PrefsApp *app, GtkWidget *preset, GtkWidget *entry, const
     gtk_entry_set_text(GTK_ENTRY(entry), norm);
     gtk_entry_set_placeholder_text(GTK_ENTRY(entry), prefs_t(app, "預設", "默认", "Auto"));
     sync_color_preset(app, preset, norm);
-    apply_color_button((GtkWidget *)g_object_get_data(G_OBJECT(preset), "kk-color"), norm);
+    apply_color_button(app, (GtkWidget *)g_object_get_data(G_OBJECT(preset), "kk-color"), norm);
 }
 
 static void fill_charset_combo(PrefsApp *app, GtkWidget *combo) {
@@ -1790,7 +1808,7 @@ static int save_all(PrefsApp *app) {
         char msg[320];
         snprintf(msg, sizeof(msg),
                  prefs_t(app, "無法儲存設定：%s", "无法保存设置：%s", "Failed to save preferences: %s"),
-                 strerror(errno));
+                 g_strerror(errno));
         set_prefs_error(app, msg);
         return 0;
     }
@@ -2458,13 +2476,6 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
                                                     GTK_WINDOW(app->window), GTK_DIALOG_MODAL,
                                                     prefs_t(app, "取消", "取消", "Cancel"), GTK_RESPONSE_CANCEL,
                                                     prefs_t(app, "儲存", "保存", "Save"), GTK_RESPONSE_ACCEPT, NULL);
-    char headline[256];
-    snprintf(headline, sizeof(headline), "%s %s",
-             prefs_t(app, "編輯詞彙讀音：", "编辑词汇读音：", "Edit Phrase Reading:"),
-             phrase ? phrase : "");
-    GtkWidget *head = gtk_label_new(headline);
-    gtk_widget_set_halign(head, GTK_ALIGN_START);
-    gtk_label_set_markup(GTK_LABEL(head), g_markup_printf_escaped("<b>%s</b>", headline));
     GtkWidget *entry = gtk_entry_new();
     gtk_entry_set_text(GTK_ENTRY(entry), reading ? reading : "");
     gtk_entry_set_placeholder_text(GTK_ENTRY(entry), prefs_t(app,
@@ -2472,9 +2483,11 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
         "读音（保留 粵: / 粵调: / 粵耶: 或注音）",
         "Reading (e.g. 粵: / 粵調: / 粵耶: or Bopomofo)"));
     gtk_widget_set_size_request(entry, 340, -1);
-    gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), head, FALSE, FALSE, 8);
+    gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
+    gtk_entry_set_activates_default(GTK_ENTRY(entry), TRUE);
     gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), entry, FALSE, FALSE, 8);
     gtk_widget_show_all(dialog);
+    gtk_widget_grab_focus(entry);
     while (phrase) {
         gint resp = gtk_dialog_run(GTK_DIALOG(dialog));
         if (resp != GTK_RESPONSE_ACCEPT) break;
@@ -3812,14 +3825,27 @@ static char *read_text_file(const char *path) {
     return buf;
 }
 
+static void first_existing_path(char *out, size_t out_len, const char *a, const char *b, const char *c) {
+    const char *cands[] = { a, b, c, NULL };
+    for (int i = 0; cands[i]; i++) {
+        if (cands[i][0] && access(cands[i], F_OK) == 0) {
+            snprintf(out, out_len, "%s", cands[i]);
+            return;
+        }
+    }
+    snprintf(out, out_len, "%s", c && c[0] ? c : (b && b[0] ? b : (a ? a : "")));
+}
+
 static void on_show_notices(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
+    char license_txt[4200], license_plain[4200], notices_data[4200];
     char license_path[4200], notices_path[4200];
-    snprintf(license_path, sizeof(license_path), "%s/LICENSE", app->sess.data_dir);
-    snprintf(notices_path, sizeof(notices_path), "%s/THIRD_PARTY_NOTICES.md", app->sess.data_dir);
-    if (access(license_path, F_OK) != 0) snprintf(license_path, sizeof(license_path), "/usr/share/doc/keykey/copyright");
-    if (access(notices_path, F_OK) != 0) snprintf(notices_path, sizeof(notices_path), "/usr/share/doc/keykey/THIRD_PARTY_NOTICES.md");
+    snprintf(license_txt, sizeof(license_txt), "%s/LICENSE.txt", app->sess.data_dir);
+    snprintf(license_plain, sizeof(license_plain), "%s/LICENSE", app->sess.data_dir);
+    snprintf(notices_data, sizeof(notices_data), "%s/THIRD_PARTY_NOTICES.md", app->sess.data_dir);
+    first_existing_path(license_path, sizeof(license_path), license_txt, license_plain, "/usr/share/doc/keykey/copyright");
+    first_existing_path(notices_path, sizeof(notices_path), notices_data, "/usr/share/doc/keykey/THIRD_PARTY_NOTICES.md", NULL);
     char *license = read_text_file(license_path);
     char *notices = read_text_file(notices_path);
     GtkWidget *dialog = gtk_dialog_new_with_buttons("MIT License & Third-Party Notices",
