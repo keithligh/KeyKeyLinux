@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="text/x-cin">
+    <comment>Chinese input method table</comment>
+    <comment xml:lang="zh_HK">中文輸入法碼表</comment>
+    <glob pattern="*.cin"/>
+    <glob pattern="*.CIN"/>
+  </mime-type>
+</mime-info>

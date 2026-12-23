@@ -31,7 +31,8 @@ mkdir -p \
   "$STAGE/usr/share/ibus/component" \
   "$STAGE/usr/share/icons/hicolor/scalable/apps" \
   "$STAGE/etc/xdg/autostart" \
-  "$STAGE/usr/share/doc/keykey"
+  "$STAGE/usr/share/doc/keykey" \
+  "$STAGE/usr/share/mime/packages"
 
 install -m 0755 "$ROOT_DIR/build/keykey-cli" "$STAGE/usr/bin/keykey-cli"
 install -m 0755 "$ROOT_DIR/build/keykey-pad" "$STAGE/usr/bin/keykey-pad"
@@ -48,6 +49,9 @@ install -m 0644 "$ROOT_DIR/Linux/data/keykey-setup-autostart.desktop" "$STAGE/et
 install -m 0644 "$ROOT_DIR/Linux/data/keykey.svg" "$STAGE/usr/share/icons/hicolor/scalable/apps/keykey.svg"
 install -m 0644 "$ROOT_DIR/README.md" "$STAGE/usr/share/doc/keykey/README.md"
 install -m 0644 "$ROOT_DIR/LICENSE" "$STAGE/usr/share/doc/keykey/copyright"
+install -m 0644 "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$STAGE/usr/share/doc/keykey/THIRD_PARTY_NOTICES.md"
+install -m 0644 "$ROOT_DIR/Linux/data/keykey-preferences.desktop" "$STAGE/usr/share/applications/keykey-preferences.desktop"
+install -m 0644 "$ROOT_DIR/Linux/data/keykey-cin.xml" "$STAGE/usr/share/mime/packages/keykey-cin.xml"
 sed "s|@LIBEXECDIR@|/usr/libexec|g" "$ROOT_DIR/Linux/data/keykey.xml.in" > "$STAGE/usr/share/ibus/component/keykey.xml"
 sed "s|@ARCH@|$ARCH|g" "$ROOT_DIR/Packaging/ubuntu/debian/control" > "$STAGE/DEBIAN/control"
 install -m 0755 "$ROOT_DIR/Packaging/ubuntu/debian/postinst" "$STAGE/DEBIAN/postinst"

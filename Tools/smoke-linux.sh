@@ -33,4 +33,14 @@ echo "$UX" | grep -q "symbol_panel=1" || fail "symbol panel missing from UX cont
 echo "$UX" | grep -q "punctuation_keyboard=1" || fail "punctuation keyboard missing from UX contract"
 echo "$UX" | grep -q "ssot=KeyKeyMac+KeyKeyWin" || fail "UX SSOT is not KeyKeyMac+KeyKeyWin"
 
+assoc_ok="$(mktemp /tmp/keykey-assoc-ok-XXXX)"
+assoc_bad="$(mktemp /tmp/keykey-assoc-bad-XXXX)"
+printf '唔 該,該晒\n傾 偈\n' > "$assoc_ok"
+printf '' > "$assoc_bad"
+"$CLI" --parse-assoc "$assoc_ok" | grep -q "heads=2 tails=3" || fail "custom associated-phrase parser rejected a valid table"
+if "$CLI" --parse-assoc "$assoc_bad" >/dev/null 2>&1; then
+  fail "custom associated-phrase parser accepted an empty table"
+fi
+rm -f "$assoc_ok" "$assoc_bad"
+
 echo "SMOKE OK"

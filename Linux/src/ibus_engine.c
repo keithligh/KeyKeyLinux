@@ -14,6 +14,7 @@ typedef struct _KeyKeyEngine {
     KkLinuxSession sess;
     KkUiHost *ui;
     int ready;
+    int secure;
 } KeyKeyEngine;
 
 typedef struct _KeyKeyEngineClass {
@@ -180,10 +181,18 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
     if (!engine->ready) {
         return FALSE;
     }
+    if (engine->secure) {
+        return FALSE;
+    }
     ensure_ui(engine);
     int is_release = (state & IBUS_RELEASE_MASK) ? 1 : 0;
+    if (!is_release && engine->ui && kk_ui_symbols_visible(engine->ui)) {
+        if (kk_ui_handle_symbol_key(engine->ui, keyval, state)) {
+            return TRUE;
+        }
+    }
     if (!is_release && engine->ui && kk_ui_punctuation_visible(engine->ui)) {
-        const char *glyph = kk_ui_punctuation_for_key(keyval);
+        const char *glyph = kk_ui_punctuation_for_key(engine->ui, keyval);
         if (glyph) {
             KkSnapshot snap;
             kk_snapshot_init(&snap);
@@ -311,6 +320,16 @@ static void keykey_engine_finalize(GObject *object) {
     G_OBJECT_CLASS(keykey_engine_parent_class)->finalize(object);
 }
 
+static void keykey_engine_set_content_type(IBusEngine *ibus, guint purpose, guint hints) {
+    (void)hints;
+    KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
+    engine->secure = (purpose == IBUS_INPUT_PURPOSE_PASSWORD || purpose == IBUS_INPUT_PURPOSE_PIN);
+    if (engine->secure && engine->ui) {
+        kk_ui_hide_transient(engine->ui);
+        kk_ui_set_focused(engine->ui, 0);
+    }
+}
+
 static void keykey_engine_class_init(KeyKeyEngineClass *klass) {
     IBusEngineClass *engine_class = IBUS_ENGINE_CLASS(klass);
     GObjectClass *object_class = G_OBJECT_CLASS(klass);
@@ -321,6 +340,7 @@ static void keykey_engine_class_init(KeyKeyEngineClass *klass) {
     engine_class->candidate_clicked = keykey_engine_candidate_clicked;
     engine_class->page_up = keykey_engine_page_up;
     engine_class->page_down = keykey_engine_page_down;
+    engine_class->set_content_type = keykey_engine_set_content_type;
     object_class->finalize = keykey_engine_finalize;
 }
 

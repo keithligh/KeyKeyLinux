@@ -152,6 +152,9 @@ int  kk_linux_phrase_count(KkLinuxSession *sess);
 int  kk_linux_phrase_row(KkLinuxSession *sess, int index, char **phrase, char **reading);
 int  kk_linux_phrase_add(KkLinuxSession *sess, const char *phrase, const char *reading);
 int  kk_linux_phrase_delete(KkLinuxSession *sess, int index);
+int  kk_linux_phrase_delete_phrase(KkLinuxSession *sess, const char *phrase, const char *reading);
+int  kk_linux_set_reverse_lookup(KkLinuxSession *sess, const char *identifier);
+char *kk_linux_active_reverse_lookup(KkLinuxSession *sess);
 int  kk_linux_phrase_import(KkLinuxSession *sess, const char *path);
 int  kk_linux_phrase_export(KkLinuxSession *sess, const char *path);
 char *kk_linux_phrase_reading_for_char(KkLinuxSession *sess, const char *ch);
@@ -159,6 +162,9 @@ int  kk_linux_exclusion_count(KkLinuxSession *sess);
 int  kk_linux_exclusion_row(KkLinuxSession *sess, int index, char **phrase, char **reading);
 int  kk_linux_exclusion_add(KkLinuxSession *sess, const char *phrase, const char *reading);
 int  kk_linux_exclusion_remove(KkLinuxSession *sess, const char *phrase, const char *reading);
+int  kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
+                                 char **normalized, int *heads, int *tails,
+                                 char *err, size_t err_len);
 
 #ifdef __cplusplus
 }

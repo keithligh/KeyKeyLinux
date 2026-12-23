@@ -8,7 +8,8 @@
 static void usage(void) {
     fprintf(stderr,
             "Usage: keykey-cli [--data-dir DIR] [--user-dir DIR] [--im ID] --keys STRING\n"
-            "       keykey-cli --list-ims\n");
+            "       keykey-cli --list-ims\n"
+            "       keykey-cli --parse-assoc FILE\n");
 }
 
 int main(int argc, char **argv) {
@@ -16,6 +17,7 @@ int main(int argc, char **argv) {
     const char *user_dir = NULL;
     const char *im = NULL;
     const char *keys = NULL;
+    const char *assoc_path = NULL;
     int list_ims = 0;
 
     for (int i = 1; i < argc; i++) {
@@ -29,6 +31,8 @@ int main(int argc, char **argv) {
             keys = argv[++i];
         } else if (!strcmp(argv[i], "--list-ims")) {
             list_ims = 1;
+        } else if (!strcmp(argv[i], "--parse-assoc") && i + 1 < argc) {
+            assoc_path = argv[++i];
         } else if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
             usage();
             return 0;
@@ -36,6 +40,32 @@ int main(int argc, char **argv) {
             usage();
             return 2;
         }
+    }
+
+    if (assoc_path) {
+        FILE *f = fopen(assoc_path, "rb");
+        if (!f) {
+            fprintf(stderr, "cannot open %s\n", assoc_path);
+            return 1;
+        }
+        fseek(f, 0, SEEK_END);
+        long n = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        unsigned char *buf = (unsigned char *)malloc(n > 0 ? (size_t)n : 1);
+        size_t got = (buf && n > 0) ? fread(buf, 1, (size_t)n, f) : 0;
+        fclose(f);
+        char *normalized = NULL;
+        int heads = 0, tails = 0;
+        char err[256] = {0};
+        int rc = kk_linux_parse_custom_assoc(buf, got, &normalized, &heads, &tails, err, sizeof(err));
+        free(buf);
+        if (rc != 0) {
+            fprintf(stderr, "%s\n", err);
+            return 1;
+        }
+        printf("heads=%d tails=%d\n%s", heads, tails, normalized);
+        free(normalized);
+        return 0;
     }
 
     KkLinuxSession sess;

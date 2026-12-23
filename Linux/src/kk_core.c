@@ -1127,6 +1127,24 @@ int kk_linux_phrase_delete(KkLinuxSession *sess, int index) {
     return kk_phrase_delete_row((const uint8_t *)path, strlen(path), index);
 }
 
+int kk_linux_phrase_delete_phrase(KkLinuxSession *sess, const char *phrase, const char *reading) {
+    char path[4200];
+    kk_linux_phrase_db_path(sess, path, sizeof(path));
+    return kk_phrase_delete_phrase(
+        (const uint8_t *)path, strlen(path),
+        (const uint8_t *)phrase, strlen(phrase),
+        (const uint8_t *)reading, strlen(reading));
+}
+
+int kk_linux_set_reverse_lookup(KkLinuxSession *sess, const char *identifier) {
+    const char *id = identifier ? identifier : "";
+    return kk_runtime_set_reverse_lookup(sess->runtime, (const uint8_t *)id, strlen(id));
+}
+
+char *kk_linux_active_reverse_lookup(KkLinuxSession *sess) {
+    return kk_bytes_to_cstr(kk_runtime_active_reverse_lookup(sess->runtime));
+}
+
 int kk_linux_phrase_import(KkLinuxSession *sess, const char *path) {
     char db[4200];
     kk_linux_phrase_db_path(sess, db, sizeof(db));
