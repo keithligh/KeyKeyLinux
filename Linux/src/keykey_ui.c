@@ -585,6 +585,7 @@ static void on_menu_float(GtkCheckMenuItem *item, gpointer data) {
     kk_linux_plist_write(plist);
     kk_linux_plist_close(plist);
     kk_linux_reload(ui->sess);
+    kk_linux_signal_config_reload(ui->sess->user_dir);
     kk_ui_refresh_appearance(ui);
     kk_ui_set_focused(ui, ui->focused);
 }
@@ -828,8 +829,8 @@ static gboolean on_bar_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
             set_rgba(cr, pal.pill);
             cairo_fill(cr);
             int tw = 0, th = 0;
-            measure_text(label, "Sans Semibold 12", &tw, &th);
-            draw_text(cr, label, "Sans Semibold 12", pal.pill_fg,
+            measure_text(label, "Sans Semibold 11.5", &tw, &th);
+            draw_text(cr, label, "Sans Semibold 11.5", pal.pill_fg,
                       ui->bar_im.x + (ui->bar_im.w - tw) * 0.5, ui->bar_im.y + (ui->bar_im.h - th) * 0.5);
         }
     }
@@ -1352,6 +1353,8 @@ static void ensure_punct(KkUiHost *ui) {
     gtk_window_set_title(GTK_WINDOW(ui->punct), ui_t(ui, "標點符號鍵盤", "标点符号键盘", "Punctuation Keyboard"));
     gtk_window_set_keep_above(GTK_WINDOW(ui->punct), TRUE);
     gtk_window_set_accept_focus(GTK_WINDOW(ui->punct), FALSE);
+    gtk_window_set_skip_taskbar_hint(GTK_WINDOW(ui->punct), TRUE);
+    gtk_window_set_skip_pager_hint(GTK_WINDOW(ui->punct), TRUE);
     gtk_window_set_type_hint(GTK_WINDOW(ui->punct), GDK_WINDOW_TYPE_HINT_UTILITY);
     gtk_window_set_default_size(GTK_WINDOW(ui->punct), 576, 184);
     gtk_window_set_resizable(GTK_WINDOW(ui->punct), FALSE);
@@ -1473,6 +1476,8 @@ static void ensure_symbols(KkUiHost *ui) {
     gtk_window_set_resizable(GTK_WINDOW(ui->symbols), FALSE);
     gtk_window_set_keep_above(GTK_WINDOW(ui->symbols), TRUE);
     gtk_window_set_accept_focus(GTK_WINDOW(ui->symbols), FALSE);
+    gtk_window_set_skip_taskbar_hint(GTK_WINDOW(ui->symbols), TRUE);
+    gtk_window_set_skip_pager_hint(GTK_WINDOW(ui->symbols), TRUE);
     gtk_window_set_type_hint(GTK_WINDOW(ui->symbols), GDK_WINDOW_TYPE_HINT_UTILITY);
     g_signal_connect(ui->symbols, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete), NULL);
     g_signal_connect(ui->symbols, "key-press-event", G_CALLBACK(on_symbols_key), ui);

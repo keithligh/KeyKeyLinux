@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.36"
+#define KEYKEY_APP_VERSION "1.0.37"
 
 typedef struct {
     char name[128];
@@ -3052,7 +3052,7 @@ static GtkWidget *build_generic(PrefsApp *app) {
     gtk_widget_set_name(app->generic_error, "kk-generic-error");
     {
         GtkCssProvider *css = gtk_css_provider_new();
-        gtk_css_provider_load_from_data(css, "#kk-generic-error { color: #c0392b; }", -1, NULL);
+        gtk_css_provider_load_from_data(css, "#kk-generic-error { color: #c0392b; font-size: smaller; }", -1, NULL);
         gtk_style_context_add_provider(gtk_widget_get_style_context(app->generic_error),
                                        GTK_STYLE_PROVIDER(css),
                                        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -3684,7 +3684,7 @@ static void on_update_child(GPid pid, gint status, gpointer data) {
                 snprintf(http, sizeof(http), "HTTP %s", code);
                 set_update_failed(app, http);
             } else {
-                set_update_failed(app, "Unable to reach GitHub Releases.");
+                set_update_failed(app, prefs_t(app, "無法連線 GitHub Releases。", "无法连线 GitHub Releases。", "Unable to reach GitHub Releases."));
             }
         }
         unlink(job->json_path);
@@ -4170,9 +4170,10 @@ int main(int argc, char **argv) {
     {
         GtkCssProvider *css = gtk_css_provider_new();
         gtk_css_provider_load_from_data(css,
-            "#kk-save-error { color: #c0392b; }"
+            "#kk-save-error { color: #c0392b; font-size: smaller; }"
             "#kk-save-banner { background-color: rgba(192, 57, 43, 0.08); padding: 6px 14px; }"
-            "#kk-tab:checked { background-color: rgba(53, 132, 228, 0.18); border-radius: 7px; }",
+            "#kk-tab:checked { background-color: rgba(53, 132, 228, 0.18); border-radius: 7px; }"
+            "#kk-tab:checked label { font-weight: 600; font-size: 11pt; }",
             -1, NULL);
         gtk_style_context_add_provider(gtk_widget_get_style_context(app.error),
                                        GTK_STYLE_PROVIDER(css),

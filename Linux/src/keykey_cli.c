@@ -240,6 +240,19 @@ int main(int argc, char **argv) {
         }
         sess.full_width = 0;
         if (kk_linux_is_sc(&sess)) kk_linux_toggle_sc(&sess);
+        g = kk_linux_plist_open(&sess, NULL);
+        kk_linux_plist_set(g, "ChineseConverterToggleKey", "s");
+        kk_linux_plist_write(g);
+        kk_linux_plist_close(g);
+        kk_linux_reload(&sess);
+        kk_linux_handle_key_ex(&sess, 's', 39, 12, 0, &snap);
+        if (!snap.composing_text || !snap.composing_text[0]) {
+            fprintf(stderr, "parity-selftest: Ctrl+Alt+S cleared composing snapshot\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        if (kk_linux_is_sc(&sess)) kk_linux_toggle_sc(&sess);
         kk_linux_handle_key_ex(&sess, '.', 60, 12, 0, &snap);
         if (!snap.open_symbol_window || !snap.composing_text || !snap.composing_text[0]) {
             fprintf(stderr, "parity-selftest: Ctrl+Alt+. cleared composing snapshot\n");

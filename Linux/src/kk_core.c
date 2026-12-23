@@ -490,6 +490,7 @@ static uint32_t us_ansi_from_keycode(uint32_t keycode, int shift);
 static int should_pass_through_when_idle(uint32_t keyval, int ctrl, int alt, int shift, int full_width);
 static void flush_residue_and_clear(KkLinuxSession *sess, KkSnapshot *out);
 static int dismiss_associated_into(KkLinuxSession *sess, KkSnapshot *out);
+static void cancel_shift_tap(KkLinuxSession *sess);
 
 void kk_linux_handle_key(KkLinuxSession *sess,
                          uint32_t keyval,
@@ -654,8 +655,9 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
     }
 
     if (ctrl && alt && key_matches_shortcut(keyval, appearance.chinese_converter_toggle_key)) {
-        kk_runtime_toggle_sc(sess->runtime);
-        kk_snapshot_decode(kk_session_snapshot(sess->session, sess->runtime, 1), out);
+        cancel_shift_tap(sess);
+        kk_linux_snapshot(sess, 1, out);
+        kk_linux_toggle_sc(sess);
         out->handled = 1;
         out->state_changed = 1;
         toast_simp(sess, out);
