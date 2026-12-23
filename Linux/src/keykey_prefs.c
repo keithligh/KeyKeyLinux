@@ -274,15 +274,37 @@ static const char *combo_id(GtkWidget *combo) {
     return id ? id : "";
 }
 
+static const char *prefs_builtin_cin_name(PrefsApp *app, const char *id) {
+    if (!id) return NULL;
+    if (!strcmp(id, "Generic-Relaxhk-cin")) return prefs_t(app, "鬆馳粵拼", "松驰粤拼", "RelaxHK Cantonese (鬆馳粵拼)");
+    if (!strcmp(id, "Generic-NewYale-cin")) return prefs_t(app, "新耶魯", "新耶鲁", "NewYale Cantonese (新耶魯)");
+    if (!strcmp(id, "Generic-simplex-cin")) return prefs_t(app, "速成三代", "速成三代", "Quick 3");
+    if (!strcmp(id, "Generic-cj-cin")) return prefs_t(app, "倉頡三代", "仓颉三代", "Cangjie 3");
+    if (!strcmp(id, "Generic-simplex5-hk-cin")) return prefs_t(app, "速成五代（香港）", "速成五代（香港）", "Quick 5 (HK)");
+    if (!strcmp(id, "Generic-cj5-hk-cin")) return prefs_t(app, "倉頡五代（香港）", "仓颉五代（香港）", "Cangjie 5 (HK)");
+    if (!strcmp(id, "Generic-stroke5-cin")) return prefs_t(app, "五筆畫", "五笔画", "5-Stroke");
+    return NULL;
+}
+
 static void prefs_localize_mod_names(PrefsApp *app) {
     for (int i = 0; i < app->mod_count; i++) {
         char localized[128];
         kk_linux_localize_im_name(app->mods[i].identifier, app->mods[i].localized_name, app->ui_lang_code,
                                   localized, sizeof(localized));
         snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s", localized);
-        if (!strcmp(app->mods[i].identifier, "SmartMandarin")) {
+        const char *cin_name = prefs_builtin_cin_name(app, app->mods[i].identifier);
+        if (cin_name) {
+            snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s", cin_name);
+        }
+        if (!strcmp(app->mods[i].identifier, "SmartCantonese")) {
+            snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
+                     prefs_t(app, "智慧粵語", "智慧粤语", "Smart Cantonese"));
+        } else if (!strcmp(app->mods[i].identifier, "SmartMandarin")) {
             snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
                      prefs_t(app, "智慧注音", "智慧注音", "Smart Phonetic"));
+        } else if (!strcmp(app->mods[i].identifier, "TraditionalMandarin")) {
+            snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
+                     prefs_t(app, "傳統注音", "传统注音", "Traditional Phonetic"));
         }
         if (app->mod_checks[i]) {
             gtk_button_set_label(GTK_BUTTON(app->mod_checks[i]), app->mods[i].localized_name);
@@ -405,6 +427,7 @@ static void on_phrase_row(GtkTreeView *tv, GtkTreePath *path, GtkTreeViewColumn 
 static GtkWidget *scrolled(GtkWidget *child);
 static void on_assoc_mode_changed(GtkComboBox *box, gpointer data);
 static void on_sx_assoc_mode_changed(GtkComboBox *box, gpointer data);
+static void sync_generic_stroke_visibility(PrefsApp *app);
 static void set_phrase_status(PrefsApp *app, const char *text);
 static void ensure_combo_id(PrefsApp *app, GtkWidget *combo, const char *id, const char *kind);
 
@@ -457,6 +480,7 @@ static void on_ui_lang_changed(GtkComboBox *box, gpointer data) {
         gtk_widget_show_all(app->notebook);
         refresh_snips(app);
         refresh_assoc_status(app);
+        sync_generic_stroke_visibility(app);
         app->suppress = 0;
     }
     mark_dirty(app);
@@ -698,6 +722,7 @@ static GtkWidget *build_about(PrefsApp *app);
 static void load_cj_pane(PrefsApp *app);
 static void refresh_generic_list(PrefsApp *app);
 static void load_generic_pane(PrefsApp *app);
+static void sync_generic_stroke_visibility(PrefsApp *app);
 static void refresh_phrases(PrefsApp *app);
 static void refresh_phrase_actions(PrefsApp *app);
 static void refresh_snips(PrefsApp *app);
@@ -1191,8 +1216,15 @@ static void refresh_generic_list(PrefsApp *app) {
     for (int i = 0; i < n && app->generic_count < MAX_GENERIC; i++) {
         if (strncmp(ims[i].identifier, "Generic-", 8) != 0) continue;
         snprintf(app->generic_ids[app->generic_count], 128, "%s", ims[i].identifier);
-        kk_linux_localize_im_name(ims[i].identifier, ims[i].localized_name, app->ui_lang_code,
-                                  app->generic_names[app->generic_count], sizeof(app->generic_names[app->generic_count]));
+        {
+            const char *cin_name = prefs_builtin_cin_name(app, ims[i].identifier);
+            if (cin_name) {
+                snprintf(app->generic_names[app->generic_count], sizeof(app->generic_names[app->generic_count]), "%s", cin_name);
+            } else {
+                kk_linux_localize_im_name(ims[i].identifier, ims[i].localized_name, app->ui_lang_code,
+                                          app->generic_names[app->generic_count], sizeof(app->generic_names[app->generic_count]));
+            }
+        }
         app->generic_builtin[app->generic_count] = is_builtin_generic(ims[i].identifier);
         app->generic_count++;
     }
@@ -1205,6 +1237,12 @@ static void refresh_generic_list(PrefsApp *app) {
                            app->generic_builtin[i] ? "" : prefs_t(app, "自訂", "自定义", "Custom"), -1);
     }
     if (app->generic_sel >= app->generic_count) app->generic_sel = 0;
+    if (app->generic_sel < 0) app->generic_sel = 0;
+    if (app->generic_list && app->generic_count > 0) {
+        GtkTreePath *path = gtk_tree_path_new_from_indices(app->generic_sel, -1);
+        gtk_tree_selection_select_path(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->generic_list)), path);
+        gtk_tree_path_free(path);
+    }
     if (app->generic_rm) {
         gtk_widget_set_sensitive(app->generic_rm,
                                  app->generic_sel >= 0 && app->generic_sel < app->generic_count &&
@@ -1241,6 +1279,13 @@ static void load_generic_pane(PrefsApp *app) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_numpad), kk_linux_plist_get_bool(gp, "UseNumpadStrokeKeys", 0));
     kk_linux_plist_close(gp);
     app->suppress = 0;
+}
+
+static void sync_generic_stroke_visibility(PrefsApp *app) {
+    int stroke = app->generic_count > 0 && app->generic_sel >= 0 && app->generic_sel < app->generic_count &&
+                 !strcmp(app->generic_ids[app->generic_sel], "Generic-stroke5-cin");
+    if (app->stroke_box) gtk_widget_set_visible(app->stroke_box, stroke);
+    if (app->stroke_frame) gtk_widget_set_visible(app->stroke_frame, stroke);
 }
 
 static void on_generic_sel(GtkTreeSelection *sel, gpointer data) {
@@ -3649,8 +3694,7 @@ int main(int argc, char **argv) {
     if (check_update) {
         on_check_update(NULL, &app);
     }
-    gtk_widget_set_visible(app.stroke_box, app.generic_count && !strcmp(app.generic_ids[app.generic_sel], "Generic-stroke5-cin"));
-    if (app.stroke_frame) gtk_widget_set_visible(app.stroke_frame, app.generic_count && !strcmp(app.generic_ids[app.generic_sel], "Generic-stroke5-cin"));
+    sync_generic_stroke_visibility(&app);
     gtk_main();
     if (app.sandbox_ui) kk_ui_destroy(app.sandbox_ui);
     kk_linux_session_close(&app.sess);
