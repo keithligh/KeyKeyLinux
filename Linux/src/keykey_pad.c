@@ -302,6 +302,14 @@ static void on_destroy(GtkWidget *widget, gpointer data) {
     gtk_main_quit();
 }
 
+static gboolean on_pad_focus(GtkWidget *widget, GdkEventFocus *event, gpointer data) {
+    (void)widget;
+    PadApp *app = (PadApp *)data;
+    if (!app->ui) return FALSE;
+    kk_ui_set_focused(app->ui, event->in ? 1 : 0);
+    return FALSE;
+}
+
 int main(int argc, char **argv) {
     gtk_init(&argc, &argv);
 
@@ -321,6 +329,8 @@ int main(int argc, char **argv) {
     g_signal_connect(app.window, "destroy", G_CALLBACK(on_destroy), &app);
     g_signal_connect(app.window, "key-press-event", G_CALLBACK(on_key), &app);
     g_signal_connect(app.window, "key-release-event", G_CALLBACK(on_key), &app);
+    g_signal_connect(app.window, "focus-in-event", G_CALLBACK(on_pad_focus), &app);
+    g_signal_connect(app.window, "focus-out-event", G_CALLBACK(on_pad_focus), &app);
 
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
     gtk_container_set_border_width(GTK_CONTAINER(root), 18);
@@ -376,6 +386,7 @@ int main(int argc, char **argv) {
         .user = &app
     };
     app.ui = kk_ui_create(&app.sess, &cb);
+    kk_ui_set_im_active(app.ui, 1);
     kk_ui_set_focused(app.ui, 1);
 
     KkSnapshot snap;

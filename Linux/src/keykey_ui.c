@@ -102,6 +102,7 @@ struct KkUiHost {
     int punct_count;
     Rect symbol_rects[256];
     int symbol_visible;
+    int root_filter_installed;
 };
 
 int kk_ui_handle_symbol_key(KkUiHost *ui, uint32_t keyval, uint32_t state);
@@ -240,8 +241,8 @@ void kk_draw_appearance_preview(cairo_t *cr, const KkAppearance *appearance, int
     if (font > 32) font = 32;
     char font_desc[32], key_desc[32], header_desc[32];
     snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
-    snprintf(key_desc, sizeof(key_desc), "Sans Bold %d", font > 12 ? font - 2 : 10);
-    snprintf(header_desc, sizeof(header_desc), "Sans %d", font > 12 ? font - 1 : 11);
+    snprintf(key_desc, sizeof(key_desc), "Monospace Bold %d", font > 12 ? font - 2 : 10);
+    snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", font > 12 ? font - 1 : 11);
     rounded_rect(cr, 0.5, 0.5, width - 1, height - 1, 8);
     set_rgba(cr, pal.bg);
     cairo_fill_preserve(cr);
@@ -582,6 +583,7 @@ static void on_kbd(GtkMenuItem *item, gpointer data) {
 
 static void on_menu_prefs(GtkMenuItem *item, gpointer data) {
     KkUiHost *ui = (KkUiHost *)data;
+    kk_ui_dismiss_tooltip(ui);
     if (g_object_get_data(G_OBJECT(item), "kk-updates")) {
         g_spawn_command_line_async("keykey-preferences --tab update", NULL);
         return;
@@ -626,8 +628,7 @@ static const char *ui_t(KkUiHost *ui, const char *hk, const char *cn, const char
     return hk;
 }
 
-static void popup_gear_menu(KkUiHost *ui) {
-    GtkWidget *menu = gtk_menu_new();
+static void append_gear_im_items(KkUiHost *ui, GtkWidget *menu) {
     KkImInfo ims[32];
     int n = kk_linux_available_ims(ui->sess, ims, 32);
     char *primary = kk_bytes_to_cstr(kk_runtime_primary_im(ui->sess->runtime));
@@ -639,7 +640,37 @@ static void popup_gear_menu(KkUiHost *ui) {
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
     }
     free(primary);
+}
+
+static void append_gear_tail_items(KkUiHost *ui, GtkWidget *menu) {
+    GtkWidget *float_item = gtk_check_menu_item_new_with_label(ui_t(ui, "顯示浮動狀態列", "显示浮动状态栏", "Show Floating Status Bar"));
+    gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(float_item), ui->appearance.show_floating_bar);
+    g_signal_connect(float_item, "activate", G_CALLBACK(on_menu_float), ui);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), float_item);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+    GtkWidget *updates = gtk_menu_item_new_with_label(ui_t(ui, "檢查更新...", "检查更新...", "Check for Updates..."));
+    g_object_set_data(G_OBJECT(updates), "kk-updates", GINT_TO_POINTER(1));
+    g_signal_connect(updates, "activate", G_CALLBACK(on_menu_prefs), ui);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), updates);
+    GtkWidget *prefs = gtk_menu_item_new_with_label(ui_t(ui, "偏好設定...", "偏好设置...", "Preferences..."));
+    g_signal_connect(prefs, "activate", G_CALLBACK(on_menu_prefs), ui);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), prefs);
+}
+
+static void popup_gear_menu(KkUiHost *ui) {
+    GtkWidget *menu = gtk_menu_new();
+    GtkWidget *simp = gtk_check_menu_item_new_with_label(ui_t(ui, "簡體中文輸出", "简体中文输出", "Simplified Chinese Output"));
+    gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(simp), kk_linux_is_sc(ui->sess));
+    g_signal_connect(simp, "activate", G_CALLBACK(on_simp), ui);
+    append_gear_im_items(ui, menu);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+    if (!ui->focused) {
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), simp);
+        append_gear_tail_items(ui, menu);
+        gtk_widget_show_all(menu);
+        gtk_menu_popup_at_widget(GTK_MENU(menu), ui->bar, GDK_GRAVITY_SOUTH_WEST, GDK_GRAVITY_NORTH_WEST, NULL);
+        return;
+    }
     if (!ui->appearance.caps_lock_alphanumeric) {
         const char *base = ui->sess->alphanumeric
             ? ui_t(ui, "切換至中文模式", "切换至中文模式", "Switch to Chinese Mode")
@@ -658,12 +689,9 @@ static void popup_gear_menu(KkUiHost *ui) {
         ui->sess->full_width
             ? ui_t(ui, "切換至半形模式 (Shift+Space)", "切换至半角模式 (Shift+Space)", "Switch to Half-Width (Shift+Space)")
             : ui_t(ui, "切換至全形模式 (Shift+Space)", "切换至全角模式 (Shift+Space)", "Switch to Full-Width (Shift+Space)"));
-    GtkWidget *simp = gtk_check_menu_item_new_with_label(ui_t(ui, "簡體中文輸出", "简体中文输出", "Simplified Chinese Output"));
-    gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(simp), kk_linux_is_sc(ui->sess));
     GtkWidget *sym = gtk_menu_item_new_with_label(ui_t(ui, "符號與罐頭訊息表 (Ctrl+Alt+.)", "符号与罐头讯息表 (Ctrl+Alt+.)", "Symbols & Snippets (Ctrl+Alt+.)"));
     GtkWidget *kbd = gtk_menu_item_new_with_label(ui_t(ui, "標點符號鍵盤 (Ctrl+Alt+,)", "标点符号键盘 (Ctrl+Alt+,)", "Punctuation Keyboard (Ctrl+Alt+,)"));
     g_signal_connect(width, "activate", G_CALLBACK(on_width), ui);
-    g_signal_connect(simp, "activate", G_CALLBACK(on_simp), ui);
     g_signal_connect(sym, "activate", G_CALLBACK(on_sym), ui);
     g_signal_connect(kbd, "activate", G_CALLBACK(on_kbd), ui);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), width);
@@ -700,18 +728,7 @@ static void popup_gear_menu(KkUiHost *ui) {
     free(active_rev);
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(rev_parent), rev_menu);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), rev_parent);
-    GtkWidget *float_item = gtk_check_menu_item_new_with_label(ui_t(ui, "顯示浮動狀態列", "显示浮动状态栏", "Show Floating Status Bar"));
-    gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(float_item), ui->appearance.show_floating_bar);
-    g_signal_connect(float_item, "activate", G_CALLBACK(on_menu_float), ui);
-    gtk_menu_shell_append(GTK_MENU_SHELL(menu), float_item);
-    gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
-    GtkWidget *updates = gtk_menu_item_new_with_label(ui_t(ui, "檢查更新...", "检查更新...", "Check for Updates..."));
-    g_object_set_data(G_OBJECT(updates), "kk-updates", GINT_TO_POINTER(1));
-    g_signal_connect(updates, "activate", G_CALLBACK(on_menu_prefs), ui);
-    gtk_menu_shell_append(GTK_MENU_SHELL(menu), updates);
-    GtkWidget *prefs = gtk_menu_item_new_with_label(ui_t(ui, "偏好設定...", "偏好设置...", "Preferences..."));
-    g_signal_connect(prefs, "activate", G_CALLBACK(on_menu_prefs), ui);
-    gtk_menu_shell_append(GTK_MENU_SHELL(menu), prefs);
+    append_gear_tail_items(ui, menu);
     gtk_widget_show_all(menu);
     gtk_menu_popup_at_widget(GTK_MENU(menu), ui->bar, GDK_GRAVITY_SOUTH_WEST, GDK_GRAVITY_NORTH_WEST, NULL);
 }
@@ -811,9 +828,23 @@ static void refresh_bar(KkUiHost *ui) {
     gtk_widget_queue_draw(ui->bar_area);
 }
 
+static int ui_can_insert(KkUiHost *ui) {
+    return ui && ui->focused && ui->cb.commit_text;
+}
+
+static GdkFilterReturn on_root_button(GdkXEvent *xevent, GdkEvent *event, gpointer data) {
+    (void)xevent;
+    KkUiHost *ui = (KkUiHost *)data;
+    if (event && event->type == GDK_BUTTON_PRESS) {
+        kk_ui_dismiss_tooltip(ui);
+    }
+    return GDK_FILTER_CONTINUE;
+}
+
 static gboolean on_bar_press(GtkWidget *widget, GdkEventButton *event, gpointer data) {
     (void)widget;
     KkUiHost *ui = (KkUiHost *)data;
+    kk_ui_dismiss_tooltip(ui);
     if (event->button == 3) {
         popup_gear_menu(ui);
         return TRUE;
@@ -870,8 +901,8 @@ static void layout_candidates(KkUiHost *ui, int *out_w, int *out_h) {
     if (font > 32) font = 32;
     char font_desc[32], key_desc[32], header_desc[32];
     snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
-    snprintf(key_desc, sizeof(key_desc), "Sans Bold %d", font > 12 ? font - 2 : 10);
-    snprintf(header_desc, sizeof(header_desc), "Sans  %d", font > 12 ? font - 1 : 11);
+    snprintf(key_desc, sizeof(key_desc), "Monospace Bold %d", font > 12 ? font - 2 : 10);
+    snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", font > 12 ? font - 1 : 11);
     int pad = 8;
     int line_h = font + 14;
     int y = pad;
@@ -948,8 +979,8 @@ static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     if (font < 11) font = 11;
     char font_desc[32], key_desc[32], header_desc[32];
     snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
-    snprintf(key_desc, sizeof(key_desc), "Sans Bold %d", font > 12 ? font - 2 : 10);
-    snprintf(header_desc, sizeof(header_desc), "Sans %d", font > 12 ? font - 1 : 11);
+    snprintf(key_desc, sizeof(key_desc), "Monospace Bold %d", font > 12 ? font - 2 : 10);
+    snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", font > 12 ? font - 1 : 11);
     if (ui->cand_header[0]) {
         int hh = 0, hw = 0;
         measure_text(ui->cand_header, header_desc, &hw, &hh);
@@ -984,12 +1015,12 @@ static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     if (ui->cand_pages > 1) {
         char page[32];
         snprintf(page, sizeof(page), "%d/%d", ui->cand_page + 1, ui->cand_pages);
-        draw_text(cr, "◀", "Sans 11", pal.secondary, ui->cand_prev.x + 4, ui->cand_prev.y + 3);
-        draw_text(cr, "▶", "Sans 11", pal.secondary, ui->cand_next.x + 4, ui->cand_next.y + 3);
+        draw_text(cr, "◀", "Monospace 11", pal.secondary, ui->cand_prev.x + 4, ui->cand_prev.y + 3);
+        draw_text(cr, "▶", "Monospace 11", pal.secondary, ui->cand_next.x + 4, ui->cand_next.y + 3);
         int pw = 0, ph = 0;
-        measure_text(page, "Sans 11", &pw, &ph);
+        measure_text(page, "Monospace 11", &pw, &ph);
         double mid = (ui->cand_prev.x + ui->cand_prev.w + ui->cand_next.x - pw) * 0.5;
-        draw_text(cr, page, "Sans 11", pal.secondary, mid, ui->cand_prev.y + 3);
+        draw_text(cr, page, "Monospace 11", pal.secondary, mid, ui->cand_prev.y + 3);
     }
     return FALSE;
 }
@@ -1051,7 +1082,7 @@ static gboolean on_buffer_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     if (font < 13) font = 13;
     if (font > 28) font = 28;
     char font_desc[32];
-    snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
+    snprintf(font_desc, sizeof(font_desc), "Sans Medium %d", font);
     draw_text_ex(cr, ui->buffer_text, font_desc, pal.fg, 10, 6, 1);
     const char *p = ui->buffer_text;
     uint32_t left = ui->buffer_cursor;
@@ -1240,7 +1271,7 @@ static gboolean on_punct_press(GtkWidget *widget, GdkEventButton *event, gpointe
     for (int r = 0; r < 4; r++) {
         const PunctKey *row = punct_rows(r);
         for (int c = 0; c < punct_row_len(r); c++, idx++) {
-            if (hit(ui->punct_rects[idx], event->x, event->y) && ui->cb.commit_text) {
+            if (hit(ui->punct_rects[idx], event->x, event->y) && ui_can_insert(ui)) {
                 ui->cb.commit_text(ui->cb.user, row[c].glyph);
                 return TRUE;
             }
@@ -1258,7 +1289,7 @@ static gboolean on_punct_key(GtkWidget *widget, GdkEventKey *event, gpointer dat
         return TRUE;
     }
     const char *glyph = kk_ui_punctuation_for_key(ui, event->keyval);
-    if (glyph && ui->cb.commit_text) {
+    if (glyph && ui_can_insert(ui)) {
         ui->cb.commit_text(ui->cb.user, glyph);
         return TRUE;
     }
@@ -1354,7 +1385,7 @@ static gboolean on_symbol_press(GtkWidget *widget, GdkEventButton *event, gpoint
         if (hit(ui->symbol_rects[i], event->x, event->y)) {
             int idx = i;
             ui->symbol_sel = idx;
-            if (idx < (int)cat->count && ui->cb.commit_text) {
+            if (idx < (int)cat->count && ui_can_insert(ui)) {
                 ui->cb.commit_text(ui->cb.user, cat->items[idx]);
             }
             gtk_widget_queue_draw(ui->symbol_area);
@@ -1470,8 +1501,16 @@ KkUiHost *kk_ui_create(KkLinuxSession *sess, const KkUiCallbacks *cb) {
     g_signal_connect(ui->toast_area, "button-press-event", G_CALLBACK(on_toast_click), ui);
     gtk_container_add(GTK_CONTAINER(ui->toast), ui->toast_area);
 
+    GdkWindow *root = gdk_get_default_root_window();
+    if (root) {
+        gdk_window_add_filter(root, on_root_button, ui);
+        ui->root_filter_installed = 1;
+    }
     if (ui->appearance.floating_bar_pos_x >= 0 && ui->appearance.floating_bar_pos_y >= 0) {
-        gtk_window_move(GTK_WINDOW(ui->bar), ui->appearance.floating_bar_pos_x, ui->appearance.floating_bar_pos_y);
+        int x = ui->appearance.floating_bar_pos_x;
+        int y = ui->appearance.floating_bar_pos_y;
+        clamp_to_monitor(ui->bar, &x, &y);
+        gtk_window_move(GTK_WINDOW(ui->bar), x, y);
     } else {
         GdkDisplay *display = gdk_display_get_default();
         GdkMonitor *mon = display ? gdk_display_get_primary_monitor(display) : NULL;
@@ -1492,6 +1531,11 @@ KkUiHost *kk_ui_create(KkLinuxSession *sess, const KkUiCallbacks *cb) {
 
 void kk_ui_destroy(KkUiHost *ui) {
     if (!ui) return;
+    if (ui->root_filter_installed) {
+        GdkWindow *root = gdk_get_default_root_window();
+        if (root) gdk_window_remove_filter(root, on_root_button, ui);
+        ui->root_filter_installed = 0;
+    }
     if (ui->toast_id) g_source_remove(ui->toast_id);
     if (ui->tooltip_id) g_source_remove(ui->tooltip_id);
     kk_linux_symbol_categories_free(ui->cats, ui->cat_count);
@@ -1607,6 +1651,7 @@ void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
 }
 
 void kk_ui_toggle_symbols(KkUiHost *ui) {
+    kk_ui_dismiss_tooltip(ui);
     reload_symbols(ui);
     if (gtk_widget_get_visible(ui->symbols)) {
         gtk_widget_hide(ui->symbols);
@@ -1618,6 +1663,7 @@ void kk_ui_toggle_symbols(KkUiHost *ui) {
 }
 
 void kk_ui_toggle_punctuation(KkUiHost *ui) {
+    kk_ui_dismiss_tooltip(ui);
     ensure_punct(ui);
     if (gtk_widget_get_visible(ui->punct)) {
         gtk_widget_hide(ui->punct);
@@ -1638,6 +1684,7 @@ void kk_ui_dismiss_tooltip(KkUiHost *ui) {
 }
 
 void kk_ui_toast(KkUiHost *ui, const char *text) {
+    if (!ui || !ui->appearance.show_notify_window) return;
     snprintf(ui->toast_text, sizeof(ui->toast_text), "%s", text ? text : "");
     size_bubble_ex(ui, ui->toast, ui->toast_area, ui->toast_text, 0);
     place_toast(ui);
@@ -1682,7 +1729,7 @@ int kk_ui_handle_symbol_key(KkUiHost *ui, uint32_t keyval, uint32_t state) {
     }
     if (total <= 0) return 1;
     if (keyval == GDK_KEY_Return || keyval == GDK_KEY_KP_Enter || keyval == GDK_KEY_space) {
-        if (ui->symbol_sel >= 0 && ui->symbol_sel < total && ui->cb.commit_text) {
+        if (ui->symbol_sel >= 0 && ui->symbol_sel < total && ui_can_insert(ui)) {
             ui->cb.commit_text(ui->cb.user, cat->items[ui->symbol_sel]);
         }
         return 1;

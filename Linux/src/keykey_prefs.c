@@ -214,6 +214,11 @@ typedef struct {
     GtkWidget *snip_down;
     GtkWidget *snip_edit_row;
     KkUiHost *sandbox_ui;
+    char *custom_assoc_text;
+    int custom_assoc_heads;
+    int custom_assoc_tails;
+    int custom_assoc_dirty;
+    int custom_assoc_has_file;
 } PrefsApp;
 
 static const char *prefs_t(PrefsApp *app, const char *hk, const char *cn, const char *en);
@@ -492,6 +497,10 @@ static void load_all(PrefsApp *app);
 static void refresh_snips(PrefsApp *app);
 static void refresh_assoc_status(PrefsApp *app);
 static void load_cj_pane(PrefsApp *app);
+static void load_custom_assoc_from_disk(PrefsApp *app);
+static int save_custom_assoc_if_dirty(PrefsApp *app);
+static void select_generic_from_cin_path(PrefsApp *app, const char *path);
+static void set_update_status(PrefsApp *app, const char *text, const char *color);
 static gboolean on_sandbox_key(GtkWidget *widget, GdkEventKey *event, gpointer data);
 static gboolean on_sandbox_focus(GtkWidget *widget, GdkEventFocus *event, gpointer data);
 static void ensure_sandbox_ui(PrefsApp *app);
@@ -834,7 +843,15 @@ static void load_all(PrefsApp *app) {
     char *primary = kk_linux_plist_get(g, "PrimaryInputMethod", "SmartCantonese");
     refresh_primary_combo(app);
     combo_set(app->primary, primary);
+    int cj_gen5 = primary && (!strcasecmp(primary, "Generic-cj5-hk-cin") ||
+                              !strcasecmp(primary, "Generic-simplex5-hk-cin"));
     free(primary);
+    if (app->cj_gen) {
+        gtk_combo_box_set_active(GTK_COMBO_BOX(app->cj_gen), cj_gen5 ? 1 : 0);
+    }
+    if (app->cj_gen3 && app->cj_gen5) {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(cj_gen5 ? app->cj_gen5 : app->cj_gen3), TRUE);
+    }
     apply_default_phrase_mode(app);
     char *mode = kk_linux_plist_get(g, "InitialInputMode", "Chinese");
     combo_set(app->initial_mode, mode);
@@ -969,6 +986,8 @@ static void load_all(PrefsApp *app) {
     }
     combo_set(app->reverse, rev);
     load_generic_pane(app);
+    load_cj_pane(app);
+    load_custom_assoc_from_disk(app);
     refresh_phrases(app);
     load_snips(app);
     refresh_snips(app);
@@ -981,7 +1000,7 @@ static void load_all(PrefsApp *app) {
     if (app->status) gtk_label_set_text(GTK_LABEL(app->status), "");
     set_prefs_error(app, "");
     refresh_stepper_labels(app);
-    refresh_assoc_controls(app);
+    refresh_assoc_status(app);
 }
 
 static int save_all(PrefsApp *app) {
@@ -1133,7 +1152,7 @@ static int save_all(PrefsApp *app) {
 
     int ok = kk_linux_plist_write(g) && kk_linux_plist_write(c) && kk_linux_plist_write(sm) &&
              kk_linux_plist_write(tm) && kk_linux_plist_write(cj) && kk_linux_plist_write(sx) &&
-             save_snips(app) == 0;
+             save_snips(app) == 0 && save_custom_assoc_if_dirty(app);
     kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(sm); kk_linux_plist_close(tm);
     kk_linux_plist_close(cj); kk_linux_plist_close(sx);
     if (!ok) {
@@ -1155,6 +1174,7 @@ static int save_all(PrefsApp *app) {
 }
 
 static void load_cj_pane(PrefsApp *app) {
+    int saved = app->suppress;
     app->suppress = 1;
     int gen = gtk_combo_box_get_active(GTK_COMBO_BOX(app->cj_gen)) == 0 ? 3 : 5;
     if (app->cj_gen3 && app->cj_gen5) {
@@ -1173,7 +1193,7 @@ static void load_cj_pane(PrefsApp *app) {
     KkPlist *cj = kk_linux_plist_open(&app->sess, gen == 5 ? "Generic-cj5-hk-cin" : "Generic-cj-cin");
     KkPlist *sx = kk_linux_plist_open(&app->sess, gen == 5 ? "Generic-simplex5-hk-cin" : "Generic-simplex-cin");
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_max), kk_linux_plist_get_bool(cj, "ShouldCommitAtMaximumRadicalLength", 0));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_dyn), kk_linux_plist_get_bool(cj, "UseDynamicFrequency", gen == 5));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_dyn), kk_linux_plist_get_bool(cj, "UseDynamicFrequency", 0));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_auto), kk_linux_plist_get_bool(cj, "ComposeWhileTyping", 0));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_clear), kk_linux_plist_get_bool(cj, "ClearReadingBufferAtCompositionError", 1));
     char *one = kk_linux_plist_get(cj, "MatchOneChar", "?");
@@ -1203,7 +1223,7 @@ static void load_cj_pane(PrefsApp *app) {
     free(cs);
     kk_linux_plist_close(cj);
     kk_linux_plist_close(sx);
-    app->suppress = 0;
+    app->suppress = saved;
 }
 
 static void on_cj_gen(GtkComboBox *combo, gpointer data) {
@@ -1331,6 +1351,7 @@ static void refresh_generic_list(PrefsApp *app) {
 
 static void load_generic_pane(PrefsApp *app) {
     if (app->generic_sel < 0 || app->generic_sel >= app->generic_count) return;
+    int saved = app->suppress;
     app->suppress = 1;
     gtk_label_set_text(GTK_LABEL(app->gen_title), app->generic_names[app->generic_sel]);
     KkPlist *gp = kk_linux_plist_open(&app->sess, app->generic_ids[app->generic_sel]);
@@ -1358,7 +1379,7 @@ static void load_generic_pane(PrefsApp *app) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_numpad), kk_linux_plist_get_bool(gp, "UseNumpadStrokeKeys", 0));
     kk_linux_plist_close(gp);
     refresh_stepper_labels(app);
-    app->suppress = 0;
+    app->suppress = saved;
 }
 
 static void sync_generic_stroke_visibility(PrefsApp *app) {
@@ -1398,8 +1419,8 @@ static void on_import_cin(GtkButton *button, gpointer data) {
         if (kk_linux_import_cin(&app->sess, path, err, sizeof(err)) == 0) {
             refresh_generic_list(app);
             fill_reverse_combo(app);
+            select_generic_from_cin_path(app, path);
             if (app->generic_error) gtk_label_set_text(GTK_LABEL(app->generic_error), "");
-            gtk_label_set_text(GTK_LABEL(app->status), prefs_t(app, "已匯入自訂 .cin 碼表。", "已导入自定义 .cin 码表。", "Imported custom .cin table."));
         } else if (app->generic_error) {
             gtk_label_set_text(GTK_LABEL(app->generic_error), err);
         } else {
@@ -1780,7 +1801,7 @@ static void on_excl_restore(GtkButton *b, gpointer data) {
 static void on_phrase_import(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
-    GtkWidget *dialog = gtk_file_chooser_dialog_new(prefs_t(app, "匯入詞庫", "导入词库", "Import Phrases"), GTK_WINDOW(app->window),
+    GtkWidget *dialog = gtk_file_chooser_dialog_new(prefs_t(app, "匯入詞庫...", "导入词库...", "Import..."), GTK_WINDOW(app->window),
                                                     GTK_FILE_CHOOSER_ACTION_OPEN,
                                                     prefs_t(app, "取消", "取消", "Cancel"), GTK_RESPONSE_CANCEL,
                                                     prefs_t(app, "匯入", "导入", "Import"), GTK_RESPONSE_ACCEPT, NULL);
@@ -1817,9 +1838,122 @@ static void on_phrase_export(GtkButton *b, gpointer data) {
 }
 
 static int custom_assoc_can_reset(PrefsApp *app) {
+    return (app->custom_assoc_heads > 0 && app->custom_assoc_text && app->custom_assoc_text[0]) ||
+           app->custom_assoc_has_file;
+}
+
+static void localize_assoc_error(PrefsApp *app, const char *err, char *out, size_t out_len) {
+    int line = 0;
+    if (!err || !err[0]) {
+        snprintf(out, out_len, "%s", prefs_t(app, "無法匯入自訂聯想詞表。", "无法导入自定义联想词表。", "Could not import custom associated-phrase table."));
+        return;
+    }
+    if (!strcmp(err, "無法解碼 UTF-16 聯想詞表。")) {
+        snprintf(out, out_len, "%s", prefs_t(app, err, "无法解码 UTF-16 联想词表。", "Unable to decode the UTF-16 associated-phrase table."));
+    } else if (!strcmp(err, "無法解碼聯想詞表。")) {
+        snprintf(out, out_len, "%s", prefs_t(app, err, "无法解码联想词表。", "Unable to decode the associated-phrase table."));
+    } else if (!strcmp(err, "自訂聯想詞表是空的。")) {
+        snprintf(out, out_len, "%s", prefs_t(app, err, "自定义联想词表是空的。", "The custom associated-phrase file is empty."));
+    } else if (!strcmp(err, "檔案超過 4 MiB 上限。")) {
+        snprintf(out, out_len, "%s", prefs_t(app, err, "文件超过 4 MiB 上限。", "File exceeds the 4 MiB size limit."));
+    } else if (!strcmp(err, "記憶體不足。")) {
+        snprintf(out, out_len, "%s", prefs_t(app, err, "内存不足。", "Out of memory."));
+    } else if (!strcmp(err, "自訂聯想詞表字頭過多。")) {
+        snprintf(out, out_len, "%s", prefs_t(app, err, "自定义联想词表字头过多。", "The custom associated-phrase table has too many heads."));
+    } else if (!strcmp(err, "檔案中沒有有效的聯想詞。")) {
+        snprintf(out, out_len, "%s", prefs_t(app, err, "文件中没有有效的联想词。", "The file contains no valid associated phrases."));
+    } else if (!strcmp(err, "正規化後的檔案超過 4 MiB 上限。")) {
+        snprintf(out, out_len, "%s", prefs_t(app, err, "规范化后的文件超过 4 MiB 上限。", "The normalized file exceeds the 4 MiB size limit."));
+    } else if (sscanf(err, "第 %d 行含有無效或過長的詞尾。", &line) == 1) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行含有無效或過長的詞尾。", "第 %d 行含有无效或过长的词尾。", "Line %d contains an invalid or overly long tail."), line);
+    } else if (sscanf(err, "第 %d 行不完整。", &line) == 1) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行不完整。", "第 %d 行不完整。", "Line %d is incomplete."), line);
+    } else if (sscanf(err, "第 %d 行分隔符後沒有詞尾。", &line) == 1) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行分隔符後沒有詞尾。", "第 %d 行分隔符后没有词尾。", "Line %d has no tail after the delimiter."), line);
+    } else if (sscanf(err, "第 %d 行含有無效字元。", &line) == 1) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行含有無效字元。", "第 %d 行含有无效字符。", "Line %d contains an invalid character."), line);
+    } else if (sscanf(err, "第 %d 行詞尾過長。", &line) == 1) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行詞尾過長。", "第 %d 行词尾过长。", "Line %d has an overly long tail."), line);
+    } else if (sscanf(err, "第 %d 行詞組內含有空白或分隔符。", &line) == 1) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行詞組內含有空白或分隔符。", "第 %d 行词组内含有空白或分隔符。", "Line %d contains whitespace or a delimiter inside a phrase."), line);
+    } else {
+        snprintf(out, out_len, "%s", err);
+    }
+}
+
+static void load_custom_assoc_from_disk(PrefsApp *app) {
+    free(app->custom_assoc_text);
+    app->custom_assoc_text = NULL;
+    app->custom_assoc_heads = 0;
+    app->custom_assoc_tails = 0;
+    app->custom_assoc_dirty = 0;
+    app->custom_assoc_has_file = 0;
     char path[4200];
     snprintf(path, sizeof(path), "%s/CustomAssociatedPhrases.txt", app->sess.user_dir);
-    return access(path, F_OK) == 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    app->custom_assoc_has_file = 1;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n < 0) n = 0;
+    unsigned char *buf = (unsigned char *)malloc((size_t)n);
+    size_t got = buf ? fread(buf, 1, (size_t)n, f) : 0;
+    fclose(f);
+    char err[256] = {0};
+    if (buf && kk_linux_parse_custom_assoc(buf, got, &app->custom_assoc_text, &app->custom_assoc_heads,
+                                           &app->custom_assoc_tails, err, sizeof(err)) != 0) {
+        app->custom_assoc_heads = 0;
+        app->custom_assoc_tails = 0;
+    }
+    free(buf);
+}
+
+static int save_custom_assoc_if_dirty(PrefsApp *app) {
+    if (!app->custom_assoc_dirty) return 1;
+    char dest[4200];
+    snprintf(dest, sizeof(dest), "%s/CustomAssociatedPhrases.txt", app->sess.user_dir);
+    if (!app->custom_assoc_text || !app->custom_assoc_text[0]) {
+        if (unlink(dest) != 0 && errno != ENOENT) return 0;
+        app->custom_assoc_has_file = 0;
+        app->custom_assoc_dirty = 0;
+        return 1;
+    }
+    char tmp[4300];
+    snprintf(tmp, sizeof(tmp), "%s.%d.tmp", dest, (int)getpid());
+    FILE *out = fopen(tmp, "wb");
+    if (!out) return 0;
+    size_t n = strlen(app->custom_assoc_text);
+    int ok = fwrite(app->custom_assoc_text, 1, n, out) == n;
+    fclose(out);
+    if (!ok || rename(tmp, dest) != 0) {
+        unlink(tmp);
+        return 0;
+    }
+    app->custom_assoc_has_file = 1;
+    app->custom_assoc_dirty = 0;
+    return 1;
+}
+
+static void select_generic_from_cin_path(PrefsApp *app, const char *path) {
+    const char *base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    char id[160];
+    snprintf(id, sizeof(id), "Generic-");
+    size_t used = strlen(id);
+    for (const char *p = base; *p && used + 1 < sizeof(id); p++) {
+        id[used++] = (*p == '.') ? '-' : *p;
+    }
+    id[used] = 0;
+    for (int i = 0; i < app->generic_count; i++) {
+        if (!strcasecmp(app->generic_ids[i], id)) {
+            app->generic_sel = i;
+            refresh_generic_list(app);
+            load_generic_pane(app);
+            sync_generic_stroke_visibility(app);
+            return;
+        }
+    }
 }
 
 static void refresh_assoc_controls(PrefsApp *app) {
@@ -1839,38 +1973,19 @@ static void set_assoc_error(PrefsApp *app, const char *text) {
 }
 
 static void refresh_assoc_status(PrefsApp *app) {
-    char path[4200];
-    snprintf(path, sizeof(path), "%s/CustomAssociatedPhrases.txt", app->sess.user_dir);
-    FILE *f = fopen(path, "rb");
     const char *text = NULL;
     char msg[160];
-    if (!f) {
-        text = prefs_t(app, "未設定（使用內建詞庫）", "未设置（使用内置词库）", "None (built-in lexicon)");
-        if (app->assoc_status) gtk_label_set_text(GTK_LABEL(app->assoc_status), text);
-        if (app->sx_assoc_status) gtk_label_set_text(GTK_LABEL(app->sx_assoc_status), text);
-        refresh_assoc_controls(app);
-        return;
-    }
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (n < 0) n = 0;
-    unsigned char *buf = (unsigned char *)malloc((size_t)n);
-    size_t got = buf ? fread(buf, 1, (size_t)n, f) : 0;
-    fclose(f);
-    char *normalized = NULL;
-    int heads = 0, tails = 0;
-    char err[256] = {0};
-    if (buf && kk_linux_parse_custom_assoc(buf, got, &normalized, &heads, &tails, err, sizeof(err)) == 0) {
-        snprintf(msg, sizeof(msg), prefs_t(app, "已載入 %d 個字頭（%d 組詞尾，優先套用）", "已加载 %d 个字头（%d 组词尾，优先套用）", "%d heads (%d tails, top priority)"), heads, tails);
+    if (app->custom_assoc_heads > 0 && app->custom_assoc_text && app->custom_assoc_text[0]) {
+        snprintf(msg, sizeof(msg), prefs_t(app, "已載入 %d 個字頭（%d 組詞尾，優先套用）", "已加载 %d 个字头（%d 组词尾，优先套用）", "%d heads (%d tails, top priority)"),
+                 app->custom_assoc_heads, app->custom_assoc_tails);
         text = msg;
-    } else {
+    } else if (app->custom_assoc_has_file && !app->custom_assoc_dirty) {
         text = prefs_t(app, "偵測到格式無效的自訂檔（可重設）", "检测到格式无效的自定义文件（可重置）", "Invalid custom file on disk (can reset)");
+    } else {
+        text = prefs_t(app, "未設定（使用內建詞庫）", "未设置（使用内置词库）", "None (built-in lexicon)");
     }
     if (app->assoc_status) gtk_label_set_text(GTK_LABEL(app->assoc_status), text);
     if (app->sx_assoc_status) gtk_label_set_text(GTK_LABEL(app->sx_assoc_status), text);
-    free(normalized);
-    free(buf);
     refresh_assoc_controls(app);
 }
 
@@ -1883,8 +1998,6 @@ static void on_assoc_import(GtkButton *b, gpointer data) {
                                                     prefs_t(app, "匯入", "导入", "Import"), GTK_RESPONSE_ACCEPT, NULL);
     if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
         char *path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
-        char dest[4200];
-        snprintf(dest, sizeof(dest), "%s/CustomAssociatedPhrases.txt", app->sess.user_dir);
         FILE *in = fopen(path, "rb");
         if (!in) {
             set_assoc_error(app, prefs_t(app, "找不到指定的自訂聯想詞檔案。", "找不到指定的自定义联想词文件。", "Selected custom associated-phrase file was not found."));
@@ -1905,24 +2018,21 @@ static void on_assoc_import(GtkButton *b, gpointer data) {
                 int heads = 0, tails = 0;
                 char err[256] = {0};
                 if (buf && kk_linux_parse_custom_assoc(buf, got, &normalized, &heads, &tails, err, sizeof(err)) == 0) {
-                    FILE *out = fopen(dest, "wb");
-                    if (out) {
-                        fwrite(normalized, 1, strlen(normalized), out);
-                        fclose(out);
-                        set_assoc_error(app, "");
-                        mark_dirty(app);
-                    } else {
-                        char msg[320];
-                        snprintf(msg, sizeof(msg), "%s%s",
-                                 prefs_t(app, "無法匯入自訂聯想詞表：", "无法导入自定义联想词表：", "Could not import custom associated-phrase table: "),
-                                 prefs_t(app, "無法寫入自訂聯想詞表。", "无法写入自定义联想词表。", "Unable to write the custom associated-phrase table."));
-                        set_assoc_error(app, msg);
-                    }
+                    free(app->custom_assoc_text);
+                    app->custom_assoc_text = normalized;
+                    app->custom_assoc_heads = heads;
+                    app->custom_assoc_tails = tails;
+                    app->custom_assoc_dirty = 1;
+                    set_assoc_error(app, "");
+                    mark_dirty(app);
+                    normalized = NULL;
                 } else {
+                    char localized[256];
                     char msg[320];
+                    localize_assoc_error(app, err, localized, sizeof(localized));
                     snprintf(msg, sizeof(msg), "%s%s",
                              prefs_t(app, "無法匯入自訂聯想詞表：", "无法导入自定义联想词表：", "Could not import custom associated-phrase table: "),
-                             err[0] ? err : prefs_t(app, "無法匯入自訂聯想詞表。", "无法导入自定义联想词表。", "Could not import custom associated-phrase table."));
+                             localized);
                     set_assoc_error(app, msg);
                 }
                 free(normalized);
@@ -1939,10 +2049,13 @@ static void on_assoc_import(GtkButton *b, gpointer data) {
 static void on_assoc_reset(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
-    char dest[4200];
-    snprintf(dest, sizeof(dest), "%s/CustomAssociatedPhrases.txt", app->sess.user_dir);
     if (!custom_assoc_can_reset(app)) return;
-    unlink(dest);
+    free(app->custom_assoc_text);
+    app->custom_assoc_text = NULL;
+    app->custom_assoc_heads = 0;
+    app->custom_assoc_tails = 0;
+    app->custom_assoc_has_file = 0;
+    app->custom_assoc_dirty = 1;
     set_assoc_error(app, "");
     refresh_assoc_status(app);
     mark_dirty(app);
@@ -2393,7 +2506,7 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     app->cj_gen = gtk_combo_box_text_new();
     gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->cj_gen), prefs_t(app, "第三代（經典標準）", "第三代（经典标准）", "3rd Generation (Classic)"));
     gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->cj_gen), prefs_t(app, "第五代（香港標準）", "第五代（香港标准）", "5th Generation (Hong Kong)"));
-    gtk_combo_box_set_active(GTK_COMBO_BOX(app->cj_gen), 1);
+    gtk_combo_box_set_active(GTK_COMBO_BOX(app->cj_gen), 0);
     g_signal_connect(app->cj_gen, "changed", G_CALLBACK(on_cj_gen), app);
     gtk_widget_set_no_show_all(app->cj_gen, TRUE);
     GtkWidget *gen_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
@@ -2402,7 +2515,7 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     GtkWidget *gen5 = gtk_radio_button_new_with_label_from_widget(GTK_RADIO_BUTTON(gen3), prefs_t(app, "第五代（香港標準）", "第五代（香港标准）", "5th Generation (Hong Kong)"));
     gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(gen3), FALSE);
     gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(gen5), FALSE);
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(gen5), TRUE);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(gen3), TRUE);
     g_object_set_data(G_OBJECT(gen3), "kk-gen", GINT_TO_POINTER(0));
     g_object_set_data(G_OBJECT(gen5), "kk-gen", GINT_TO_POINTER(1));
     app->cj_gen3 = gen3;
@@ -2436,7 +2549,7 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(cj_charset_row), gtk_label_new(prefs_t(app, "輸出字元集範圍：", "输出字符集范围：", "Character Set:")), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(cj_charset_row), app->cj_charset, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(cj), cj_charset_row, FALSE, FALSE, 0);
-    app->cj_frame = group_box(prefs_t(app, "倉頡五代（香港）", "仓颉五代（香港）", "Cangjie 5 (HK)"), cj);
+    app->cj_frame = group_box(prefs_t(app, "倉頡三代", "仓颉三代", "Cangjie 3"), cj);
     gtk_box_pack_start(GTK_BOX(box), app->cj_frame, FALSE, FALSE, 0);
     GtkWidget *sx = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     app->sx_dyn = check(prefs_t(app, "動態調整常用字排序", "动态调整常用字排序", "Use Dynamic Frequency"), app);
@@ -2484,7 +2597,7 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     gtk_label_set_line_wrap(GTK_LABEL(app->sx_assoc_error), TRUE);
     gtk_widget_set_halign(app->sx_assoc_error, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(sx), app->sx_assoc_error, FALSE, FALSE, 0);
-    app->sx_frame = group_box(prefs_t(app, "速成五代（香港）", "速成五代（香港）", "Quick 5 (HK)"), sx);
+    app->sx_frame = group_box(prefs_t(app, "速成三代", "速成三代", "Quick 3"), sx);
     gtk_box_pack_start(GTK_BOX(box), app->sx_frame, FALSE, FALSE, 0);
     return scrolled(box);
 }
@@ -2972,10 +3085,21 @@ static void set_update_busy_controls(PrefsApp *app, int downloading) {
     }
 }
 
+static void set_update_status(PrefsApp *app, const char *text, const char *color) {
+    if (!app->update_status) return;
+    gtk_label_set_text(GTK_LABEL(app->update_status), text ? text : "");
+    if (color && color[0]) {
+        char markup[768];
+        snprintf(markup, sizeof(markup), "<span foreground=\"%s\">%s</span>", color,
+                 g_markup_escape_text(text ? text : "", -1));
+        gtk_label_set_markup(GTK_LABEL(app->update_status), markup);
+    }
+}
+
 static void set_update_failed(PrefsApp *app, const char *msg) {
     char text[320];
     snprintf(text, sizeof(text), prefs_t(app, "檢查或驗證失敗：%s", "检查或验证失败：%s", "Update check failed: %s"), msg ? msg : "");
-    gtk_label_set_text(GTK_LABEL(app->update_status), text);
+    set_update_status(app, text, "#c0392b");
 }
 
 static void finish_verified_download(PrefsApp *app, const char *sums_path, const char *deb_path) {
@@ -3034,7 +3158,7 @@ static void finish_verified_download(PrefsApp *app, const char *sums_path, const
     }
     char msg[640];
     snprintf(msg, sizeof(msg), "SHA-256 OK (%.12s...) -> %s", actual, app->asset_name[0] ? app->asset_name : dest);
-    gtk_label_set_text(GTK_LABEL(app->update_status), msg);
+    set_update_status(app, msg, "#1e8449");
     gchar *open_cmd = g_strdup_printf("xdg-open '%s'", dest);
     g_spawn_command_line_async(open_cmd, NULL);
     g_free(open_cmd);
@@ -3053,7 +3177,7 @@ static void apply_release_json(PrefsApp *app, const char *out) {
     if (compare_semver(KEYKEY_APP_VERSION, ver) >= 0) {
         char up[96];
         snprintf(up, sizeof(up), prefs_t(app, "目前已是最新版本 (v%s)。", "目前已是最新版本 (v%s)。", "You are up to date (v%s)."), KEYKEY_APP_VERSION);
-        gtk_label_set_text(GTK_LABEL(app->update_status), up);
+        set_update_status(app, up, "#1e8449");
         return;
     }
     struct utsname u;
@@ -3065,6 +3189,7 @@ static void apply_release_json(PrefsApp *app, const char *out) {
     char msg[200];
     if (app->pkg_url[0] && app->sums_url[0]) {
         snprintf(msg, sizeof(msg), prefs_t(app, "發現新版本：v%s", "发现新版本：v%s", "New version available: v%s"), ver);
+        set_update_status(app, msg, "#6c3483");
         if (app->download_btn) {
             gtk_widget_set_sensitive(app->download_btn, TRUE);
             gtk_widget_show(app->download_btn);
@@ -3075,8 +3200,8 @@ static void apply_release_json(PrefsApp *app, const char *out) {
         }
     } else {
         snprintf(msg, sizeof(msg), prefs_t(app, "發現新版本：v%s，但發行頁缺少安裝檔或 SHA256SUMS.txt。", "发现新版本：v%s，但发行页缺少安装包或 SHA256SUMS.txt。", "New version available: v%s, but the release is missing the installer or SHA256SUMS.txt."), ver);
+        set_update_status(app, msg, "#6c3483");
     }
-    gtk_label_set_text(GTK_LABEL(app->update_status), msg);
 }
 
 static void on_update_child(GPid pid, gint status, gpointer data) {
@@ -3289,7 +3414,10 @@ static GtkWidget *build_about(PrefsApp *app) {
     g_signal_connect(emblem, "draw", G_CALLBACK(on_about_emblem), NULL);
     gtk_box_pack_start(GTK_BOX(about_head), emblem, FALSE, FALSE, 0);
     GtkWidget *about_text = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-    gtk_box_pack_start(GTK_BOX(about_text), gtk_label_new("KeyKey  " KEYKEY_APP_VERSION), FALSE, FALSE, 0);
+    GtkWidget *about_title = gtk_label_new(NULL);
+    gtk_label_set_markup(GTK_LABEL(about_title), "<span weight=\"bold\" foreground=\"#581c87\">KeyKey  " KEYKEY_APP_VERSION "</span>");
+    gtk_widget_set_halign(about_title, GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(about_text), about_title, FALSE, FALSE, 0);
     GtkWidget *lead = gtk_label_new(prefs_t(app, "粵語優先、齊備全套繁體中文輸入法，承襲經典 KeyKey 的流暢體驗。", "粤语优先、齐备全套繁体中文输入法，承袭经典 KeyKey 的流畅体验。", "Cantonese-first Traditional Chinese IME suite, carrying forward classic KeyKey."));
     gtk_label_set_line_wrap(GTK_LABEL(lead), TRUE);
     gtk_widget_set_halign(lead, GTK_ALIGN_START);
@@ -3333,11 +3461,17 @@ static GtkWidget *build_about(PrefsApp *app) {
     gtk_label_set_line_wrap(GTK_LABEL(paths), TRUE);
     gtk_widget_set_halign(paths, GTK_ALIGN_START);
     gtk_label_set_selectable(GTK_LABEL(paths), TRUE);
+    PangoAttrList *mono = pango_attr_list_new();
+    pango_attr_list_insert(mono, pango_attr_family_new("Monospace"));
+    pango_attr_list_insert(mono, pango_attr_size_new(10 * PANGO_SCALE));
+    gtk_label_set_attributes(GTK_LABEL(paths), mono);
     char user_line[4300];
     snprintf(user_line, sizeof(user_line), "User Data: %s", app->sess.user_dir);
     GtkWidget *user_paths = gtk_label_new(user_line);
     gtk_widget_set_halign(user_paths, GTK_ALIGN_START);
     gtk_label_set_selectable(GTK_LABEL(user_paths), TRUE);
+    gtk_label_set_attributes(GTK_LABEL(user_paths), mono);
+    pango_attr_list_unref(mono);
     gtk_box_pack_start(GTK_BOX(diag), paths, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(diag), user_paths, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "核心引擎狀態（離線零聯網輸入法）", "核心引擎状态（离线零联网输入法）", "Engine Diagnostics (Offline Privacy-First IME)"), diag), FALSE, FALSE, 0);
@@ -3783,7 +3917,7 @@ int main(int argc, char **argv) {
         if (kk_linux_import_cin(&app.sess, import_cin, err, sizeof(err)) == 0) {
             refresh_generic_list(&app);
             fill_reverse_combo(&app);
-            gtk_label_set_text(GTK_LABEL(app.status), prefs_t(&app, "已匯入自訂 .cin 碼表。", "已导入自定义 .cin 码表。", "Imported custom .cin table."));
+            select_generic_from_cin_path(&app, import_cin);
         } else {
             set_prefs_error(&app, err);
         }
@@ -3805,6 +3939,7 @@ int main(int argc, char **argv) {
     sync_generic_stroke_visibility(&app);
     gtk_main();
     if (app.sandbox_ui) kk_ui_destroy(app.sandbox_ui);
+    free(app.custom_assoc_text);
     kk_linux_session_close(&app.sess);
     return 0;
 }
