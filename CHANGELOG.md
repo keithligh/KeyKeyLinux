@@ -2,6 +2,7 @@
 
 | Date | Plan ID | Service | Version | Outcome |
 |---|---|---|---|---|
+| 2026-12-24 | KKU-2026-12-24-V1046 | keykey | 1.0.46 | Desktop `.deb` smoke passed; awaiting human release approval |
 | 2026-12-24 | KKU-2026-12-24-V1045 | keykey | 1.0.45 | Desktop `.deb` smoke passed; awaiting human release approval |
 | 2026-12-24 | KKU-2026-12-24-V1044 | keykey | 1.0.44 | Desktop `.deb` smoke passed; awaiting human release approval |
 | 2026-12-24 | KKU-2026-12-24-V1043 | keykey | 1.0.43 | Desktop `.deb` smoke passed; awaiting human release approval |

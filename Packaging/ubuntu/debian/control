@@ -1,5 +1,5 @@
 Package: keykey
-Version: 1.0.45
+Version: 1.0.46
 Section: utils
 Priority: optional
 Architecture: @ARCH@

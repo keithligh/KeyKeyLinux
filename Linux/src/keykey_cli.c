@@ -491,6 +491,62 @@ int main(int argc, char **argv) {
             kk_linux_session_close(&sess);
             return 1;
         }
+        kk_linux_session_close(&sess);
+        if (kk_linux_session_open(&sess, data_dir, user_dir) != 0) {
+            fprintf(stderr, "parity-selftest: cannot reopen session for evdev shortcut checks\n");
+            kk_snapshot_free(&snap);
+            return 1;
+        }
+        kk_linux_set_primary_im(&sess, "SmartCantonese");
+        kk_session_clear(sess.session);
+        kk_session_activate(sess.session, sess.runtime);
+        sess.alphanumeric = 0;
+        kk_linux_handle_key_ex(&sess, 0xffe3, 29, 0, 0, &snap);
+        kk_linux_handle_key_ex(&sess, 0xffe9, 56, 1 << 2, 0, &snap);
+        kk_linux_handle_key_ex(&sess, 0, 52, 12, 0, &snap);
+        if (!snap.open_symbol_window) {
+            fprintf(stderr, "parity-selftest: evdev Ctrl+Alt+. with an empty keyval did not open the symbol table\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_session_close(&sess);
+        if (kk_linux_session_open(&sess, data_dir, user_dir) != 0) {
+            fprintf(stderr, "parity-selftest: cannot reopen session for evdev Ctrl+backslash\n");
+            kk_snapshot_free(&snap);
+            return 1;
+        }
+        kk_linux_set_primary_im(&sess, "SmartCantonese");
+        kk_session_clear(sess.session);
+        kk_session_activate(sess.session, sess.runtime);
+        sess.alphanumeric = 0;
+        kk_linux_handle_key_ex(&sess, 0xffe3, 29, 0, 0, &snap);
+        kk_linux_handle_key_ex(&sess, 0, 43, 1 << 2, 0, &snap);
+        {
+            char *primary = kk_bytes_to_cstr(kk_runtime_primary_im(sess.runtime));
+            int cycled = primary && strcmp(primary, "SmartCantonese") != 0;
+            if (!snap.handled || !cycled) {
+                fprintf(stderr, "parity-selftest: evdev Ctrl+\\ with an empty keyval did not cycle input methods (got %s)\n",
+                        primary ? primary : "");
+                free(primary);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            free(primary);
+        }
+        kk_linux_set_primary_im(&sess, "SmartCantonese");
+        kk_session_clear(sess.session);
+        kk_session_activate(sess.session, sess.runtime);
+        sess.alphanumeric = 0;
+        kk_linux_handle_key_ex(&sess, 'm', 50, 0, 0, &snap);
+        kk_linux_handle_key_ex(&sess, 'z', 52, 12, 0, &snap);
+        if (!snap.open_symbol_window) {
+            fprintf(stderr, "parity-selftest: Ctrl+Alt did not use the hardware period key after IBus reported a transformed keyval\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);

@@ -59,6 +59,8 @@ enum {
     ST_RELEASE = 1 << 30
 };
 
+static int g_keycode_evdev = -1;
+
 static int mkdir_p(const char *path) {
     char tmp[4096];
     size_t len = strlen(path);
@@ -330,6 +332,7 @@ int kk_resolve_user_dir(char *out, size_t out_len) {
 
 int kk_linux_session_open(KkLinuxSession *sess, const char *data_dir, const char *user_dir) {
     memset(sess, 0, sizeof(*sess));
+    g_keycode_evdev = -1;
     if (data_dir && data_dir[0]) {
         snprintf(sess->data_dir, sizeof(sess->data_dir), "%s", data_dir);
     } else if (kk_resolve_data_dir(sess->data_dir, sizeof(sess->data_dir)) != 0) {
@@ -489,6 +492,7 @@ static void toast_simp(KkLinuxSession *sess, KkSnapshot *out);
 static void toast_im(KkLinuxSession *sess, KkSnapshot *out);
 static uint32_t us_ansi_from_keycode(uint32_t keycode, int shift);
 static void note_keycode_base(uint32_t keyval, uint32_t keycode);
+static void note_modifier_keycode(uint32_t keyval, uint32_t keycode);
 static uint32_t hardware_ansi(uint32_t keycode, int shift);
 static int keyval_is_usable_ascii(uint32_t keyval);
 static int should_pass_through_when_idle(uint32_t keyval, int ctrl, int alt, int shift, int full_width);
@@ -551,6 +555,7 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
     int super = (state & ST_SUPER) != 0;
 
     if (keyval == XK_SHIFT_L || keyval == XK_SHIFT_R) {
+        note_modifier_keycode(keyval, keycode);
         struct timeval tv;
         gettimeofday(&tv, NULL);
         int64_t now_us = (int64_t)tv.tv_sec * 1000000 + tv.tv_usec;
@@ -585,6 +590,7 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
     }
 
     if (keyval == XK_CAPS_LOCK) {
+        note_modifier_keycode(keyval, keycode);
         sess->shift_down = 0;
         sess->shift_used = 1;
         if (!is_release && appearance.caps_lock_alphanumeric) {
@@ -599,6 +605,9 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
         sess->shift_used = 1;
     }
     if (is_release || is_modifier_key(keyval)) {
+        if (is_modifier_key(keyval)) {
+            note_modifier_keycode(keyval, keycode);
+        }
         if (keyval != XK_SHIFT_L && keyval != XK_SHIFT_R) {
             sess->shift_down = 0;
         }
@@ -609,9 +618,12 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
         dismiss_associated_into(sess, out);
         return;
     }
-    note_keycode_base(keyval, keycode);
+    if (!(ctrl || alt)) {
+        note_keycode_base(keyval, keycode);
+    }
     if ((ctrl || alt) && keycode) {
-        if (!keyval_is_usable_ascii(keyval)) {
+        /* KeyKeyMac always derives Ctrl/Opt shortcuts from the hardware key. */
+        if (g_keycode_evdev >= 0 || !keyval_is_usable_ascii(keyval)) {
             uint32_t ansi = hardware_ansi(keycode, shift);
             if (ansi) keyval = ansi;
         }
@@ -825,11 +837,10 @@ static void toast_im(KkLinuxSession *sess, KkSnapshot *out) {
     free(im);
 }
 
-static int g_keycode_evdev = -1;
-
 static uint32_t us_ansi_from_keycode(uint32_t keycode, int shift) {
     /* X11 keycodes are evdev + 8. Some IBus backends pass the raw evdev code. */
     switch (keycode) {
+        case 65: return ' ';
         case 49: return shift ? '~' : '`';
         case 10: return shift ? '!' : '1';
         case 11: return shift ? '@' : '2';
@@ -887,12 +898,50 @@ static uint32_t lower_ascii_letter(uint32_t keyval) {
     return 0;
 }
 
+static int keycode_matches_keyval(uint32_t keycode, uint32_t keyval) {
+    uint32_t unshifted;
+    uint32_t shifted;
+    uint32_t letter;
+    if (!keycode || !keyval_is_usable_ascii(keyval)) return 0;
+    unshifted = us_ansi_from_keycode(keycode, 0);
+    shifted = us_ansi_from_keycode(keycode, 1);
+    if (keyval == unshifted || keyval == shifted) return 1;
+    letter = lower_ascii_letter(keyval);
+    return letter && (unshifted == letter || shifted == letter);
+}
+
 static void note_keycode_base(uint32_t keyval, uint32_t keycode) {
-    uint32_t letter = lower_ascii_letter(keyval);
-    if (!keycode || !letter) return;
-    if (us_ansi_from_keycode(keycode, 0) == letter) {
+    int x11;
+    int evdev;
+    if (!keycode || !keyval_is_usable_ascii(keyval)) return;
+    x11 = keycode_matches_keyval(keycode, keyval);
+    evdev = keycode_matches_keyval(keycode + 8, keyval);
+    if (x11 && !evdev) {
         g_keycode_evdev = 0;
-    } else if (us_ansi_from_keycode(keycode + 8, 0) == letter) {
+    } else if (evdev && !x11) {
+        g_keycode_evdev = 1;
+    }
+}
+
+static void note_modifier_keycode(uint32_t keyval, uint32_t keycode) {
+    int x11 = 0;
+    int evdev = 0;
+    if (!keycode) return;
+    switch (keyval) {
+        case XK_CONTROL_L: x11 = keycode == 37; evdev = keycode == 29; break;
+        case XK_CONTROL_R: x11 = keycode == 105; evdev = keycode == 97; break;
+        case XK_ALT_L: x11 = keycode == 64; evdev = keycode == 56; break;
+        case XK_ALT_R: x11 = keycode == 108; evdev = keycode == 100; break;
+        case XK_SHIFT_L: x11 = keycode == 50; evdev = keycode == 42; break;
+        case XK_SHIFT_R: x11 = keycode == 62; evdev = keycode == 54; break;
+        case XK_SUPER_L: x11 = keycode == 133; evdev = keycode == 125; break;
+        case XK_SUPER_R: x11 = keycode == 134; evdev = keycode == 126; break;
+        case XK_CAPS_LOCK: x11 = keycode == 66; evdev = keycode == 58; break;
+        default: return;
+    }
+    if (x11 && !evdev) {
+        g_keycode_evdev = 0;
+    } else if (evdev && !x11) {
         g_keycode_evdev = 1;
     }
 }

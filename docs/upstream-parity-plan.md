@@ -26,13 +26,13 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | Switch OS input source to KeyKey | Ctrl+Space / Globe | platform: Super+Space |
 | Shift tap Chinese/English, 300 ms, opt-in, off by default | yes | present: flushes residue and ignores Shift chords with Ctrl/Alt/Super |
 | Caps Lock Chinese/English, opt-in | yes | present: Caps Lock key flushes residue and follows lock state |
-| Cycle enabled methods | Ctrl+\ | present |
+| Cycle enabled methods | Ctrl+\ | present: Ctrl/Alt shortcuts follow the KeyKeyMac hardware key, including raw evdev IBus keycodes |
 | Half / full width | Shift+Space | present: associated-phrase panels dismiss, mid-composition stays a no-op |
 | Direct candidate select | 1–9, 0 | present |
 | Space commits first/highlighted or pages | Cantonese prefs | present: IBus Space commits even when the backend reports raw evdev keycodes |
 | Inline Cantonese phrase save | Ctrl+2..6 or Shift+arrows + Enter | present if engine receives the key |
 | Manual syllable split | Tab | present |
-| Symbol picker | Ctrl+Opt+. | present: Ctrl+Alt+. |
+| Symbol picker | Ctrl+Opt+. | present: Ctrl+Alt+., including evdev keycodes and transformed Ctrl/Alt keyvals |
 | Punctuation keyboard | Ctrl+Opt+, | present: Ctrl+Alt+, and the Mac 4×13 map |
 | Traditional/Simplified toggle | Ctrl+Opt+S, opt-in | present: Ctrl+Alt+S |
 | Repeat last commit | Ctrl+Opt+G, opt-in, idle only | present: Ctrl+Alt+G |
@@ -103,7 +103,7 @@ Ubuntu: present. Custom categories appear above built-in categories, built-in ro
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.45` version, and a release that is not newer reports `目前已是最新版本`.
+Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.46` version, and a release that is not newer reports `目前已是最新版本`.
 
 Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--tab`, `--import-cin`. Save failures show the Mac red banner above the footer. Stepper labels include the live value once, matching Mac, including `候選字體大小： N pt`.
 
