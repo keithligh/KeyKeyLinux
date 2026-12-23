@@ -122,6 +122,7 @@ typedef struct {
     int generic_count;
     int generic_sel;
     GtkWidget *generic_list;
+    GtkWidget *generic_rm;
     GtkWidget *gen_title;
     GtkWidget *gen_max;
     GtkWidget *gen_punct;
@@ -1090,10 +1091,14 @@ static void refresh_generic_list(PrefsApp *app) {
         GtkTreeIter iter;
         gtk_list_store_append(store, &iter);
         gtk_list_store_set(store, &iter, 0, app->generic_names[i], 1,
-                           app->generic_builtin[i] ? prefs_t(app, "內建", "内置", "Built-in")
-                                                   : prefs_t(app, "自訂", "自定义", "Custom"), -1);
+                           app->generic_builtin[i] ? "" : prefs_t(app, "自訂", "自定义", "Custom"), -1);
     }
     if (app->generic_sel >= app->generic_count) app->generic_sel = 0;
+    if (app->generic_rm) {
+        gtk_widget_set_sensitive(app->generic_rm,
+                                 app->generic_sel >= 0 && app->generic_sel < app->generic_count &&
+                                 !app->generic_builtin[app->generic_sel]);
+    }
 }
 
 static void load_generic_pane(PrefsApp *app) {
@@ -1135,6 +1140,11 @@ static void on_generic_sel(GtkTreeSelection *sel, gpointer data) {
     GtkTreePath *path = gtk_tree_model_get_path(model, &iter);
     app->generic_sel = gtk_tree_path_get_indices(path)[0];
     gtk_tree_path_free(path);
+    if (app->generic_rm) {
+        gtk_widget_set_sensitive(app->generic_rm,
+                                 app->generic_sel >= 0 && app->generic_sel < app->generic_count &&
+                                 !app->generic_builtin[app->generic_sel]);
+    }
     load_generic_pane(app);
 }
 
@@ -1928,8 +1938,12 @@ static GtkWidget *build_general(PrefsApp *app) {
     GtkWidget *mods = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
     app->mod_count = kk_linux_list_ims(&app->sess, app->mods, MAX_MODS, 1);
     for (int i = 0; i < app->mod_count; i++) {
-        kk_linux_localize_im_name(app->mods[i].identifier, app->mods[i].localized_name, app->ui_lang_code,
-                                  app->mods[i].localized_name, sizeof(app->mods[i].localized_name));
+        {
+            char localized[128];
+            kk_linux_localize_im_name(app->mods[i].identifier, app->mods[i].localized_name, app->ui_lang_code,
+                                      localized, sizeof(localized));
+            snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s", localized);
+        }
         if (!strcmp(app->mods[i].identifier, "SmartMandarin")) {
             snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
                      prefs_t(app, "智慧注音", "智慧注音", "Smart Phonetic"));
@@ -2231,15 +2245,17 @@ static GtkWidget *build_generic(PrefsApp *app) {
     GtkWidget *left = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_container_set_border_width(GTK_CONTAINER(left), 8);
     app->generic_list = tree2(prefs_t(app, "碼表", "码表", "Table"), prefs_t(app, "來源", "来源", "Source"));
+    gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(app->generic_list), FALSE);
     g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->generic_list)), "changed", G_CALLBACK(on_generic_sel), app);
     gtk_box_pack_start(GTK_BOX(left), scrolled(app->generic_list), TRUE, TRUE, 0);
     GtkWidget *btns = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     GtkWidget *imp = gtk_button_new_with_label(prefs_t(app, "匯入 .cin...", "导入 .cin...", "Import .cin..."));
-    GtkWidget *rm = gtk_button_new_with_label(prefs_t(app, "移除", "移除", "Remove"));
+    app->generic_rm = gtk_button_new_with_label(prefs_t(app, "移除", "移除", "Remove"));
+    gtk_widget_set_sensitive(app->generic_rm, FALSE);
     g_signal_connect(imp, "clicked", G_CALLBACK(on_import_cin), app);
-    g_signal_connect(rm, "clicked", G_CALLBACK(on_remove_cin), app);
+    g_signal_connect(app->generic_rm, "clicked", G_CALLBACK(on_remove_cin), app);
     gtk_box_pack_start(GTK_BOX(btns), imp, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(btns), rm, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(btns), app->generic_rm, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(left), btns, FALSE, FALSE, 0);
 
     GtkWidget *right = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
@@ -3247,21 +3263,39 @@ static void sandbox_simp(void *user) {
 }
 
 static int keykey_ibus_active(void) {
+    static gint64 last_check_us;
+    static int cached;
+    gint64 now = g_get_monotonic_time();
+    if (last_check_us && now - last_check_us < 250000) return cached;
+    last_check_us = now;
     gchar *out = NULL;
     gint status = 0;
     if (!g_spawn_command_line_sync("ibus engine", &out, NULL, &status, NULL) || status != 0 || !out) {
         g_free(out);
+        cached = 0;
         return 0;
     }
-    int active = strstr(out, "keykey") != NULL;
+    cached = strstr(out, "keykey") != NULL;
     g_free(out);
-    return active;
+    return cached;
+}
+
+static void sandbox_sync_im_mode(PrefsApp *app) {
+    if (!app->sandbox_ui) return;
+    if (keykey_ibus_active()) {
+        kk_ui_set_focused(app->sandbox_ui, 0);
+        kk_ui_set_bar_visible(app->sandbox_ui, 0);
+        kk_ui_hide_transient(app->sandbox_ui);
+    } else {
+        kk_ui_set_focused(app->sandbox_ui, 1);
+    }
 }
 
 static gboolean on_sandbox_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
     (void)widget;
     PrefsApp *app = (PrefsApp *)data;
     if (event->type != GDK_KEY_PRESS && event->type != GDK_KEY_RELEASE) return FALSE;
+    sandbox_sync_im_mode(app);
     if (keykey_ibus_active()) {
         return FALSE;
     }
@@ -3315,15 +3349,7 @@ static gboolean on_sandbox_focus(GtkWidget *widget, GdkEventFocus *event, gpoint
     (void)event;
     PrefsApp *app = (PrefsApp *)data;
     sandbox_clear_placeholder(app);
-    if (app->sandbox_ui) {
-        if (keykey_ibus_active()) {
-            kk_ui_set_focused(app->sandbox_ui, 0);
-            kk_ui_set_bar_visible(app->sandbox_ui, 0);
-            kk_ui_hide_transient(app->sandbox_ui);
-        } else {
-            kk_ui_set_focused(app->sandbox_ui, 1);
-        }
-    }
+    sandbox_sync_im_mode(app);
     return FALSE;
 }
 
@@ -3343,12 +3369,7 @@ static void ensure_sandbox_ui(PrefsApp *app) {
         .user = app
     };
     app->sandbox_ui = kk_ui_create(&app->sess, &cb);
-    if (keykey_ibus_active()) {
-        kk_ui_set_focused(app->sandbox_ui, 0);
-        kk_ui_set_bar_visible(app->sandbox_ui, 0);
-    } else {
-        kk_ui_set_focused(app->sandbox_ui, 1);
-    }
+    sandbox_sync_im_mode(app);
 }
 
 static void on_apply(GtkButton *b, gpointer data) {
@@ -3401,6 +3422,8 @@ int main(int argc, char **argv) {
         else if (!import_cin && argv[i][0] != '-' && strstr(argv[i], ".cin")) import_cin = argv[i];
     }
     if (open_tab && !strcmp(open_tab, "update")) check_update = 1;
+    if (!g_getenv("GTK_IM_MODULE")) g_setenv("GTK_IM_MODULE", "ibus", FALSE);
+    if (!g_getenv("XMODIFIERS")) g_setenv("XMODIFIERS", "@im=ibus", FALSE);
     gtk_init(&argc, &argv);
     PrefsApp app;
     memset(&app, 0, sizeof(app));

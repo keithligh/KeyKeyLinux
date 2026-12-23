@@ -13,5 +13,5 @@
 - **Hypothesis:** The Ubuntu port is only faithful when the floating bar, candidate panel, symbol table, punctuation keyboard, and nine preference tabs match KeyKeyMac.
 - **Preflight:** Prospective UX fields in `asga.policy.json` refuse a plan that omits those surfaces or names any SSOT other than KeyKeyMac.
 - **Smoke:** Existing Cantonese / RelaxHK / NewYale / Cangjie commits, plus `keykey-preferences --dump-ux`.
-- **This round:** Mac Symbols tab order/badges/edit-row visibility, associated-phrase disabled states, About diagnostics, and IME panel placement.
+- **This round:** Mac engine/cin input-method names, Generic-tab Custom badges, and Preferences sandbox typing through active KeyKey.
 - **Decision:** Still awaiting explicit human release approval.

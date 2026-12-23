@@ -836,6 +836,16 @@ static const char *pick_ui_lang(const char *lang, const char *hk, const char *cn
 
 void kk_linux_localize_im_name(const char *identifier, const char *fallback, const char *ui_lang,
                                char *out, size_t out_len) {
+    char fallback_copy[128];
+    fallback_copy[0] = 0;
+    if (fallback && fallback[0]) {
+        snprintf(fallback_copy, sizeof(fallback_copy), "%s", fallback);
+        fallback = fallback_copy;
+    }
+    if (fallback && fallback[0] && (!identifier || strcmp(fallback, identifier))) {
+        snprintf(out, out_len, "%s", fallback);
+        return;
+    }
     const char *name = NULL;
     if (identifier) {
         if (!strcmp(identifier, "SmartCantonese")) {
