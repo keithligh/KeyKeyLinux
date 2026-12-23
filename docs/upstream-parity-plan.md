@@ -93,7 +93,7 @@ Ubuntu: present. When KeyKey is the active IBus input source, the sandbox types 
 ### Phrases
 Filter, Cantonese/Phonetic reading mode, autofill from lexicon (`@CANTO_SCHEME:scheme:char` in Cantonese mode), add with scheme-prefix normalization, reject retired `粵簡:` / `ca:`, edit selected reading, delete, import, export, exclusions restore.
 
-Ubuntu: present. Reading mode defaults from the primary input method, and the Cantonese label tracks the current romanization scheme.
+Ubuntu: present. Reading mode defaults from the primary input method, and the Cantonese label tracks the current romanization scheme. The exclusions sheet shows phrase, reading, and a per-row `恢復` button.
 
 ### Symbols
 Built-in categories, custom category add/delete, item add/delete/reorder, button-grid toggle.
@@ -103,9 +103,9 @@ Ubuntu: present. Custom categories appear above built-in categories, built-in ro
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and a failed check uses `檢查或驗證失敗：`.
+Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and a failed check uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.30` version, and a release that is not newer reports `目前已是最新版本`.
 
-Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--tab`, `--import-cin`.
+Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--tab`, `--import-cin`. Save failures show the Mac red banner above the footer. Stepper labels include the live value, matching Mac.
 
 ## 5. Install, privacy, packaging
 
@@ -125,7 +125,7 @@ Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--ta
 2. Preferences: Mac One-Key `` ` ``, associated-phrase modes, color presets, Cancel/Apply/OK order, independent Cangjie toggles.
 3. IME chrome: Mac punctuation map, 8-column symbol table, named candidate colors, Mac gear menu.
 4. Packaging: notices, `.cin` open-with.
-5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit. This round matched Mac primary-IM filtering, phrase reading-mode defaults, selection-key placeholders, Generic import errors, reverse-lookup tooltip dismiss, Mac 5-Stroke / theme copy, and Preferences CinHelper / English method names. Remaining work is a continued line-by-line re-audit. Do not call the port fully faithful until that audit finds no remaining user-facing mismatch.
+5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit. This round matched Mac per-row exclusion Restore, live stepper labels, About version / semver update check, and the save-error banner. Remaining work is a continued line-by-line re-audit. Do not call the port fully faithful until that audit finds no remaining user-facing mismatch.
 
 ## 7. Verification
 
