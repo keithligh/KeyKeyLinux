@@ -587,6 +587,26 @@ int main(int argc, char **argv) {
                 return 1;
             }
         }
+        {
+            char locale[16];
+            const char *old_lang = getenv("LANG");
+            char saved[80];
+            saved[0] = 0;
+            if (old_lang) snprintf(saved, sizeof(saved), "%s", old_lang);
+            setenv("LANG", "zh_CN.UTF-8", 1);
+            unsetenv("LANGUAGE");
+            unsetenv("LC_ALL");
+            unsetenv("LC_MESSAGES");
+            kk_linux_detect_system_locale(locale, sizeof(locale));
+            if (saved[0]) setenv("LANG", saved, 1);
+            else unsetenv("LANG");
+            if (strcmp(locale, "zh_CN") != 0) {
+                fprintf(stderr, "parity-selftest: zh_CN system locale was not detected (got %s)\n", locale);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);

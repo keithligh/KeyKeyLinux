@@ -135,6 +135,7 @@ int  kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err
 void kk_linux_seed_generic_doc(KkLinuxSession *sess, KkPlist *doc, const char *module_id);
 void kk_linux_seed_generic_plist(KkLinuxSession *sess, const char *module_id, int write_if_changed);
 
+void kk_linux_detect_system_locale(char *out, size_t out_len);
 int  kk_linux_get_appearance(KkLinuxSession *sess, KkAppearance *out);
 void kk_linux_reload(KkLinuxSession *sess);
 void kk_linux_signal_config_reload(const char *user_dir);

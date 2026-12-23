@@ -1,5 +1,14 @@
 # Engineering Run Notes
 
+## KKU-2026-12-24-V1054 — Ubuntu desktop package gate
+
+- **Hypothesis:** A double-click `.deb` is safe to offer only after the Cantonese smoke path passes and the package hash is recorded.
+- **Preflight:** `PASS` for a prospective `deb` plan that requires smoke verification and human release approval.
+- **Smoke:** `mgoi` + Space committed `唔該`; a fresh `zh_CN` profile listed simplified input-method names, and Start KeyKey showed English and simplified Chinese copy.
+- **Assurance receipt:** Advisory hash-bound receipt stored beside the benchmark report (`advisory_only: true`).
+- **Gate:** `check-release` refused to treat the package as approved, which is the required fail-closed outcome.
+- **Residual risk:** A human must still approve any public release. This run does not publish a GitHub Release.
+
 ## KKU-2026-12-24-V1053 — Ubuntu desktop package gate
 
 - **Hypothesis:** A double-click `.deb` is safe to offer only after the Cantonese smoke path passes and the package hash is recorded.

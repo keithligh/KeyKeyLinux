@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.53"
+#define KEYKEY_APP_VERSION "1.0.54"
 
 typedef struct {
     char name[128];
@@ -824,6 +824,7 @@ static void refresh_phrases(PrefsApp *app);
 static void refresh_primary_combo(PrefsApp *app);
 static void prefs_localize_mod_names(PrefsApp *app);
 static void refresh_phrase_mode_label(PrefsApp *app);
+static int selected_snip_item(PrefsApp *app);
 
 typedef struct {
     int dirty;
@@ -842,6 +843,8 @@ typedef struct {
     int font_size, show_bar, trans_bar, float_buf, follow_cursor, notify, sound;
     char phrase_mode[32], phrase_filter[160], phrase_text[160], phrase_reading[160];
     char sandbox[256], update_status[512];
+    char snip_name[160], snip_item[256];
+    int snip_sel, snip_item_sel;
 } LivePrefs;
 
 static void stash_live_prefs(PrefsApp *app, LivePrefs *live) {
@@ -909,6 +912,10 @@ static void stash_live_prefs(PrefsApp *app, LivePrefs *live) {
         snprintf(live->sandbox, sizeof(live->sandbox), "%s", typed && typed[0] ? typed : app->sandbox_keep);
     }
     if (app->update_status) snprintf(live->update_status, sizeof(live->update_status), "%s", gtk_label_get_text(GTK_LABEL(app->update_status)));
+    if (app->snip_name) snprintf(live->snip_name, sizeof(live->snip_name), "%s", gtk_entry_get_text(GTK_ENTRY(app->snip_name)));
+    if (app->snip_item) snprintf(live->snip_item, sizeof(live->snip_item), "%s", gtk_entry_get_text(GTK_ENTRY(app->snip_item)));
+    live->snip_sel = app->snip_sel;
+    live->snip_item_sel = selected_snip_item(app);
     commit_cj_pane(app);
     commit_generic_pane(app);
 }
@@ -998,6 +1005,14 @@ static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
     refresh_assoc_status(app);
     refresh_phrase_mode_label(app);
     if (app->update_status) gtk_label_set_text(GTK_LABEL(app->update_status), live->update_status);
+    if (live->snip_sel >= 0) app->snip_sel = live->snip_sel;
+    refresh_snips(app);
+    if (app->snip_name) gtk_entry_set_text(GTK_ENTRY(app->snip_name), live->snip_name);
+    if (app->snip_item) gtk_entry_set_text(GTK_ENTRY(app->snip_item), live->snip_item);
+    if (app->snip_items && live->snip_item_sel >= 0) {
+        GtkListBoxRow *row = gtk_list_box_get_row_at_index(GTK_LIST_BOX(app->snip_items), live->snip_item_sel);
+        if (row) gtk_list_box_select_row(GTK_LIST_BOX(app->snip_items), row);
+    }
     app->dirty = live->dirty;
     if (app->apply_btn) gtk_widget_set_sensitive(app->apply_btn, live->dirty);
     app->suppress = 0;

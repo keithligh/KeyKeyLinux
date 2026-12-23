@@ -8,7 +8,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 
 | Feature | KeyKeyMac | Ubuntu |
 | :--- | :---: | :--- |
-| Smart Cantonese (`智慧粵語`, badge `粵`) | yes | present, engine |
+| Smart Cantonese (`智慧粵語`, badge `粵`) | yes | present, engine: a fresh profile follows the KeyKeyMac system locale, so `zh-CN` starts with simplified names until Preferences saves `UiLanguage` |
 | NewYale default, then Yale, Sidney Lau, EduHK, Jyutping last | yes | present, Cantonese prefs |
 | RelaxHK (`鬆馳耶魯`, `鬆`) | yes | present, engine |
 | NewYale table (`新耶魯`, `耶`) | yes | present, engine |
@@ -98,12 +98,12 @@ Ubuntu: present. Reading mode defaults from the primary input method, and the Ca
 ### Symbols
 Built-in categories, custom category add/delete, item add/delete/reorder, button-grid toggle.
 
-Ubuntu: present. Custom categories appear above built-in categories, built-in rows show a separate `內建` badge, and built-in categories hide the Mac add/delete/reorder row. Symbol item rows show the full glyph, including CJK punctuation such as `，` `。` `、`.
+Ubuntu: present. Custom categories appear above built-in categories, built-in rows show a separate `內建` badge, and built-in categories hide the Mac add/delete/reorder row. Symbol item rows show the full glyph, including CJK punctuation such as `，` `。` `、`. Changing the UI language keeps the selected category, selected item, and in-progress add fields, matching Mac.
 
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.53` version. Changing the UI language keeps the current update status, matching Mac. About notices and the View Notices button share one horizontal row, matching Mac, and a release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key.
+Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.54` version. Changing the UI language keeps the current update status, matching Mac. About notices and the View Notices button share one horizontal row, matching Mac, and a release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key.
 
 Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escape cancels, Return confirms OK, `--tab`, `--import-cin`. A divider sits under the nine-tab strip, matching Mac. Save failures show the Mac red banner above the footer. Stepper labels include the live value once, matching Mac, including `候選字體大小： N pt`. Scrolling a Preferences page leaves combo values unchanged, matching Mac pickers.
 
@@ -111,7 +111,7 @@ Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escap
 
 | Feature | Ubuntu |
 | :--- | :--- |
-| Desktop `.deb` install, first-run setup, `mgoi` → `唔該` | present |
+| Desktop `.deb` install, first-run setup, `mgoi` → `唔該` | present: Start KeyKey follows `zh-HK`, `zh-CN`, and English |
 | Uninstall keeps user data unless purged | present |
 | IME process stays offline | present |
 | Shared `.plist` and `SmartMandarinUserData.db` with KeyKeyMac | present |

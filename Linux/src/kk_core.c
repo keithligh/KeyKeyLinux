@@ -330,6 +330,35 @@ int kk_resolve_user_dir(char *out, size_t out_len) {
     return 0;
 }
 
+void kk_linux_detect_system_locale(char *out, size_t out_len) {
+    const char *candidates[4];
+    const char *tag = "zh_HK";
+    int i;
+    if (!out || out_len == 0) return;
+    candidates[0] = getenv("LANGUAGE");
+    candidates[1] = getenv("LC_ALL");
+    candidates[2] = getenv("LC_MESSAGES");
+    candidates[3] = getenv("LANG");
+    for (i = 0; i < 4; i++) {
+        char buf[80];
+        char *colon;
+        size_t n;
+        if (!candidates[i] || !candidates[i][0]) continue;
+        snprintf(buf, sizeof(buf), "%s", candidates[i]);
+        colon = strchr(buf, ':');
+        if (colon) *colon = 0;
+        for (n = 0; buf[n]; n++) {
+            if (buf[n] == '_') buf[n] = '-';
+            buf[n] = (char)tolower((unsigned char)buf[n]);
+        }
+        if (!strncmp(buf, "zh-cn", 5) || !strncmp(buf, "zh-sg", 5) || strstr(buf, "hans")) {
+            tag = "zh_CN";
+        }
+        break;
+    }
+    snprintf(out, out_len, "%s", tag);
+}
+
 int kk_linux_session_open(KkLinuxSession *sess, const char *data_dir, const char *user_dir) {
     memset(sess, 0, sizeof(*sess));
     g_keycode_evdev = -1;
@@ -346,7 +375,8 @@ int kk_linux_session_open(KkLinuxSession *sess, const char *data_dir, const char
     }
 
     KkBytes err = {0};
-    const char *locale = "zh_HK";
+    char locale[16];
+    kk_linux_detect_system_locale(locale, sizeof(locale));
     sess->runtime = kk_runtime_create(
         (const uint8_t *)sess->data_dir, strlen(sess->data_dir),
         (const uint8_t *)sess->user_dir, strlen(sess->user_dir),
