@@ -15,9 +15,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 remove_files() {
-  rm -f "$PREFIX/bin/keykey-cli" "$PREFIX/bin/keykey-pad" "$PREFIX/bin/keykey-preferences"
+  rm -f "$PREFIX/bin/keykey-cli" "$PREFIX/bin/keykey-pad" "$PREFIX/bin/keykey-preferences" "$PREFIX/bin/keykey-setup"
   rm -f "$PREFIX/libexec/ibus-engine-keykey"
-  rm -f "$PREFIX/share/applications/keykey-pad.desktop" "$PREFIX/share/applications/keykey-preferences.desktop"
+  rm -f "$PREFIX/share/applications/keykey-setup.desktop" "$PREFIX/share/applications/keykey-pad.desktop" "$PREFIX/share/applications/keykey-preferences.desktop"
   rm -f "$PREFIX/share/ibus/component/keykey.xml"
   rm -rf "$PREFIX/share/keykey"
   if [[ "$PREFIX" != "/usr" ]]; then

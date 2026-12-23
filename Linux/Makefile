@@ -13,9 +13,11 @@ NATIVE_LIBS := -lsqlite3 -licuuc -licui18n -licudata -lm -ldl -lpthread
 
 .PHONY: all engine clean
 
-all: engine $(BUILD)/keykey-cli $(BUILD)/keykey-pad $(BUILD)/keykey-preferences $(BUILD)/ibus-engine-keykey
+all: engine $(BUILD)/keykey-cli $(BUILD)/keykey-pad $(BUILD)/keykey-preferences $(BUILD)/keykey-setup $(BUILD)/ibus-engine-keykey
 
-engine:
+engine: $(ENGINE_LIB)
+
+$(ENGINE_LIB):
 	cargo build --manifest-path $(ENGINE)/Cargo.toml --release --offline
 
 $(BUILD):
@@ -35,6 +37,9 @@ $(BUILD)/keykey-pad: src/keykey_pad.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $
 
 $(BUILD)/keykey-preferences: src/keykey_prefs.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB)
 	$(CC) $(CFLAGS) $(GTK_CFLAGS) src/keykey_prefs.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) $(GTK_LIBS) -o $@
+
+$(BUILD)/keykey-setup: src/keykey_setup.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB)
+	$(CC) $(CFLAGS) $(GTK_CFLAGS) src/keykey_setup.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) $(GTK_LIBS) -o $@
 
 $(BUILD)/ibus-engine-keykey: src/ibus_engine.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB)
 	$(CC) $(CFLAGS) $(IBUS_CFLAGS) src/ibus_engine.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) $(IBUS_LIBS) -o $@

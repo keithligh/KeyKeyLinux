@@ -51,10 +51,12 @@ install_files() {
   install -m 0755 "$ROOT_DIR/build/keykey-cli" "$BINDIR/keykey-cli"
   install -m 0755 "$ROOT_DIR/build/keykey-pad" "$BINDIR/keykey-pad"
   install -m 0755 "$ROOT_DIR/build/keykey-preferences" "$BINDIR/keykey-preferences"
+  install -m 0755 "$ROOT_DIR/build/keykey-setup" "$BINDIR/keykey-setup"
   install -m 0755 "$ROOT_DIR/build/ibus-engine-keykey" "$LIBEXECDIR/ibus-engine-keykey"
   install -m 0644 "$ROOT_DIR/Databases/KeyKeyLexicon.klm" "$DATADIR/Databases/KeyKeyLexicon.klm"
   install -m 0644 "$ROOT_DIR/DataTables/Relaxhk.cin" "$DATADIR/DataTables/Relaxhk.cin"
   install -m 0644 "$ROOT_DIR/DataTables/NewYale.cin" "$DATADIR/DataTables/NewYale.cin"
+  install -m 0644 "$ROOT_DIR/Linux/data/keykey-setup.desktop" "$APPDIR/keykey-setup.desktop"
   install -m 0644 "$ROOT_DIR/Linux/data/keykey-pad.desktop" "$APPDIR/keykey-pad.desktop"
   install -m 0644 "$ROOT_DIR/Linux/data/keykey-preferences.desktop" "$APPDIR/keykey-preferences.desktop"
   sed "s|@LIBEXECDIR@|$LIBEXECDIR|g" "$ROOT_DIR/Linux/data/keykey.xml.in" > "$IBUSDIR/keykey.xml"
@@ -82,12 +84,9 @@ fi
 cat <<EOF
 KeyKey for Ubuntu is installed.
 
-Typing pad:     $BINDIR/keykey-pad
-Preferences:    $BINDIR/keykey-preferences
-IBus engine:    $LIBEXECDIR/ibus-engine-keykey
-
-Add KeyKey in IBus / GNOME Settings → Keyboard → Input Sources.
-Then switch with Super+Space (Ubuntu default) and type Cantonese, for example:
+Open 開始使用 KeyKey, or run: $BINDIR/keykey-setup
+That window lets you try typing first, then add KeyKey to Ubuntu input sources.
+After that, switch with Super+Space and type Cantonese, for example:
   mgoi [Space]  → 唔該
   neihou [Space] → 你好
 

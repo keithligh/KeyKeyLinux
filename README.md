@@ -21,34 +21,36 @@ KeyKey for Ubuntu 共用 KeyKeyMac / KeyKeyWin 的純 Rust 語言引擎與 `KeyK
 
 預設輸入法是 **智慧粵語（新耶魯）**。可隨時切換鬆馳粵拼、新耶魯單字碼表、速成／倉頡、五筆畫與注音。
 
-## 安裝需求
+## 安裝（Ubuntu 桌面用家）
+
+最簡單的方法是安裝 `.deb`，不必開終端機，也不必自己編譯。
+
+1. 下載 `keykey_1.0.30_amd64.deb`。
+2. 在檔案管理員雙擊這個檔案。
+3. Ubuntu 會開啟軟件安裝畫面。按 **安裝**，然後輸入密碼。
+4. 安裝完成後，會自動開啟 **開始使用 KeyKey**。如果沒有出現，到應用程式列表開啟它。
+5. 先按 **開始使用** 或 **只試打**，輸入 `mgoi` 再按空白鍵，確認出現 **唔該**。
+6. 若要在任何視窗打字，確認 KeyKey 已加入輸入來源。之後用 **Super+Space** 切換到 KeyKey。
+
+如果 KeyKey 暫時未出現在輸入法清單，登出再登入，然後再開啟 **開始使用 KeyKey**，按 **再檢查一次**。
+
+解除安裝：開啟 Ubuntu 的應用程式／軟件中心，找到 KeyKey，選擇移除。個人詞庫預設會保留在 `~/.local/share/KeyKey`。
+
+## 從原始碼編譯（開發者）
 
 Ubuntu 24.04 或相容版本，以及：
 
 ```bash
 sudo apt-get install -y build-essential pkg-config cargo \
   libgtk-3-dev libibus-1.0-dev ibus libsqlite3-dev libicu-dev \
-  fonts-noto-cjk
+  fonts-noto-cjk dpkg-dev
 ```
-
-## 從原始碼編譯與安裝
 
 ```bash
-# 編譯
 ./Tools/build-linux.sh
-
-# 使用者安裝（預設 ~/.local，不必 root）
-./Packaging/ubuntu/install.sh
-
-# 系統安裝
-./Packaging/ubuntu/install.sh --system
+./Packaging/ubuntu/build-deb.sh
+sudo apt install ./dist/keykey_1.0.30_amd64.deb
 ```
-
-安裝後：
-
-1. 開啟 **設定 → 鍵盤 → 輸入來源 → + → 中文（香港）／其他 → KeyKey**。安裝程式會把 IBus 元件寫入 `/usr/share/ibus/component/keykey.xml`。若清單尚未出現，先登出再登入，或執行 `ibus restart`。
-2. 用 Ubuntu 預設的 **Super+Space** 切換到 KeyKey。
-3. 也可先開 **KeyKey 打字練習**（`keykey-pad`）直接試打，不必先改系統輸入來源。
 
 ## 試打
 
@@ -74,6 +76,10 @@ sudo apt-get install -y build-essential pkg-config cargo \
 個人詞庫與 `.plist` 設定放在 `~/.local/share/KeyKey`，格式與 Windows / macOS 版相容。
 
 ## 解除安裝
+
+桌面用家：在 Ubuntu 軟件中心移除 KeyKey。
+
+開發者若用原始碼安裝：
 
 ```bash
 ./Packaging/ubuntu/uninstall.sh
