@@ -1,0 +1,70 @@
+{
+  "policy_version": 1,
+  "enforce_rollout_preset": false,
+  "prospective_plan_cutoff": "2026-12-23",
+  "prospective_release_cutoff": "1.0.30",
+  "assurance_transport": "direct_api",
+  "protected_paths": [
+    "releases.json",
+    "releases/*.json"
+  ],
+  "plan_rules": [
+    {
+      "field": "package.kind",
+      "scope": "always",
+      "type": "str",
+      "equals": "deb"
+    },
+    {
+      "field": "package.arch",
+      "scope": "always",
+      "type": "str",
+      "enum": ["amd64", "arm64"]
+    },
+    {
+      "field": "verification.smoke_required",
+      "scope": "prospective",
+      "type": "bool",
+      "equals": true
+    },
+    {
+      "field": "verification.human_release_approval_required",
+      "scope": "prospective",
+      "type": "bool",
+      "equals": true
+    }
+  ],
+  "metric_gates": [
+    {
+      "field": "candidate.smoke_passed",
+      "equals": true
+    },
+    {
+      "field": "candidate.mgoi_commit_ok",
+      "equals": true
+    },
+    {
+      "field": "candidate.deb_bytes",
+      "min": 1000000
+    }
+  ],
+  "governed_docs": [
+    "AGENTS.md",
+    ".cursor/rules/asga.mdc",
+    "README.md"
+  ],
+  "required_doc_tokens": {
+    "AGENTS.md": [
+      "asga.policy.json",
+      "check-release",
+      "advisory_only"
+    ],
+    ".cursor/rules/asga.mdc": [
+      "AGENTS.md",
+      "asga.policy.json"
+    ],
+    "README.md": [
+      "keykey_1.0.30_amd64.deb"
+    ]
+  }
+}

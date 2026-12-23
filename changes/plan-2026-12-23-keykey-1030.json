@@ -1,0 +1,16 @@
+{
+  "plan_id": "KKU-2026-12-23-V1030",
+  "service": "keykey",
+  "created_date": "2026-12-23",
+  "package": {
+    "kind": "deb",
+    "arch": "amd64",
+    "filename": "keykey_1.0.30_amd64.deb"
+  },
+  "verification": {
+    "smoke_required": true,
+    "human_release_approval_required": true
+  },
+  "results_summary": "Ubuntu desktop smoke checks passed for Smart Cantonese, RelaxHK, NewYale, and Cangjie 5. Package hash is recorded in the benchmark receipt.",
+  "decision": "Awaiting explicit human approval before a user-facing GitHub Release."
+}

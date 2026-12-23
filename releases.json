@@ -1,0 +1,11 @@
+{
+  "environment": "production",
+  "services": [
+    {
+      "service": "keykey",
+      "version": "1.0.30",
+      "deploy_config": "releases/keykey-deb.json",
+      "change_plan": "changes/plan-2026-12-23-keykey-1030.json"
+    }
+  ]
+}

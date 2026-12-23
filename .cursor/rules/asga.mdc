@@ -1,0 +1,9 @@
+---
+description: Agentic Sovereign Governance Architecture (ASGA) workspace pointer
+alwaysApply: true
+---
+
+# Cursor ASGA Pointer
+
+- Canonical governance rules: [AGENTS.md](../../AGENTS.md) and [asga.policy.json](../../asga.policy.json).
+- Before a KeyKey `.deb` is published, run the ASGA release gate. Smoke success alone is not approval.

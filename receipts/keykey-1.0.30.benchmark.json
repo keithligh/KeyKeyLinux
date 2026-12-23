@@ -1,0 +1,17 @@
+{
+  "plan_id": "KKU-2026-12-23-V1030",
+  "service": "keykey",
+  "baseline_control": {
+    "version": "1.0.29",
+    "smoke_passed": true,
+    "mgoi_commit_ok": true,
+    "deb_bytes": 15029300
+  },
+  "candidate": {
+    "version": "1.0.30",
+    "smoke_passed": true,
+    "mgoi_commit_ok": true,
+    "deb_bytes": 15029300,
+    "deb_sha256": "5222b0bfbdcc31efaf9dfd937edbb82409a83f6c785c81579ad6554cea036957"
+  }
+}
