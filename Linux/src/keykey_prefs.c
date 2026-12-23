@@ -15,7 +15,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.0.59"
+#define KEYKEY_APP_VERSION "1.0.60"
 
 typedef struct {
     char name[128];
@@ -384,7 +384,7 @@ static void sync_cj_draft_from_generic(const GenericDraft *d) {
     cj->dyn = d->dyn;
     cj->auto_compose = d->auto_compose;
     cj->clear_on_error = d->clear_on_error;
-    cj->wild = d->one[0] || d->more[0];
+    cj->wild = d->more[0] != 0;
     cj->shift_upper = d->shift_upper;
     snprintf(cj->punct, sizeof(cj->punct), "%s", d->punct);
     cj->space_first = d->space_first;
@@ -2001,9 +2001,9 @@ static void load_cj_pane(PrefsApp *app) {
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_dyn), kk_linux_plist_get_bool(cj, "UseDynamicFrequency", 0));
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_auto), kk_linux_plist_get_bool(cj, "ComposeWhileTyping", 0));
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_clear), kk_linux_plist_get_bool(cj, "ClearReadingBufferAtCompositionError", 1));
-        char *one = kk_linux_plist_get_keep_empty(cj, "MatchOneChar", "?");
-        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_wild), one[0] != 0);
-        free(one);
+        char *more = kk_linux_plist_get_keep_empty(cj, "MatchZeroOrMoreChar", "*");
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_wild), more[0] != 0);
+        free(more);
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_shift), kk_linux_plist_get_bool(cj, "ShiftKeyAlwaysCommitUppercaseCharacters", 0));
         char *p = kk_linux_plist_get(cj, "UseOverrideTable", "");
         ensure_combo_id(app, app->cj_punct, p, "punct");
@@ -3228,6 +3228,17 @@ static void expand_tree_column(GtkWidget *view, int index, int expand) {
     gtk_tree_view_column_set_resizable(col, TRUE);
 }
 
+static GtkCellRenderer *tree_column_renderer(GtkWidget *view, int index) {
+    GtkTreeViewColumn *col = gtk_tree_view_get_column(GTK_TREE_VIEW(view), index);
+    GList *cells;
+    GtkCellRenderer *renderer = NULL;
+    if (!col) return NULL;
+    cells = gtk_cell_layout_get_cells(GTK_CELL_LAYOUT(col));
+    if (cells) renderer = GTK_CELL_RENDERER(cells->data);
+    g_list_free(cells);
+    return renderer;
+}
+
 static GtkWidget *tree2(const char *a, const char *b) {
     GtkListStore *store = gtk_list_store_new(3, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_INT);
     GtkWidget *view = gtk_tree_view_new_with_model(GTK_TREE_MODEL(store));
@@ -3567,6 +3578,11 @@ static GtkWidget *build_generic(PrefsApp *app) {
     gtk_container_set_border_width(GTK_CONTAINER(left), 8);
     app->generic_list = tree2(prefs_t(app, "碼表", "码表", "Table"), prefs_t(app, "來源", "来源", "Source"));
     gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(app->generic_list), FALSE);
+    {
+        GtkCellRenderer *badge = tree_column_renderer(app->generic_list, 1);
+        if (badge) g_object_set(badge, "foreground", "#888888", "xalign", 1.0, "scale", 0.85, NULL);
+        expand_tree_column(app->generic_list, 1, FALSE);
+    }
     g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->generic_list)), "changed", G_CALLBACK(on_generic_sel), app);
     gtk_box_pack_start(GTK_BOX(left), scrolled(app->generic_list), TRUE, TRUE, 0);
     GtkWidget *btns = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
@@ -3829,6 +3845,19 @@ static GtkWidget *build_phrases(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(box), filter_row, FALSE, FALSE, 0);
     app->phrase_list = tree2(prefs_t(app, "詞彙", "词汇", "Phrase"), prefs_t(app, "讀音", "读音", "Reading"));
     gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(app->phrase_list), FALSE);
+    {
+        GtkCellRenderer *phrase = tree_column_renderer(app->phrase_list, 0);
+        GtkCellRenderer *reading = tree_column_renderer(app->phrase_list, 1);
+        GtkTreeViewColumn *phrase_col = gtk_tree_view_get_column(GTK_TREE_VIEW(app->phrase_list), 0);
+        if (phrase) g_object_set(phrase, "weight", PANGO_WEIGHT_MEDIUM, NULL);
+        if (reading) g_object_set(reading, "foreground", "#888888", NULL);
+        if (phrase_col) {
+            gtk_tree_view_column_set_sizing(phrase_col, GTK_TREE_VIEW_COLUMN_FIXED);
+            gtk_tree_view_column_set_fixed_width(phrase_col, 160);
+        }
+        expand_tree_column(app->phrase_list, 0, FALSE);
+        expand_tree_column(app->phrase_list, 1, TRUE);
+    }
     g_signal_connect(app->phrase_list, "row-activated", G_CALLBACK(on_phrase_row), app);
     gtk_box_pack_start(GTK_BOX(box), scrolled(app->phrase_list), TRUE, TRUE, 0);
     GtkWidget *add_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
@@ -4507,6 +4536,7 @@ static void on_notebook_switch(GtkNotebook *nb, GtkWidget *page, guint index, gp
 
 static GtkWidget *build_tab_bar(PrefsApp *app) {
     GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    gtk_box_set_homogeneous(GTK_BOX(bar), FALSE);
     const char *tabs[][3] = {
         {"一般", "一般", "General"}, {"粵語", "粤语", "Cantonese"}, {"注音", "注音", "Phonetic"},
         {"倉頡/速成", "仓颉/速成", "Cangjie"}, {"通用", "通用", "Generic"}, {"外觀", "外观", "Appearance"},
@@ -4521,15 +4551,20 @@ static GtkWidget *build_tab_bar(PrefsApp *app) {
         gtk_box_pack_start(GTK_BOX(inner), icon, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(inner), label, FALSE, FALSE, 0);
         gtk_container_add(GTK_CONTAINER(btn), inner);
-        gtk_widget_set_size_request(btn, 74, 52);
+        gtk_container_set_border_width(GTK_CONTAINER(btn), 0);
+        gtk_widget_set_size_request(btn, 74, 46);
+        gtk_widget_set_hexpand(btn, FALSE);
+        gtk_widget_set_vexpand(btn, FALSE);
+        gtk_widget_set_halign(btn, GTK_ALIGN_START);
         gtk_widget_set_name(btn, "kk-tab");
         g_object_set_data(G_OBJECT(btn), "kk-tab", GINT_TO_POINTER(i));
         g_signal_connect(btn, "clicked", G_CALLBACK(on_tab_clicked), app);
-        gtk_box_pack_start(GTK_BOX(bar), btn, TRUE, TRUE, 0);
+        gtk_box_pack_start(GTK_BOX(bar), btn, FALSE, FALSE, 0);
         app->tab_btns[i] = btn;
         app->tab_labels[i] = label;
     }
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->tab_btns[0]), TRUE);
+    gtk_widget_set_halign(bar, GTK_ALIGN_START);
     return bar;
 }
 
@@ -4884,6 +4919,8 @@ int main(int argc, char **argv) {
             "#kk-save-error { color: #c0392b; font-size: smaller; }"
             "#kk-save-banner { background-color: rgba(192, 57, 43, 0.08); padding: 6px 14px; }"
             "#kk-sandbox-info { color: #e67e22; font-size: 13pt; }"
+            "#kk-tab { min-width: 74px; min-height: 46px; padding: 1px 4px; }"
+            "#kk-tab label { font-size: 11pt; }"
             "#kk-tab:checked { background-color: rgba(53, 132, 228, 0.18); border-radius: 7px; }"
             "#kk-tab:checked label { font-weight: 600; font-size: 11pt; }",
             -1, NULL);
