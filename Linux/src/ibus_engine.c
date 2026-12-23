@@ -40,12 +40,17 @@ static void apply_snapshot(KeyKeyEngine *engine, KkSnapshot *snap) {
         guint len = (guint)g_utf8_strlen(snap->composing_text, -1);
         IBusText *preedit = ibus_text_new_from_string(snap->composing_text);
         ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0, len);
+        unsigned hr = 0, hg = 0, hb = 0;
+        int have_hi = kk_linux_parse_candidate_color(appearance.highlight_color, &hr, &hg, &hb);
+        guint hi_rgb = have_hi ? ((hr << 16) | (hg << 8) | hb) : 0x3366cc;
         for (uint32_t i = 0; i < snap->highlight_count; i++) {
             guint start = snap->highlight_starts[i];
             guint end = start + snap->highlight_lengths[i];
             if (end > len) end = len;
             if (start < end) {
                 ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_DOUBLE, start, end);
+                ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_BACKGROUND, hi_rgb, start, end);
+                ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_FOREGROUND, 0xffffff, start, end);
             }
         }
         if (snap->reading_length_utf16 > 0) {
@@ -282,7 +287,13 @@ static void keykey_engine_focus_out(IBusEngine *ibus) {
 static void keykey_engine_reset(IBusEngine *ibus) {
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
     if (engine->ready) {
-        kk_session_clear(engine->sess.session);
+        KkSnapshot snap;
+        kk_snapshot_init(&snap);
+        kk_linux_commit_composition(&engine->sess, &snap);
+        if (snap.committed_text && snap.committed_text[0]) {
+            ibus_engine_commit_text(ibus, ibus_text_new_from_string(snap.committed_text));
+        }
+        kk_snapshot_free(&snap);
         ibus_engine_hide_preedit_text(ibus);
         ibus_engine_hide_lookup_table(ibus);
         if (engine->ui) {

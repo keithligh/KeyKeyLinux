@@ -40,7 +40,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | One-Key menu | `` ` ``, opt-in | present |
 | Associated phrases after commit | Shift+1..9 | present, engine |
 | Reverse lookup tooltip, 10 s | after commit | present: 10 s hold, next key, and click dismiss |
-| Flush residue on focus loss / IM cycle / mode toggle | yes | present |
+| Flush residue on focus loss / IM cycle / mode toggle | yes | present: IBus reset commits residue the same way as Mac `commitComposition` |
 | Command shortcuts pass through | yes | platform: Super shortcuts pass through |
 | Caps Lock case inversion while locked | yes | present |
 
@@ -88,7 +88,7 @@ Ubuntu: present. `.cin` open-with is registered. Built-in tables have no `內建
 ### Appearance
 Orientation, theme Auto/Light/Dark/Classic, font size 10–32, named color presets plus hex, live candidate preview, floating bar, transparent bar, floating buffer, punctuation follows cursor, 750 ms toast, error sound, live typing sandbox.
 
-Ubuntu: present. The sandbox is a normal text field, matching the Mac `TextField`. When KeyKey is the active IBus input source, typing goes through KeyKey.
+Ubuntu: present. The sandbox is a normal text field, matching the Mac `TextField`. When KeyKey is the active IBus input source, typing goes through KeyKey. Apply normalizes candidate colors and removes legacy `BackgroundColor` / `TextColor`, matching Mac.
 
 ### Phrases
 Filter, Cantonese/Phonetic reading mode, autofill from lexicon (`@CANTO_SCHEME:scheme:char` in Cantonese mode), add with scheme-prefix normalization, reject retired `粵簡:` / `ca:`, edit selected reading, delete, import, export, exclusions restore.
@@ -103,7 +103,7 @@ Ubuntu: present. Custom categories appear above built-in categories, built-in ro
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and a failed check uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.30` version, and a release that is not newer reports `目前已是最新版本`.
+Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.31` version, and a release that is not newer reports `目前已是最新版本`.
 
 Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--tab`, `--import-cin`. Save failures show the Mac red banner above the footer. Stepper labels include the live value, matching Mac.
 
@@ -125,7 +125,7 @@ Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--ta
 2. Preferences: Mac One-Key `` ` ``, associated-phrase modes, color presets, Cancel/Apply/OK order, independent Cangjie toggles.
 3. IME chrome: Mac punctuation map, 8-column symbol table, named candidate colors, Mac gear menu.
 4. Packaging: notices, `.cin` open-with.
-5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit. This round matched Mac Preferences sandbox typing through the active KeyKey IBus engine, runtime input-method names, and the exclusions button count. Remaining work is a continued line-by-line re-audit. Do not call the port fully faithful until that audit finds no remaining user-facing mismatch.
+5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit. This round matched idle Preferences reload, IBus reset residue commit, Mac color plist migration, and remaining chrome/copy. Remaining work is a continued line-by-line re-audit. Do not call the port fully faithful until that audit finds no remaining user-facing mismatch.
 
 ## 7. Verification
 

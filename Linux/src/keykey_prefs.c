@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.30"
+#define KEYKEY_APP_VERSION "1.0.31"
 
 typedef struct {
     char name[128];
@@ -1006,18 +1006,29 @@ static void on_color_button(GtkColorButton *btn, gpointer data) {
 }
 
 static void load_color(PrefsApp *app, GtkWidget *preset, GtkWidget *entry, const char *value) {
-    gtk_entry_set_text(GTK_ENTRY(entry), value ? value : "");
+    char norm[16];
+    kk_linux_normalize_candidate_color(value, norm, sizeof(norm));
+    gtk_entry_set_text(GTK_ENTRY(entry), norm);
     gtk_entry_set_placeholder_text(GTK_ENTRY(entry), prefs_t(app, "預設", "默认", "Auto"));
-    if (value && value[0] && !gtk_combo_box_set_active_id(GTK_COMBO_BOX(preset), value)) {
-        ensure_combo_id(app, preset, value, "color");
+    if (norm[0] && !gtk_combo_box_set_active_id(GTK_COMBO_BOX(preset), norm)) {
+        ensure_combo_id(app, preset, norm, "color");
     }
-    if (!value || !value[0] || !gtk_combo_box_set_active_id(GTK_COMBO_BOX(preset), value)) {
+    if (!norm[0] || !gtk_combo_box_set_active_id(GTK_COMBO_BOX(preset), norm)) {
         gtk_combo_box_set_active(GTK_COMBO_BOX(preset), 0);
     }
     GtkWidget *btn = (GtkWidget *)g_object_get_data(G_OBJECT(preset), "kk-color");
-    if (btn && value && value[0]) {
+    if (btn && norm[0]) {
         GdkRGBA rgba;
-        if (gdk_rgba_parse(&rgba, value)) gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(btn), &rgba);
+        unsigned r = 0, g = 0, b = 0;
+        if (kk_linux_parse_candidate_color(norm, &r, &g, &b)) {
+            rgba.red = r / 255.0;
+            rgba.green = g / 255.0;
+            rgba.blue = b / 255.0;
+            rgba.alpha = 1.0;
+            gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(btn), &rgba);
+        } else if (gdk_rgba_parse(&rgba, norm)) {
+            gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(btn), &rgba);
+        }
     }
 }
 
@@ -1423,10 +1434,15 @@ static int save_all(PrefsApp *app) {
     char num[16];
     snprintf(num, sizeof(num), "%d", gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->font_size)));
     kk_linux_plist_set(g, "CandidateListFontSize", num);
-    kk_linux_plist_set(g, "HighlightColor", gtk_entry_get_text(GTK_ENTRY(app->hi_color)));
-    kk_linux_plist_set(g, "CandidateWindowBackgroundColor", gtk_entry_get_text(GTK_ENTRY(app->bg_color)));
-    kk_linux_plist_set(g, "CandidateWindowTextColor", gtk_entry_get_text(GTK_ENTRY(app->fg_color)));
-    /* Mac migrates legacy BackgroundColor/TextColor onto the candidate-window keys. */
+    char hi_norm[16], bg_norm[16], fg_norm[16];
+    kk_linux_normalize_candidate_color(gtk_entry_get_text(GTK_ENTRY(app->hi_color)), hi_norm, sizeof(hi_norm));
+    kk_linux_normalize_candidate_color(gtk_entry_get_text(GTK_ENTRY(app->bg_color)), bg_norm, sizeof(bg_norm));
+    kk_linux_normalize_candidate_color(gtk_entry_get_text(GTK_ENTRY(app->fg_color)), fg_norm, sizeof(fg_norm));
+    kk_linux_plist_set(g, "HighlightColor", hi_norm);
+    kk_linux_plist_set(g, "CandidateWindowBackgroundColor", bg_norm);
+    kk_linux_plist_set(g, "CandidateWindowTextColor", fg_norm);
+    kk_linux_plist_remove(g, "BackgroundColor");
+    kk_linux_plist_remove(g, "TextColor");
     kk_linux_plist_set_bool(g, "ShouldShowFloatingBar", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->show_bar)));
     kk_linux_plist_set_bool(g, "ShouldUseTransparentStatusBar", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->trans_bar)));
     kk_linux_plist_set_bool(g, "ShouldUseFloatingInputBuffer", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->float_buf)));
@@ -1864,9 +1880,9 @@ static void fill_preview_appearance(PrefsApp *app, KkAppearance *out) {
     if (app->horiz) out->horizontal_candidate_panel = !strcmp(combo_id(app->horiz), "horizontal");
     if (app->theme) snprintf(out->theme_mode, sizeof(out->theme_mode), "%s", combo_id(app->theme));
     if (app->font_size) out->candidate_font_size = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->font_size));
-    if (app->hi_color) snprintf(out->highlight_color, sizeof(out->highlight_color), "%s", gtk_entry_get_text(GTK_ENTRY(app->hi_color)));
-    if (app->bg_color) snprintf(out->background_color, sizeof(out->background_color), "%s", gtk_entry_get_text(GTK_ENTRY(app->bg_color)));
-    if (app->fg_color) snprintf(out->text_color, sizeof(out->text_color), "%s", gtk_entry_get_text(GTK_ENTRY(app->fg_color)));
+    if (app->hi_color) kk_linux_normalize_candidate_color(gtk_entry_get_text(GTK_ENTRY(app->hi_color)), out->highlight_color, sizeof(out->highlight_color));
+    if (app->bg_color) kk_linux_normalize_candidate_color(gtk_entry_get_text(GTK_ENTRY(app->bg_color)), out->background_color, sizeof(out->background_color));
+    if (app->fg_color) kk_linux_normalize_candidate_color(gtk_entry_get_text(GTK_ENTRY(app->fg_color)), out->text_color, sizeof(out->text_color));
 }
 
 static gboolean on_preview_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
@@ -2070,7 +2086,6 @@ static void on_phrase_add(GtkButton *b, gpointer data) {
     const char *phrase = gtk_entry_get_text(GTK_ENTRY(app->phrase_text));
     const char *reading = gtk_entry_get_text(GTK_ENTRY(app->phrase_reading));
     if (!phrase[0] || !reading[0]) {
-        set_prefs_error(app, prefs_t(app, "請輸入詞彙和讀音。", "请输入词汇和读音。", "Enter a phrase and reading."));
         return;
     }
     if (!strncmp(reading, "粵簡:", strlen("粵簡:")) || !g_ascii_strncasecmp(reading, "ca:", 3)) {
@@ -2383,9 +2398,21 @@ static void refresh_assoc_controls(PrefsApp *app) {
     if (app->sx_assoc_rst) gtk_widget_set_sensitive(app->sx_assoc_rst, on && can_reset);
 }
 
+static void set_assoc_error_label(GtkWidget *label, const char *text) {
+    if (!label) return;
+    if (!text || !text[0]) {
+        gtk_label_set_text(GTK_LABEL(label), "");
+        return;
+    }
+    char markup[768];
+    snprintf(markup, sizeof(markup), "<span foreground=\"#c0392b\" size=\"small\">%s</span>",
+             g_markup_escape_text(text, -1));
+    gtk_label_set_markup(GTK_LABEL(label), markup);
+}
+
 static void set_assoc_error(PrefsApp *app, const char *text) {
-    if (app->assoc_error) gtk_label_set_text(GTK_LABEL(app->assoc_error), text ? text : "");
-    if (app->sx_assoc_error) gtk_label_set_text(GTK_LABEL(app->sx_assoc_error), text ? text : "");
+    set_assoc_error_label(app->assoc_error, text);
+    set_assoc_error_label(app->sx_assoc_error, text);
 }
 
 static void refresh_assoc_status(PrefsApp *app) {
@@ -3411,11 +3438,23 @@ static void on_show_notices(GtkButton *b, gpointer data) {
     GtkWidget *dialog = gtk_dialog_new_with_buttons("MIT License & Third-Party Notices",
                                                     GTK_WINDOW(app->window), GTK_DIALOG_MODAL,
                                                     prefs_t(app, "關閉", "关闭", "Close"), GTK_RESPONSE_CLOSE, NULL);
-    gtk_window_set_default_size(GTK_WINDOW(dialog), 640, 460);
+    gtk_window_set_default_size(GTK_WINDOW(dialog), 620, 420);
     GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
     GtkWidget *view = gtk_text_view_new();
     gtk_text_view_set_editable(GTK_TEXT_VIEW(view), FALSE);
+    gtk_text_view_set_monospace(GTK_TEXT_VIEW(view), TRUE);
     gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(view), GTK_WRAP_WORD_CHAR);
+    gtk_widget_set_name(view, "kk-notices");
+    {
+        GtkCssProvider *css = gtk_css_provider_new();
+        gtk_css_provider_load_from_data(css,
+            "#kk-notices, #kk-notices text { font-family: Monospace, \"Noto Sans Mono\", monospace; font-size: 10pt; }",
+            -1, NULL);
+        gtk_style_context_add_provider(gtk_widget_get_style_context(view),
+                                       GTK_STYLE_PROVIDER(css),
+                                       GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        g_object_unref(css);
+    }
     GString *text = g_string_new(license);
     g_string_append(text, "\n\n---\n\n");
     g_string_append(text, notices);
@@ -3535,7 +3574,7 @@ static void finish_verified_download(PrefsApp *app, const char *sums_path, const
         fclose(sf);
     }
     if (!expected[0]) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "SHA256SUMS.txt 沒有這個安裝檔的雜湊。", "SHA256SUMS.txt 没有这个安装包的哈希。", "SHA256SUMS.txt has no hash for this installer."));
+        set_update_failed(app, prefs_t(app, "SHA256SUMS.txt 沒有這個安裝檔的雜湊。", "SHA256SUMS.txt 没有这个安装包的哈希。", "SHA256SUMS.txt has no hash for this installer."));
         unlink(sums_path);
         unlink(deb_path);
         return;
@@ -3545,7 +3584,7 @@ static void finish_verified_download(PrefsApp *app, const char *sums_path, const
     gchar *sha_out = NULL;
     gint status = 0;
     if (!g_spawn_command_line_sync(sha_cmd, &sha_out, NULL, &status, NULL) || status != 0 || !sha_out) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "無法計算安裝檔 SHA-256。", "无法计算安装包 SHA-256。", "Unable to compute the installer SHA-256."));
+        set_update_failed(app, prefs_t(app, "無法計算安裝檔 SHA-256。", "无法计算安装包 SHA-256。", "Unable to compute the installer SHA-256."));
         unlink(sums_path);
         unlink(deb_path);
         g_free(sha_cmd);
@@ -3560,7 +3599,9 @@ static void finish_verified_download(PrefsApp *app, const char *sums_path, const
     for (char *p = actual; *p; p++) *p = (char)g_ascii_tolower(*p);
     unlink(sums_path);
     if (strcmp(expected, actual) != 0) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "SHA-256 驗證失敗，已刪除安裝檔。", "SHA-256 验证失败，已删除安装包。", "SHA-256 verification failed. The installer was deleted."));
+        char detail[160];
+        snprintf(detail, sizeof(detail), "SHA-256 verification failed! Expected %.16s..., got %.16s...", expected, actual);
+        set_update_failed(app, detail);
         unlink(deb_path);
         return;
     }
@@ -3672,11 +3713,11 @@ static void on_download_update(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
     if (!app->pkg_url[0] || !app->sums_url[0] || !app->asset_name[0]) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "這個版本沒有可驗證的安裝檔。", "这个版本没有可验证的安装包。", "This release has no verifiable installer."));
+        set_update_failed(app, prefs_t(app, "這個版本沒有可驗證的安裝檔。", "这个版本没有可验证的安装包。", "This release has no verifiable installer."));
         return;
     }
     if (!allowed_github_https(app->pkg_url) || !allowed_github_https(app->sums_url)) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "更新網址不在 GitHub HTTPS 允許清單內。", "更新网址不在 GitHub HTTPS 允许清单内。", "The update URL is outside the GitHub HTTPS allowlist."));
+        set_update_failed(app, prefs_t(app, "更新網址不在 GitHub HTTPS 允許清單內。", "更新网址不在 GitHub HTTPS 允许清单内。", "The update URL is outside the GitHub HTTPS allowlist."));
         return;
     }
     UpdateJob *job = g_new0(UpdateJob, 1);
@@ -3687,7 +3728,7 @@ static void on_download_update(GtkButton *b, gpointer data) {
     int sums_fd = mkstemp(job->sums_path);
     int deb_fd = mkstemp(job->deb_path);
     if (sums_fd < 0 || deb_fd < 0) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "無法建立暫存檔。", "无法建立暂存档。", "Unable to create a temporary file."));
+        set_update_failed(app, prefs_t(app, "無法建立暫存檔。", "无法建立暂存档。", "Unable to create a temporary file."));
         if (sums_fd >= 0) close(sums_fd);
         if (deb_fd >= 0) close(deb_fd);
         g_free(job);
@@ -3839,7 +3880,19 @@ static GtkWidget *build_about(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(about_head), emblem, FALSE, FALSE, 0);
     GtkWidget *about_text = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
     GtkWidget *about_title = gtk_label_new(NULL);
-    gtk_label_set_markup(GTK_LABEL(about_title), "<span weight=\"bold\" foreground=\"#581c87\">KeyKey  " KEYKEY_APP_VERSION "</span>");
+    {
+        GtkSettings *settings = gtk_settings_get_default();
+        gchar *theme_name = NULL;
+        gboolean prefer_dark = FALSE;
+        if (settings) {
+            g_object_get(settings, "gtk-theme-name", &theme_name, "gtk-application-prefer-dark-theme", &prefer_dark, NULL);
+        }
+        int dark = prefer_dark || (theme_name && (strstr(theme_name, "dark") || strstr(theme_name, "Dark")));
+        g_free(theme_name);
+        gtk_label_set_markup(GTK_LABEL(about_title),
+                             dark ? "<span weight=\"bold\" foreground=\"#c4b5fd\">KeyKey  " KEYKEY_APP_VERSION "</span>"
+                                  : "<span weight=\"bold\" foreground=\"#581c87\">KeyKey  " KEYKEY_APP_VERSION "</span>");
+    }
     gtk_widget_set_halign(about_title, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(about_text), about_title, FALSE, FALSE, 0);
     GtkWidget *lead = gtk_label_new(prefs_t(app, "粵語優先、齊備全套繁體中文輸入法，承襲經典 KeyKey 的流暢體驗。", "粤语优先、齐备全套繁体中文输入法，承袭经典 KeyKey 的流畅体验。", "Cantonese-first Traditional Chinese IME suite, carrying forward classic KeyKey."));
@@ -3876,7 +3929,8 @@ static GtkWidget *build_about(PrefsApp *app) {
                  (unsigned long long)kk_runtime_bigram_count(app->sess.runtime),
                  sqlite_ver && sqlite_ver[0] ? sqlite_ver : "unknown");
     } else {
-        snprintf(info, sizeof(info), "Lexicon unavailable");
+        snprintf(info, sizeof(info), "Lexicon unavailable (%s)",
+                 app->sess.runtime_error[0] ? app->sess.runtime_error : "");
     }
     free(dbver);
     free(sqlite_ver);

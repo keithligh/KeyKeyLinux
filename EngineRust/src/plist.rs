@@ -91,6 +91,12 @@ impl PlistValue {
         }
     }
 
+    pub fn remove_key(&mut self, key: &str) {
+        if let Some(d) = self.as_dict_mut() {
+            d.remove(key);
+        }
+    }
+
     pub fn set_bool(&mut self, key: impl Into<String>, val: bool) {
         self.set_string(key, if val { "true" } else { "false" });
     }

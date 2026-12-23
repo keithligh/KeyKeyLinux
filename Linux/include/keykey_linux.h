@@ -91,6 +91,7 @@ typedef struct {
     int shift_down;
     int shift_used;
     int64_t shift_down_us;
+    char runtime_error[512];
 } KkLinuxSession;
 
 void kk_snapshot_init(KkSnapshot *snap);
@@ -145,6 +146,9 @@ void kk_linux_toggle_full_width(KkLinuxSession *sess);
 void kk_linux_toggle_full_width_toast(KkLinuxSession *sess, KkSnapshot *out);
 void kk_linux_on_global_click(KkLinuxSession *sess, KkSnapshot *out);
 void kk_linux_focus_out(KkLinuxSession *sess, KkSnapshot *out);
+void kk_linux_commit_composition(KkLinuxSession *sess, KkSnapshot *out);
+int  kk_linux_parse_candidate_color(const char *raw, unsigned *r, unsigned *g, unsigned *b);
+void kk_linux_normalize_candidate_color(const char *raw, char *out, size_t out_len);
 
 int  kk_linux_symbol_categories(KkLinuxSession *sess, KkSymbolCategory **out, int *count);
 void kk_linux_symbol_categories_free(KkSymbolCategory *cats, int count);
@@ -158,6 +162,7 @@ void kk_linux_plist_set(KkPlist *plist, const char *key, const char *value);
 void kk_linux_plist_set_bool(KkPlist *plist, const char *key, int value);
 int  kk_linux_plist_get_array(KkPlist *plist, const char *key, char ***out, int *count);
 void kk_linux_plist_set_array(KkPlist *plist, const char *key, char **vals, int count);
+void kk_linux_plist_remove(KkPlist *plist, const char *key);
 int  kk_linux_plist_write(KkPlist *plist);
 void kk_linux_plist_close(KkPlist *plist);
 void kk_linux_string_list_free(char **vals, int count);

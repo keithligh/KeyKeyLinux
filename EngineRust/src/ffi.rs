@@ -1096,6 +1096,17 @@ pub extern "C" fn kk_plist_set_string_array(
 }
 
 #[no_mangle]
+pub extern "C" fn kk_plist_remove(p: *mut KkPlist, k_ptr: *const u8, k_len: usize) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if p.is_null() {
+            return;
+        }
+        let k = unsafe { slice_to_str(k_ptr, k_len) };
+        unsafe { (*p).0.root_mut().remove_key(k) };
+    }));
+}
+
+#[no_mangle]
 pub extern "C" fn kk_plist_write(p: *mut KkPlist) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
         if p.is_null() {

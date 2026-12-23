@@ -368,7 +368,11 @@ int main(int argc, char **argv) {
     {
         GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app.text_view));
         gtk_text_buffer_create_tag(buf, "kk-preedit", "underline", PANGO_UNDERLINE_SINGLE, NULL);
-        gtk_text_buffer_create_tag(buf, "kk-preedit-hl", "underline", PANGO_UNDERLINE_DOUBLE, NULL);
+        gtk_text_buffer_create_tag(buf, "kk-preedit-hl",
+                                   "underline", PANGO_UNDERLINE_SINGLE,
+                                   "background", "#3366cc",
+                                   "foreground", "#ffffff",
+                                   NULL);
         GtkTextIter end;
         gtk_text_buffer_get_end_iter(buf, &end);
         app.preedit_mark = gtk_text_buffer_create_mark(buf, "kk-preedit-mark", &end, TRUE);

@@ -2,7 +2,6 @@
 #include "keykey_ui.h"
 
 #include <cairo.h>
-#include <ctype.h>
 #include <gtk/gtk.h>
 #include <math.h>
 #include <pango/pangocairo.h>
@@ -125,45 +124,8 @@ static int is_dark_theme(const KkAppearance *a) {
 }
 
 static int parse_candidate_color(const char *raw, Rgba *out) {
-    if (!raw) return 0;
-    while (*raw == ' ' || *raw == '\t') raw++;
-    if (!raw[0]) return 0;
-
-    char compact[96];
-    size_t n = 0;
-    for (const char *p = raw; *p && n + 1 < sizeof(compact); p++) {
-        if (*p != ' ' && *p != '\t') compact[n++] = *p;
-    }
-    compact[n] = 0;
-    if (!compact[0]) return 0;
-    if (!strcasecmp(compact, "default") || !strcasecmp(compact, "auto") || !strcasecmp(compact, "themedefault")) {
-        return 0;
-    }
-
     unsigned r = 0, g = 0, b = 0;
-    if (!strcasecmp(compact, "purple")) { r = 128; g = 0; b = 128; }
-    else if (!strcasecmp(compact, "blue")) { r = 37; g = 99; b = 235; }
-    else if (!strcasecmp(compact, "green")) { r = 22; g = 163; b = 74; }
-    else if (!strcasecmp(compact, "red")) { r = 220; g = 38; b = 38; }
-    else if (!strcasecmp(compact, "orange")) { r = 234; g = 88; b = 12; }
-    else if (!strcasecmp(compact, "yellow")) { r = 202; g = 138; b = 4; }
-    else if (!strcasecmp(compact, "black")) { r = 24; g = 24; b = 28; }
-    else if (!strcasecmp(compact, "darkgray") || !strcasecmp(compact, "darkgrey")) { r = 51; g = 51; b = 58; }
-    else if (!strcasecmp(compact, "lightgray") || !strcasecmp(compact, "lightgrey")) { r = 226; g = 232; b = 240; }
-    else if (!strcasecmp(compact, "gray") || !strcasecmp(compact, "grey")) { r = 82; g = 84; b = 92; }
-    else if (!strcasecmp(compact, "white")) { r = 252; g = 252; b = 254; }
-    else if (compact[0] == '#' && strlen(compact) == 4 &&
-             isxdigit((unsigned char)compact[1]) && isxdigit((unsigned char)compact[2]) &&
-             isxdigit((unsigned char)compact[3])) {
-        unsigned v = 0;
-        sscanf(compact + 1, "%x", &v);
-        r = ((v >> 8) & 0xF) * 17;
-        g = ((v >> 4) & 0xF) * 17;
-        b = (v & 0xF) * 17;
-    } else {
-        const char *hex = compact[0] == '#' ? compact + 1 : compact;
-        if (strlen(hex) != 6 || sscanf(hex, "%02x%02x%02x", &r, &g, &b) != 3) return 0;
-    }
+    if (!kk_linux_parse_candidate_color(raw, &r, &g, &b)) return 0;
     out->r = r / 255.0;
     out->g = g / 255.0;
     out->b = b / 255.0;
@@ -1077,12 +1039,12 @@ static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     if (ui->cand_pages > 1) {
         char page[32];
         snprintf(page, sizeof(page), "%d/%d", ui->cand_page + 1, ui->cand_pages);
-        draw_text(cr, "◀", "Monospace 11", pal.secondary, ui->cand_prev.x + 4, ui->cand_prev.y + 3);
-        draw_text(cr, "▶", "Monospace 11", pal.secondary, ui->cand_next.x + 4, ui->cand_next.y + 3);
+        draw_text(cr, "◀", "Monospace Medium 11", pal.secondary, ui->cand_prev.x + 4, ui->cand_prev.y + 3);
+        draw_text(cr, "▶", "Monospace Medium 11", pal.secondary, ui->cand_next.x + 4, ui->cand_next.y + 3);
         int pw = 0, ph = 0;
-        measure_text(page, "Monospace 11", &pw, &ph);
+        measure_text(page, "Monospace Medium 11", &pw, &ph);
         double mid = (ui->cand_prev.x + ui->cand_prev.w + ui->cand_next.x - pw) * 0.5;
-        draw_text(cr, page, "Monospace 11", pal.secondary, mid, ui->cand_prev.y + 3);
+        draw_text(cr, page, "Monospace Medium 11", pal.secondary, mid, ui->cand_prev.y + 3);
     }
     return FALSE;
 }
@@ -1172,7 +1134,7 @@ static void refresh_buffer(KkUiHost *ui) {
     if (font < 13) font = 13;
     if (font > 28) font = 28;
     char font_desc[32];
-    snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
+    snprintf(font_desc, sizeof(font_desc), "Sans Medium %d", font);
     measure_text(ui->buffer_text, font_desc, &tw, &th);
     int w = tw + 24;
     int h = th + 12;
@@ -1299,8 +1261,8 @@ static gboolean on_punct_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
             set_rgba(cr, pal.border);
             cairo_stroke(cr);
             int tw = 0, th = 0;
-            measure_text(row[c].glyph, "Sans 15", &tw, &th);
-            draw_text(cr, row[c].glyph, "Sans 15", pal.fg, rc.x + (rc.w - tw) * 0.5, rc.y + (rc.h - th) * 0.5);
+            measure_text(row[c].glyph, "Sans Medium 15", &tw, &th);
+            draw_text(cr, row[c].glyph, "Sans Medium 15", pal.fg, rc.x + (rc.w - tw) * 0.5, rc.y + (rc.h - th) * 0.5);
         }
     }
     (void)alloc;

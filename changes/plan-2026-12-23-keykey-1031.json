@@ -1,0 +1,16 @@
+{
+  "plan_id": "KKU-2026-12-23-V1031",
+  "service": "keykey",
+  "created_date": "2026-12-23",
+  "package": {
+    "kind": "deb",
+    "arch": "amd64",
+    "filename": "keykey_1.0.31_amd64.deb"
+  },
+  "verification": {
+    "smoke_required": true,
+    "human_release_approval_required": true
+  },
+  "results_summary": "Ubuntu desktop smoke checks passed after idle Preferences reload, IBus reset residue commit, and Mac color plist migration.",
+  "decision": "Awaiting explicit human approval before a user-facing GitHub Release."
+}

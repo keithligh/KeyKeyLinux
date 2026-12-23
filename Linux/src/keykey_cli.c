@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static void usage(void) {
     fprintf(stderr,
@@ -133,6 +134,34 @@ int main(int argc, char **argv) {
         kk_linux_snapshot(&sess, 0, &snap);
         if ((snap.composing_text && snap.composing_text[0]) || snap.candidate_visible) {
             fprintf(stderr, "parity-selftest: Shift tap left composition or candidates open\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        sess.alphanumeric = 0;
+        kk_linux_handle_key_ex(&sess, 0xffd1, 0, 0, 0, &snap);
+        if (snap.handled) {
+            fprintf(stderr, "parity-selftest: idle F20 should pass through\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        g = kk_linux_plist_open(&sess, NULL);
+        kk_linux_plist_set_bool(g, "ShouldUseFloatingInputBuffer", 1);
+        kk_linux_plist_write(g);
+        kk_linux_plist_close(g);
+        usleep(300000);
+        kk_linux_handle_key(&sess, 'x', 0, 0, &snap);
+        KkAppearance appearance;
+        if (kk_linux_get_appearance(&sess, &appearance) != 0 || !appearance.use_floating_input_buffer) {
+            fprintf(stderr, "parity-selftest: idle key did not reload Preferences\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_commit_composition(&sess, &snap);
+        if ((snap.composing_text && snap.composing_text[0]) || snap.candidate_visible) {
+            fprintf(stderr, "parity-selftest: commit composition left residue open\n");
             kk_snapshot_free(&snap);
             kk_linux_session_close(&sess);
             return 1;

@@ -29,6 +29,7 @@ enum {
     XK_ISO_Left_Tab = 0xfe20,
     XK_F1 = 0xffbe,
     XK_F12 = 0xffc9,
+    XK_F20 = 0xffd1,
     XK_KP_ENTER = 0xff8d,
     XK_KP_MULTIPLY = 0xffaa,
     XK_KP_ADD = 0xffab,
@@ -349,7 +350,8 @@ int kk_linux_session_open(KkLinuxSession *sess, const char *data_dir, const char
         &err);
     if (!sess->runtime) {
         char *msg = kk_bytes_to_cstr(err);
-        fprintf(stderr, "KeyKey runtime failed: %s\n", msg);
+        snprintf(sess->runtime_error, sizeof(sess->runtime_error), "%s", msg ? msg : "");
+        fprintf(stderr, "KeyKey runtime failed: %s\n", sess->runtime_error);
         free(msg);
         return -1;
     }
@@ -599,6 +601,14 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
         return;
     }
 
+    if (!composing) {
+        kk_runtime_check_reload(sess->runtime, 0, 0);
+        kk_linux_get_appearance(sess, &appearance);
+        if (appearance.caps_lock_alphanumeric) {
+            sess->alphanumeric = (state & ST_LOCK) ? 1 : 0;
+        }
+    }
+
     if ((keyval == '\\' || keyval == '|') && ctrl && !alt) {
         if (!appearance.toggle_im_with_ctrl_backslash) {
             dismiss_associated_into(sess, out);
@@ -817,7 +827,7 @@ static uint32_t us_ansi_from_keycode(uint32_t keycode, int shift) {
 }
 
 static int is_function_key(uint32_t keyval) {
-    return keyval >= XK_F1 && keyval <= XK_F12;
+    return keyval >= XK_F1 && keyval <= XK_F20;
 }
 
 static int is_navigation_or_edit_key(uint32_t keyval) {
@@ -1234,6 +1244,14 @@ void kk_linux_toggle_alphanumeric(KkLinuxSession *sess, KkSnapshot *out) {
     if (out) {
         kk_snapshot_free(out);
         kk_snapshot_init(out);
+    }
+    if (!sess || !sess->runtime) return;
+    KkAppearance appearance;
+    kk_linux_get_appearance(sess, &appearance);
+    if (appearance.caps_lock_alphanumeric) {
+        return;
+    }
+    if (out) {
         flush_residue_and_clear(sess, out);
         out->handled = 1;
         out->state_changed = 1;
@@ -1380,6 +1398,13 @@ void kk_linux_plist_set(KkPlist *plist, const char *key, const char *value) {
 
 void kk_linux_plist_set_bool(KkPlist *plist, const char *key, int value) {
     kk_linux_plist_set(plist, key, value ? "true" : "false");
+}
+
+void kk_linux_plist_remove(KkPlist *plist, const char *key) {
+    if (!plist || !key) {
+        return;
+    }
+    kk_plist_remove(plist, (const uint8_t *)key, strlen(key));
 }
 
 int kk_linux_plist_get_array(KkPlist *plist, const char *key, char ***out, int *count) {
@@ -1608,4 +1633,156 @@ void kk_linux_focus_out(KkLinuxSession *sess, KkSnapshot *out) {
     }
     kk_session_deactivate(sess->session, sess->runtime);
     if (out) out->state_changed = 1;
+}
+
+void kk_linux_commit_composition(KkLinuxSession *sess, KkSnapshot *out) {
+    if (out) {
+        kk_snapshot_free(out);
+        kk_snapshot_init(out);
+    }
+    if (!sess || !sess->session || !sess->runtime) return;
+    if (kk_session_is_composing(sess->session)) {
+        flush_residue_and_clear(sess, out);
+    } else if (kk_session_is_candidate_visible(sess->session)) {
+        kk_session_clear(sess->session);
+    }
+    if (out) out->state_changed = 1;
+}
+
+static const char *skip_ws(const char *s) {
+    while (s && (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r')) s++;
+    return s ? s : "";
+}
+
+static int token_eq_ci(const char *a, size_t n, const char *want) {
+    size_t i = 0;
+    for (; i < n && want[i]; i++) {
+        if (tolower((unsigned char)a[i]) != tolower((unsigned char)want[i])) return 0;
+    }
+    return i == n && want[i] == 0;
+}
+
+int kk_linux_parse_candidate_color(const char *raw, unsigned *r, unsigned *g, unsigned *b) {
+    if (!raw || !r || !g || !b) return 0;
+    raw = skip_ws(raw);
+    if (!raw[0]) return 0;
+
+    const char *tok[4] = {0};
+    size_t tlen[4] = {0};
+    int ntok = 0;
+    const char *p = raw;
+    while (*p && ntok < 4) {
+        while (*p == ' ' || *p == '\t') p++;
+        if (!*p) break;
+        tok[ntok] = p;
+        while (*p && *p != ' ' && *p != '\t') p++;
+        tlen[ntok] = (size_t)(p - tok[ntok]);
+        ntok++;
+    }
+    if (ntok == 2 && token_eq_ci(tok[0], tlen[0], "Color")) {
+        char num[32];
+        if (tlen[1] >= sizeof(num)) return 0;
+        memcpy(num, tok[1], tlen[1]);
+        num[tlen[1]] = 0;
+        char *end = NULL;
+        long long signed_val = strtoll(num, &end, 10);
+        if (end && !*end && signed_val >= -2147483648LL && signed_val <= 4294967295LL) {
+            uint32_t argb = (uint32_t)signed_val;
+            *r = (argb >> 16) & 0xFFu;
+            *g = (argb >> 8) & 0xFFu;
+            *b = argb & 0xFFu;
+            return 1;
+        }
+        return 0;
+    }
+    if (ntok == 4 && token_eq_ci(tok[0], tlen[0], "Color")) {
+        unsigned vals[3] = {0, 0, 0};
+        for (int i = 0; i < 3; i++) {
+            if (tlen[i + 1] == 0 || tlen[i + 1] > 3) return 0;
+            for (size_t j = 0; j < tlen[i + 1]; j++) {
+                if (!isdigit((unsigned char)tok[i + 1][j])) return 0;
+            }
+            char num[8];
+            memcpy(num, tok[i + 1], tlen[i + 1]);
+            num[tlen[i + 1]] = 0;
+            vals[i] = (unsigned)atoi(num);
+            if (vals[i] > 255) return 0;
+        }
+        *r = vals[0];
+        *g = vals[1];
+        *b = vals[2];
+        return 1;
+    }
+
+    char compact[96];
+    size_t n = 0;
+    for (const char *q = raw; *q && n + 1 < sizeof(compact); q++) {
+        if (*q != ' ' && *q != '\t') compact[n++] = *q;
+    }
+    compact[n] = 0;
+    if (!compact[0]) return 0;
+    if (!strcasecmp(compact, "default") || !strcasecmp(compact, "auto") || !strcasecmp(compact, "themedefault")) {
+        return 0;
+    }
+    if (!strcasecmp(compact, "purple")) { *r = 128; *g = 0; *b = 128; return 1; }
+    if (!strcasecmp(compact, "blue")) { *r = 37; *g = 99; *b = 235; return 1; }
+    if (!strcasecmp(compact, "green")) { *r = 22; *g = 163; *b = 74; return 1; }
+    if (!strcasecmp(compact, "red")) { *r = 220; *g = 38; *b = 38; return 1; }
+    if (!strcasecmp(compact, "orange")) { *r = 234; *g = 88; *b = 12; return 1; }
+    if (!strcasecmp(compact, "yellow")) { *r = 202; *g = 138; *b = 4; return 1; }
+    if (!strcasecmp(compact, "black")) { *r = 24; *g = 24; *b = 28; return 1; }
+    if (!strcasecmp(compact, "darkgray") || !strcasecmp(compact, "darkgrey")) { *r = 51; *g = 51; *b = 58; return 1; }
+    if (!strcasecmp(compact, "lightgray") || !strcasecmp(compact, "lightgrey")) { *r = 226; *g = 232; *b = 240; return 1; }
+    if (!strcasecmp(compact, "gray") || !strcasecmp(compact, "grey")) { *r = 82; *g = 84; *b = 92; return 1; }
+    if (!strcasecmp(compact, "white")) { *r = 252; *g = 252; *b = 254; return 1; }
+    if (compact[0] == '#' && strlen(compact) == 4 &&
+        isxdigit((unsigned char)compact[1]) && isxdigit((unsigned char)compact[2]) &&
+        isxdigit((unsigned char)compact[3])) {
+        unsigned v = 0;
+        sscanf(compact + 1, "%x", &v);
+        *r = ((v >> 8) & 0xF) * 17;
+        *g = ((v >> 4) & 0xF) * 17;
+        *b = (v & 0xF) * 17;
+        return 1;
+    }
+    const char *hex = compact[0] == '#' ? compact + 1 : compact;
+    if (strlen(hex) == 6 && sscanf(hex, "%02x%02x%02x", r, g, b) == 3) return 1;
+    return 0;
+}
+
+void kk_linux_normalize_candidate_color(const char *raw, char *out, size_t out_len) {
+    if (!out || out_len == 0) return;
+    out[0] = 0;
+    if (!raw) return;
+    raw = skip_ws(raw);
+    if (!raw[0]) return;
+
+    char compact[96];
+    size_t n = 0;
+    for (const char *q = raw; *q && n + 1 < sizeof(compact); q++) {
+        if (*q != ' ' && *q != '\t') compact[n++] = (char)tolower((unsigned char)*q);
+    }
+    compact[n] = 0;
+    if (!compact[0] || !strcmp(compact, "default") || !strcmp(compact, "auto") || !strcmp(compact, "themedefault")) {
+        return;
+    }
+    const char *named = NULL;
+    if (!strcmp(compact, "purple")) named = "Purple";
+    else if (!strcmp(compact, "blue")) named = "Blue";
+    else if (!strcmp(compact, "green")) named = "Green";
+    else if (!strcmp(compact, "red")) named = "Red";
+    else if (!strcmp(compact, "orange")) named = "Orange";
+    else if (!strcmp(compact, "yellow")) named = "Yellow";
+    else if (!strcmp(compact, "black")) named = "Black";
+    else if (!strcmp(compact, "darkgray") || !strcmp(compact, "darkgrey")) named = "DarkGray";
+    else if (!strcmp(compact, "lightgray") || !strcmp(compact, "lightgrey")) named = "LightGray";
+    else if (!strcmp(compact, "white")) named = "White";
+    if (named) {
+        snprintf(out, out_len, "%s", named);
+        return;
+    }
+    unsigned r = 0, g = 0, b = 0;
+    if (kk_linux_parse_candidate_color(raw, &r, &g, &b)) {
+        snprintf(out, out_len, "#%02X%02X%02X", r, g, b);
+    }
 }
