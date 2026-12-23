@@ -974,7 +974,9 @@ int kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_
     const char *base = strrchr(path, '/');
     base = base ? base + 1 : path;
     if (!strstr(base, ".cin") && !strstr(base, ".CIN")) {
-        snprintf(err, err_len, "請選擇 .cin 碼表檔案");
+        KkAppearance appearance;
+        kk_linux_get_appearance(sess, &appearance);
+        snprintf(err, err_len, "%s", pick_ui_lang(appearance.ui_language, "請選擇 .cin 碼表檔案", "请选择 .cin 码表文件", "Choose a .cin table file"));
         return -1;
     }
     char dest_dir[4200];
@@ -985,13 +987,17 @@ int kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_
 
     FILE *in = fopen(path, "rb");
     if (!in) {
-        snprintf(err, err_len, "無法讀取 %s", path);
+        KkAppearance appearance;
+        kk_linux_get_appearance(sess, &appearance);
+        snprintf(err, err_len, pick_ui_lang(appearance.ui_language, "無法讀取 %s", "无法读取 %s", "Unable to read %s"), path);
         return -1;
     }
     FILE *out = fopen(dest, "wb");
     if (!out) {
         fclose(in);
-        snprintf(err, err_len, "無法寫入 %s", dest);
+        KkAppearance appearance;
+        kk_linux_get_appearance(sess, &appearance);
+        snprintf(err, err_len, pick_ui_lang(appearance.ui_language, "無法寫入 %s", "无法写入 %s", "Unable to write %s"), dest);
         return -1;
     }
     char buf[8192];
@@ -1007,7 +1013,9 @@ int kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_
 
 int kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err, size_t err_len) {
     if (!identifier || strncmp(identifier, "Generic-", 8) != 0) {
-        snprintf(err, err_len, "只能移除自訂 .cin 碼表");
+        KkAppearance appearance;
+        kk_linux_get_appearance(sess, &appearance);
+        snprintf(err, err_len, "%s", pick_ui_lang(appearance.ui_language, "只能移除自訂 .cin 碼表", "只能移除自定义 .cin 码表", "Only custom .cin tables can be removed"));
         return -1;
     }
     const char *built_in[] = {
@@ -1017,7 +1025,9 @@ int kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err,
     };
     for (int i = 0; built_in[i]; i++) {
         if (!strcmp(identifier, built_in[i])) {
-            snprintf(err, err_len, "內建碼表不能移除");
+            KkAppearance appearance;
+            kk_linux_get_appearance(sess, &appearance);
+            snprintf(err, err_len, "%s", pick_ui_lang(appearance.ui_language, "內建碼表不能移除", "内置码表不能移除", "Built-in tables cannot be removed"));
             return -1;
         }
     }
@@ -1038,7 +1048,9 @@ int kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err,
         snprintf(path, sizeof(path), "%s/DataTables/Generic/%s", sess->user_dir, identifier + 8);
     }
     if (unlink(path) != 0) {
-        snprintf(err, err_len, "無法移除 %s", path);
+        KkAppearance appearance;
+        kk_linux_get_appearance(sess, &appearance);
+        snprintf(err, err_len, pick_ui_lang(appearance.ui_language, "無法移除 %s", "无法移除 %s", "Unable to remove %s"), path);
         return -1;
     }
     kk_runtime_check_reload(sess->runtime, 1, 1);

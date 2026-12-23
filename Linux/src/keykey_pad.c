@@ -5,6 +5,7 @@
 #include <gtk/gtk.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 typedef struct {
     KkLinuxSession sess;
@@ -13,6 +14,15 @@ typedef struct {
     GtkWidget *text_view;
     GtkWidget *status;
 } PadApp;
+
+static const char *pad_t(PadApp *app, const char *hk, const char *cn, const char *en) {
+    KkAppearance appearance;
+    kk_linux_get_appearance(&app->sess, &appearance);
+    const char *lang = appearance.ui_language[0] ? appearance.ui_language : "zh-HK";
+    if (!strncasecmp(lang, "en", 2)) return en;
+    if (strstr(lang, "CN") || strstr(lang, "cn") || strstr(lang, "Hans")) return cn;
+    return hk;
+}
 
 static void insert_committed(PadApp *app, const char *text) {
     if (!text || !text[0]) {
@@ -45,7 +55,10 @@ static void apply_snap(PadApp *app, KkSnapshot *snap) {
     char *im = kk_linux_primary_im_localized(&app->sess);
     char status[512];
     snprintf(status, sizeof(status),
-             "目前輸入法：%s    Ctrl+\\ 切換    Ctrl+Alt+. 符號表    Ctrl+Alt+, 標點鍵盤    1–9,0 選字",
+             pad_t(app,
+                   "目前輸入法：%s    Ctrl+\\ 切換    Ctrl+Alt+. 符號表    Ctrl+Alt+, 標點鍵盤    1–9,0 選字",
+                   "当前输入法：%s    Ctrl+\\ 切换    Ctrl+Alt+. 符号表    Ctrl+Alt+, 标点键盘    1–9,0 选字",
+                   "Current input method: %s    Ctrl+\\ cycle    Ctrl+Alt+. symbols    Ctrl+Alt+, punctuation    1–9,0 select"),
              im && im[0] ? im : "KeyKey");
     gtk_label_set_text(GTK_LABEL(app->status), status);
     free(im);
@@ -200,7 +213,7 @@ int main(int argc, char **argv) {
     }
 
     app.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_title(GTK_WINDOW(app.window), "KeyKey 打字練習");
+    gtk_window_set_title(GTK_WINDOW(app.window), pad_t(&app, "KeyKey 打字練習", "KeyKey 打字练习", "KeyKey Typing Pad"));
     gtk_window_set_default_size(GTK_WINDOW(app.window), 860, 620);
     g_signal_connect(app.window, "destroy", G_CALLBACK(on_destroy), &app);
     g_signal_connect(app.window, "key-press-event", G_CALLBACK(on_key), &app);
@@ -210,16 +223,19 @@ int main(int argc, char **argv) {
     gtk_container_set_border_width(GTK_CONTAINER(root), 18);
     gtk_container_add(GTK_CONTAINER(app.window), root);
 
-    GtkWidget *title = gtk_label_new("KeyKey 打字練習");
+    GtkWidget *title = gtk_label_new(pad_t(&app, "KeyKey 打字練習", "KeyKey 打字练习", "KeyKey Typing Pad"));
     gtk_widget_set_halign(title, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(root), title, FALSE, FALSE, 0);
 
-    GtkWidget *sub = gtk_label_new("這是與系統輸入法同一套浮動狀態列、候選窗、符號表和標點鍵盤。先試 mgoi，再按空白鍵，應出現「唔該」。");
+    GtkWidget *sub = gtk_label_new(pad_t(&app,
+        "這是與系統輸入法同一套浮動狀態列、候選窗、符號表和標點鍵盤。先試 mgoi，再按空白鍵，應出現「唔該」。",
+        "这是与系统输入法同一套浮动状态栏、候选窗、符号表和标点键盘。先试 mgoi，再按空格键，应出现“唔该”。",
+        "This pad uses the same floating bar, candidate panel, symbol table, and punctuation keyboard as the system input method. Type mgoi, then Space, to commit 唔該."));
     gtk_label_set_line_wrap(GTK_LABEL(sub), TRUE);
     gtk_widget_set_halign(sub, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(root), sub, FALSE, FALSE, 0);
 
-    GtkWidget *clear = gtk_button_new_with_label("清除");
+    GtkWidget *clear = gtk_button_new_with_label(pad_t(&app, "清除", "清除", "Clear"));
     g_signal_connect(clear, "clicked", G_CALLBACK(on_clear), &app);
     gtk_box_pack_start(GTK_BOX(root), clear, FALSE, FALSE, 0);
 
