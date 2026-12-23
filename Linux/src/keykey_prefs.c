@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.33"
+#define KEYKEY_APP_VERSION "1.0.34"
 
 typedef struct {
     char name[128];
@@ -2117,7 +2117,11 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
     if (!gtk_tree_selection_get_selected(sel, &model, &iter)) return;
     char *phrase = NULL, *reading = NULL;
     gtk_tree_model_get(model, &iter, 0, &phrase, 1, &reading, -1);
-    GtkWidget *dialog = gtk_dialog_new_with_buttons(prefs_t(app, "編輯詞彙讀音", "编辑词汇读音", "Edit Phrase Reading"),
+    char title[256];
+    snprintf(title, sizeof(title), "%s %s",
+             prefs_t(app, "編輯詞彙讀音：", "编辑词汇读音：", "Edit Phrase Reading:"),
+             phrase ? phrase : "");
+    GtkWidget *dialog = gtk_dialog_new_with_buttons(title,
                                                     GTK_WINDOW(app->window), GTK_DIALOG_MODAL,
                                                     prefs_t(app, "取消", "取消", "Cancel"), GTK_RESPONSE_CANCEL,
                                                     prefs_t(app, "儲存", "保存", "Save"), GTK_RESPONSE_ACCEPT, NULL);
@@ -2281,42 +2285,8 @@ static int custom_assoc_can_reset(PrefsApp *app) {
 }
 
 static void localize_assoc_error(PrefsApp *app, const char *err, char *out, size_t out_len) {
-    int line = 0;
-    if (!err || !err[0]) {
-        snprintf(out, out_len, "%s", prefs_t(app, "無法匯入自訂聯想詞表。", "无法导入自定义联想词表。", "Could not import custom associated-phrase table."));
-        return;
-    }
-    if (!strcmp(err, "無法解碼 UTF-16 聯想詞表。")) {
-        snprintf(out, out_len, "%s", prefs_t(app, err, "无法解码 UTF-16 联想词表。", "Unable to decode the UTF-16 associated-phrase table."));
-    } else if (!strcmp(err, "無法解碼聯想詞表。")) {
-        snprintf(out, out_len, "%s", prefs_t(app, err, "无法解码联想词表。", "Unable to decode the associated-phrase table."));
-    } else if (!strcmp(err, "自訂聯想詞表是空的。")) {
-        snprintf(out, out_len, "%s", prefs_t(app, err, "自定义联想词表是空的。", "The custom associated-phrase file is empty."));
-    } else if (!strcmp(err, "檔案超過 4 MiB 上限。")) {
-        snprintf(out, out_len, "%s", prefs_t(app, err, "文件超过 4 MiB 上限。", "File exceeds the 4 MiB size limit."));
-    } else if (!strcmp(err, "記憶體不足。")) {
-        snprintf(out, out_len, "%s", prefs_t(app, err, "内存不足。", "Out of memory."));
-    } else if (!strcmp(err, "自訂聯想詞表字頭過多。")) {
-        snprintf(out, out_len, "%s", prefs_t(app, err, "自定义联想词表字头过多。", "The custom associated-phrase table has too many heads."));
-    } else if (!strcmp(err, "檔案中沒有有效的聯想詞。")) {
-        snprintf(out, out_len, "%s", prefs_t(app, err, "文件中没有有效的联想词。", "The file contains no valid associated phrases."));
-    } else if (!strcmp(err, "正規化後的檔案超過 4 MiB 上限。")) {
-        snprintf(out, out_len, "%s", prefs_t(app, err, "规范化后的文件超过 4 MiB 上限。", "The normalized file exceeds the 4 MiB size limit."));
-    } else if (sscanf(err, "第 %d 行含有無效或過長的詞尾。", &line) == 1) {
-        snprintf(out, out_len, prefs_t(app, "第 %d 行含有無效或過長的詞尾。", "第 %d 行含有无效或过长的词尾。", "Line %d contains an invalid or overly long tail."), line);
-    } else if (sscanf(err, "第 %d 行不完整。", &line) == 1) {
-        snprintf(out, out_len, prefs_t(app, "第 %d 行不完整。", "第 %d 行不完整。", "Line %d is incomplete."), line);
-    } else if (sscanf(err, "第 %d 行分隔符後沒有詞尾。", &line) == 1) {
-        snprintf(out, out_len, prefs_t(app, "第 %d 行分隔符後沒有詞尾。", "第 %d 行分隔符后没有词尾。", "Line %d has no tail after the delimiter."), line);
-    } else if (sscanf(err, "第 %d 行含有無效字元。", &line) == 1) {
-        snprintf(out, out_len, prefs_t(app, "第 %d 行含有無效字元。", "第 %d 行含有无效字符。", "Line %d contains an invalid character."), line);
-    } else if (sscanf(err, "第 %d 行詞尾過長。", &line) == 1) {
-        snprintf(out, out_len, prefs_t(app, "第 %d 行詞尾過長。", "第 %d 行词尾过长。", "Line %d has an overly long tail."), line);
-    } else if (sscanf(err, "第 %d 行詞組內含有空白或分隔符。", &line) == 1) {
-        snprintf(out, out_len, prefs_t(app, "第 %d 行詞組內含有空白或分隔符。", "第 %d 行词组内含有空白或分隔符。", "Line %d contains whitespace or a delimiter inside a phrase."), line);
-    } else {
-        snprintf(out, out_len, "%s", err);
-    }
+    (void)app;
+    snprintf(out, out_len, "%s", err && err[0] ? err : "Could not import custom associated-phrase table.");
 }
 
 static void load_custom_assoc_from_disk(PrefsApp *app) {

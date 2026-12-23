@@ -244,6 +244,23 @@ int main(int argc, char **argv) {
             kk_linux_session_close(&sess);
             return 1;
         }
+        g = kk_linux_plist_open(&sess, NULL);
+        kk_linux_plist_set_bool(g, "EnablesCapsLockAsAlphanumericModeToggle", 1);
+        kk_linux_plist_write(g);
+        kk_linux_plist_close(g);
+        kk_linux_reload(&sess);
+        kk_session_clear(sess.session);
+        kk_session_activate(sess.session, sess.runtime);
+        sess.alphanumeric = 1;
+        sess.full_width = 1;
+        kk_linux_handle_key_ex(&sess, 'a', 38, 1 << 1, 0, &snap);
+        if (!snap.committed_text || strcmp(snap.committed_text, "ａ") != 0) {
+            fprintf(stderr, "parity-selftest: Caps Lock + full width did not commit ａ (got %s)\n",
+                    snap.committed_text ? snap.committed_text : "");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);

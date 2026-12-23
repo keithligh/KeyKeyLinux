@@ -669,17 +669,6 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
             uint32_t ansi = us_ansi_from_keycode(keycode, shift);
             if (ansi) typed = ansi;
         }
-        if (appearance.caps_lock_alphanumeric && (state & ST_LOCK) && !ctrl && !alt &&
-            ((typed >= 'a' && typed <= 'z') || (typed >= 'A' && typed <= 'Z'))) {
-            char ch = (char)typed;
-            if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
-            if (!shift) ch = (char)(ch - 'A' + 'a');
-            char text[2] = { ch, 0 };
-            free(out->committed_text);
-            out->committed_text = strdup(text);
-            out->handled = 1;
-            return;
-        }
         if (sess->full_width && !ctrl && !alt) {
             if (typed == ' ') {
                 free(out->committed_text);
@@ -696,6 +685,17 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
                 out->handled = 1;
                 return;
             }
+        }
+        if (appearance.caps_lock_alphanumeric && (state & ST_LOCK) && !ctrl && !alt &&
+            ((typed >= 'a' && typed <= 'z') || (typed >= 'A' && typed <= 'Z'))) {
+            char ch = (char)typed;
+            if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
+            if (!shift) ch = (char)(ch - 'A' + 'a');
+            char text[2] = { ch, 0 };
+            free(out->committed_text);
+            out->committed_text = strdup(text);
+            out->handled = 1;
+            return;
         }
         return;
     }

@@ -110,8 +110,8 @@ static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_
 static void refresh_bar(KkUiHost *ui);
 
 static int is_dark_theme(const KkAppearance *a) {
-    if (!strcmp(a->theme_mode, "Dark") || !strcmp(a->theme_mode, "Classic")) return 1;
-    if (!strcmp(a->theme_mode, "Light")) return 0;
+    if (!strcasecmp(a->theme_mode, "Dark") || !strcasecmp(a->theme_mode, "Classic")) return 1;
+    if (!strcasecmp(a->theme_mode, "Light")) return 0;
     GtkSettings *settings = gtk_settings_get_default();
     gchar *name = NULL;
     gboolean prefer_dark = FALSE;
@@ -136,7 +136,7 @@ static int parse_candidate_color(const char *raw, Rgba *out) {
 static Palette resolve_palette(const KkAppearance *a) {
     Palette p;
     int dark = is_dark_theme(a);
-    if (!strcmp(a->theme_mode, "Classic")) {
+    if (!strcasecmp(a->theme_mode, "Classic")) {
         p.bg = (Rgba){0.17, 0.11, 0.28, 0.96};
         p.border = (Rgba){0.48, 0.34, 0.72, 0.90};
         p.fg = (Rgba){1, 1, 1, 1};
@@ -751,7 +751,7 @@ static void layout_bar(KkUiHost *ui, int *out_w, int *out_h) {
         label = mini;
     }
     int tw = 0, th = 0;
-    measure_text(label, "Sans Bold 12", &tw, &th);
+    measure_text(label, "Sans Semibold 12", &tw, &th);
     int x = 8 + 22 + 6;
     int pill_h = 22, pill_y = 5;
     int im_w = tw + 14;
@@ -784,8 +784,8 @@ static void draw_pill(cairo_t *cr, Rect r, const char *text, int active, Palette
     set_rgba(cr, active ? pal.hi : pal.pill);
     cairo_fill(cr);
     int tw = 0, th = 0;
-    measure_text(text, "Sans Bold 11", &tw, &th);
-    draw_text(cr, text, "Sans Bold 11", active ? pal.hi_fg : pal.pill_fg,
+    measure_text(text, "Sans Semibold 11.5", &tw, &th);
+    draw_text(cr, text, "Sans Semibold 11.5", active ? pal.hi_fg : pal.pill_fg,
               r.x + (r.w - tw) * 0.5, r.y + (r.h - th) * 0.5);
 }
 
@@ -813,7 +813,17 @@ static gboolean on_bar_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
         g_free(cut);
         label = mini;
     }
-    draw_pill(cr, ui->bar_im, label, 0, pal);
+    {
+        if (ui->bar_im.w > 0) {
+            rounded_rect(cr, ui->bar_im.x, ui->bar_im.y, ui->bar_im.w, ui->bar_im.h, 5);
+            set_rgba(cr, pal.pill);
+            cairo_fill(cr);
+            int tw = 0, th = 0;
+            measure_text(label, "Sans Semibold 12", &tw, &th);
+            draw_text(cr, label, "Sans Semibold 12", pal.pill_fg,
+                      ui->bar_im.x + (ui->bar_im.w - tw) * 0.5, ui->bar_im.y + (ui->bar_im.h - th) * 0.5);
+        }
+    }
     free(im);
     if (ui->bar_alpha.w) draw_pill(cr, ui->bar_alpha, ui->sess->alphanumeric ? "英" : "中", !ui->sess->alphanumeric, pal);
     const char *width = !strncasecmp(ui->appearance.ui_language, "en", 2)
@@ -935,7 +945,12 @@ static void layout_candidates(KkUiHost *ui, int *out_w, int *out_h) {
     snprintf(key_desc, sizeof(key_desc), "Monospace Bold %d", font > 12 ? font - 2 : 10);
     snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", font > 12 ? font - 1 : 11);
     int pad = 8;
-    int line_h = font + 14;
+    int line_h = font + 10;
+    {
+        int mw = 0, mh = 0;
+        measure_text("唔", font_desc, &mw, &mh);
+        if (mh > 0) line_h = mh + 10;
+    }
     int y = pad;
     int header_w = 0;
     if (ui->cand_header[0]) {
@@ -1108,6 +1123,7 @@ static gboolean on_buffer_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     set_rgba(cr, pal.bg);
     cairo_fill_preserve(cr);
     set_rgba(cr, pal.border);
+    cairo_set_line_width(cr, 1.0);
     cairo_stroke(cr);
     int font = ui->appearance.candidate_font_size;
     if (font < 13) font = 13;
@@ -1168,6 +1184,7 @@ static gboolean on_bubble_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     set_rgba(cr, pal.bg);
     cairo_fill_preserve(cr);
     set_rgba(cr, pal.border);
+    cairo_set_line_width(cr, 1.0);
     cairo_stroke(cr);
     int tooltip = widget == ui->tooltip_area;
     const char *text = tooltip ? ui->tip_text : ui->toast_text;
@@ -1315,15 +1332,8 @@ static gboolean on_punct_key(GtkWidget *widget, GdkEventKey *event, gpointer dat
     (void)widget;
     KkUiHost *ui = (KkUiHost *)data;
     if (event->type != GDK_KEY_PRESS) return FALSE;
-    if (event->keyval == GDK_KEY_Escape) {
-        gtk_widget_hide(ui->punct);
-        return TRUE;
-    }
-    const char *glyph = kk_ui_punctuation_for_key(ui, event->keyval);
-    if (glyph && ui_can_insert(ui)) {
-        ui->cb.commit_text(ui->cb.user, glyph);
-        return TRUE;
-    }
+    (void)ui;
+    (void)event;
     return FALSE;
 }
 
@@ -1441,9 +1451,9 @@ static void on_symbol_cat(GtkComboBox *combo, gpointer data) {
 
 static gboolean on_symbols_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
     (void)widget;
-    KkUiHost *ui = (KkUiHost *)data;
-    if (event->type != GDK_KEY_PRESS) return FALSE;
-    return kk_ui_handle_symbol_key(ui, event->keyval, event->state) ? TRUE : FALSE;
+    (void)event;
+    (void)data;
+    return FALSE;
 }
 
 static void ensure_symbols(KkUiHost *ui) {

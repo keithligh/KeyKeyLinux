@@ -45,6 +45,8 @@ printf '' > "$assoc_bad"
 if "$CLI" --parse-assoc "$assoc_bad" >/dev/null 2>&1; then
   fail "custom associated-phrase parser accepted an empty table"
 fi
+assoc_bad_err="$("$CLI" --parse-assoc "$assoc_bad" 2>&1 || true)"
+echo "$assoc_bad_err" | grep -q "The custom associated-phrase file is empty." || fail "empty associated-phrase import did not use the KeyKeyMac error text"
 rm -f "$assoc_ok" "$assoc_bad"
 
 "$CLI" --parity-selftest | grep -q "parity-selftest OK" || fail "KeyKeyMac Shift/associated key parity checks failed"

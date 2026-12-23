@@ -99,7 +99,7 @@ static char *decode_bytes(const unsigned char *bytes, size_t n, char *err, size_
         const char *from = (bytes[0] == 0xFF) ? "UTF-16LE" : "UTF-16BE";
         iconv_t cd = iconv_open("UTF-8", from);
         if (cd == (iconv_t)-1) {
-            snprintf(err, err_len, "無法解碼 UTF-16 聯想詞表。");
+            snprintf(err, err_len, bytes[0] == 0xFF ? "Invalid UTF-16LE encoding." : "Invalid UTF-16BE encoding.");
             return NULL;
         }
         size_t inleft = n - 2;
@@ -111,7 +111,7 @@ static char *decode_bytes(const unsigned char *bytes, size_t n, char *err, size_
         if (!out || iconv(cd, &inbuf, &inleft, &outbuf, &outleft) == (size_t)-1) {
             iconv_close(cd);
             free(out);
-            snprintf(err, err_len, "無法解碼 UTF-16 聯想詞表。");
+            snprintf(err, err_len, bytes[0] == 0xFF ? "Invalid UTF-16LE encoding." : "Invalid UTF-16BE encoding.");
             return NULL;
         }
         iconv_close(cd);
@@ -135,6 +135,10 @@ static char *decode_bytes(const unsigned char *bytes, size_t n, char *err, size_
         if (!utf8_ok) break;
         i += (size_t)len;
     }
+    if (memchr(bytes, 0, n)) {
+        snprintf(err, err_len, "Binary NUL byte detected; file is not a valid plain-text file.");
+        return NULL;
+    }
     if (utf8_ok) {
         char *out = (char *)malloc(n + 1);
         if (!out) return NULL;
@@ -146,7 +150,7 @@ static char *decode_bytes(const unsigned char *bytes, size_t n, char *err, size_
     iconv_t cd = iconv_open("UTF-8", "BIG5-HKSCS");
     if (cd == (iconv_t)-1) cd = iconv_open("UTF-8", "CP950");
     if (cd == (iconv_t)-1) {
-        snprintf(err, err_len, "無法解碼聯想詞表。");
+        snprintf(err, err_len, "Unsupported or corrupt text encoding (expected UTF-8, UTF-16, or Big5/CP950).");
         return NULL;
     }
     size_t inleft = n;
@@ -158,7 +162,7 @@ static char *decode_bytes(const unsigned char *bytes, size_t n, char *err, size_
     if (!out || iconv(cd, &inbuf, &inleft, &outbuf, &outleft) == (size_t)-1) {
         iconv_close(cd);
         free(out);
-        snprintf(err, err_len, "無法解碼聯想詞表。");
+        snprintf(err, err_len, "Unsupported or corrupt text encoding (expected UTF-8, UTF-16, or Big5/CP950).");
         return NULL;
     }
     iconv_close(cd);
@@ -181,7 +185,7 @@ static int add_tail(AssocHead *h, const char *tok, char *err, size_t err_len, in
     int control = 0;
     int scalars = utf8_scalars(tok, &control);
     if (scalars <= 0 || scalars > ASSOC_MAX_TAIL_SCALARS) {
-        snprintf(err, err_len, "第 %d 行含有無效或過長的詞尾。", line);
+        snprintf(err, err_len, "Line %d contains an invalid or overly long tail (>16 characters).", line);
         return -1;
     }
     for (int i = 0; i < h->tail_count; i++) {
@@ -199,11 +203,11 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
     if (heads) *heads = 0;
     if (tails) *tails = 0;
     if (!bytes || n == 0) {
-        snprintf(err, err_len, "自訂聯想詞表是空的。");
+        snprintf(err, err_len, "The custom associated-phrase file is empty.");
         return -1;
     }
     if (n > ASSOC_MAX_BYTES) {
-        snprintf(err, err_len, "檔案超過 4 MiB 上限。");
+        snprintf(err, err_len, "The custom associated-phrase file exceeds the 4 MiB size limit.");
         return -1;
     }
     char *text = decode_bytes(bytes, n, err, err_len);
@@ -239,10 +243,17 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
         *end = 0;
         if (!start[0]) continue;
         if (start[0] == '#' || start[0] == ';' || (start[0] == '/' && start[1] == '/')) continue;
+        if (((unsigned char)start[0] <= 0x1f) || (unsigned char)start[0] == 0x7f ||
+            ((unsigned char)start[0] == 0xc2 && (unsigned char)start[1] >= 0x80 && (unsigned char)start[1] <= 0x9f)) {
+            snprintf(err, err_len, "Line %d contains an invalid control character.", line_no);
+            free(table);
+            free(text);
+            return -1;
+        }
 
         int head_len = utf8_len((unsigned char)start[0]);
         if (head_len <= 0 || (int)strlen(start) <= head_len) {
-            snprintf(err, err_len, "第 %d 行不完整。", line_no);
+            snprintf(err, err_len, "Line %d is incomplete (expected a 2+ character phrase or 'head<TAB>tail1,tail2').", line_no);
             free(table);
             free(text);
             return -1;
@@ -261,7 +272,7 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
         if (dlen > 0) {
             while (*after && delim_len(after)) after += delim_len(after);
             if (!*after) {
-                snprintf(err, err_len, "第 %d 行分隔符後沒有詞尾。", line_no);
+                snprintf(err, err_len, "Line %d has no continuation tails after the delimiter.", line_no);
                 free(table);
                 free(text);
                 return -1;
@@ -274,7 +285,7 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
                 while (*p && !tail_sep_len(p)) {
                     int len = utf8_len((unsigned char)*p);
                     if (len <= 0) {
-                        snprintf(err, err_len, "第 %d 行含有無效字元。", line_no);
+                        snprintf(err, err_len, "Line %d contains an invalid control character.", line_no);
                         free(table);
                         free(text);
                         return -1;
@@ -284,7 +295,7 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
                 char buf[68];
                 size_t tlen = (size_t)(p - tok);
                 if (tlen >= sizeof(buf)) {
-                    snprintf(err, err_len, "第 %d 行詞尾過長。", line_no);
+                    snprintf(err, err_len, "Line %d contains an invalid or overly long tail (>16 characters).", line_no);
                     free(table);
                     free(text);
                     return -1;
@@ -300,14 +311,14 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
         } else {
             for (const char *p = after; *p; ) {
                 if (tail_sep_len(p) || is_trim_ws((unsigned char)*p)) {
-                    snprintf(err, err_len, "第 %d 行詞組內含有空白或分隔符。", line_no);
+                    snprintf(err, err_len, "Line %d contains unexpected whitespace or delimiter inside a phrase.", line_no);
                     free(table);
                     free(text);
                     return -1;
                 }
                 int len = utf8_len((unsigned char)*p);
                 if (len <= 0) {
-                    snprintf(err, err_len, "第 %d 行含有無效字元。", line_no);
+                    snprintf(err, err_len, "Line %d contains an invalid control character.", line_no);
                     free(table);
                     free(text);
                     return -1;
@@ -315,6 +326,7 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
                 p += len;
             }
             if (add_tail(h, after, err, err_len, line_no) != 0) {
+                snprintf(err, err_len, "Line %d contains an invalid or overly long phrase (>17 characters).", line_no);
                 free(table);
                 free(text);
                 return -1;
@@ -352,12 +364,12 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
     free(text);
     if (total_heads == 0 || total_tails == 0) {
         free(out);
-        snprintf(err, err_len, "檔案中沒有有效的聯想詞。");
+        snprintf(err, err_len, "No valid associated-phrase entries were found in the file.");
         return -1;
     }
     if (strlen(out) > ASSOC_MAX_BYTES) {
         free(out);
-        snprintf(err, err_len, "正規化後的檔案超過 4 MiB 上限。");
+        snprintf(err, err_len, "The custom associated-phrase file exceeds the 4 MiB normalized UTF-8 size limit.");
         return -1;
     }
     if (normalized) *normalized = out;

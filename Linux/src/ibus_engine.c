@@ -193,22 +193,6 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
     if (!is_release && engine->ui && !pure_mod) {
         kk_ui_dismiss_tooltip(engine->ui);
     }
-    if (!is_release && engine->ui && kk_ui_symbols_visible(engine->ui)) {
-        if (kk_ui_handle_symbol_key(engine->ui, keyval, state)) {
-            return TRUE;
-        }
-    }
-    if (!is_release && engine->ui && kk_ui_punctuation_visible(engine->ui)) {
-        const char *glyph = kk_ui_punctuation_for_key(engine->ui, keyval);
-        if (glyph) {
-            KkSnapshot snap;
-            kk_snapshot_init(&snap);
-            kk_linux_commit_text(&engine->sess, glyph, &snap);
-            apply_snapshot(engine, &snap);
-            kk_snapshot_free(&snap);
-            return TRUE;
-        }
-    }
     KkSnapshot snap;
     kk_snapshot_init(&snap);
     kk_linux_handle_key_ex(&engine->sess, keyval, keycode, state, is_release, &snap);

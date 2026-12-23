@@ -240,24 +240,6 @@ static gboolean on_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
         kk_ui_dismiss_tooltip(app->ui);
     }
 
-    if (event->type == GDK_KEY_PRESS && app->ui && kk_ui_symbols_visible(app->ui)) {
-        if (kk_ui_handle_symbol_key(app->ui, event->keyval, event->state)) {
-            return TRUE;
-        }
-    }
-
-    if (event->type == GDK_KEY_PRESS && app->ui && kk_ui_punctuation_visible(app->ui)) {
-        const char *glyph = kk_ui_punctuation_for_key(app->ui, event->keyval);
-        if (glyph) {
-            KkSnapshot snap;
-            kk_snapshot_init(&snap);
-            kk_linux_commit_text(&app->sess, glyph, &snap);
-            apply_snap(app, &snap);
-            kk_snapshot_free(&snap);
-            return TRUE;
-        }
-    }
-
     KkSnapshot snap;
     kk_snapshot_init(&snap);
     kk_linux_handle_key_ex(&app->sess, event->keyval, event->hardware_keycode, event->state, event->type == GDK_KEY_RELEASE, &snap);
