@@ -18,6 +18,9 @@ typedef struct {
     char *committed_text;
     char *composing_text;
     uint32_t cursor_index_utf16;
+    uint32_t *highlight_starts;
+    uint32_t *highlight_lengths;
+    uint32_t highlight_count;
     int candidate_visible;
     int candidate_horizontal;
     uint32_t highlighted_candidate_index;
@@ -125,7 +128,7 @@ void kk_linux_commit_text(KkLinuxSession *sess, const char *text, KkSnapshot *ou
 void kk_linux_repeat_last(KkLinuxSession *sess, KkSnapshot *out);
 int  kk_linux_toggle_sc(KkLinuxSession *sess);
 int  kk_linux_is_sc(KkLinuxSession *sess);
-void kk_linux_toggle_alphanumeric(KkLinuxSession *sess);
+void kk_linux_toggle_alphanumeric(KkLinuxSession *sess, KkSnapshot *out);
 void kk_linux_toggle_full_width(KkLinuxSession *sess);
 
 int  kk_linux_symbol_categories(KkLinuxSession *sess, KkSymbolCategory **out, int *count);

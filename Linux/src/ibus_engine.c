@@ -36,10 +36,28 @@ static void apply_snapshot(KeyKeyEngine *engine, KkSnapshot *snap) {
     }
 
     if (!appearance.use_floating_input_buffer && snap->composing_text && snap->composing_text[0]) {
+        guint len = (guint)g_utf8_strlen(snap->composing_text, -1);
         IBusText *preedit = ibus_text_new_from_string(snap->composing_text);
-        ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0,
-                                   (guint)g_utf8_strlen(snap->composing_text, -1));
-        ibus_engine_update_preedit_text(ibus, preedit, (guint)g_utf8_strlen(snap->composing_text, -1), TRUE);
+        ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0, len);
+        for (uint32_t i = 0; i < snap->highlight_count; i++) {
+            guint start = snap->highlight_starts[i];
+            guint end = start + snap->highlight_lengths[i];
+            if (end > len) end = len;
+            if (start < end) {
+                ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_DOUBLE, start, end);
+            }
+        }
+        if (snap->reading_length_utf16 > 0) {
+            guint start = snap->reading_start_utf16;
+            guint end = start + snap->reading_length_utf16;
+            if (end > len) end = len;
+            if (start < end) {
+                ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_DOUBLE, start, end);
+            }
+        }
+        guint cursor = snap->cursor_index_utf16;
+        if (cursor > len) cursor = len;
+        ibus_engine_update_preedit_text(ibus, preedit, cursor, TRUE);
     } else {
         ibus_engine_hide_preedit_text(ibus);
     }
@@ -57,20 +75,29 @@ static void apply_snapshot(KeyKeyEngine *engine, KkSnapshot *snap) {
 
 static void ui_cycle(void *user) {
     KeyKeyEngine *engine = (KeyKeyEngine *)user;
-    kk_linux_cycle_im(&engine->sess);
     KkSnapshot snap;
     kk_snapshot_init(&snap);
-    kk_linux_snapshot(&engine->sess, 1, &snap);
+    if (kk_session_is_composing(engine->sess.session) || kk_session_is_candidate_visible(engine->sess.session)) {
+        char *residue = kk_bytes_to_cstr(kk_session_residue_text(engine->sess.session, engine->sess.runtime));
+        if (residue && residue[0]) {
+            free(snap.committed_text);
+            snap.committed_text = residue;
+        } else {
+            free(residue);
+        }
+    }
+    kk_linux_cycle_im(&engine->sess);
+    engine->sess.alphanumeric = 0;
     snap.state_changed = 1;
+    snap.handled = 1;
     apply_snapshot(engine, &snap);
     kk_snapshot_free(&snap);
 }
 static void ui_alpha(void *user) {
     KeyKeyEngine *engine = (KeyKeyEngine *)user;
-    kk_linux_toggle_alphanumeric(&engine->sess);
     KkSnapshot snap;
     kk_snapshot_init(&snap);
-    snap.state_changed = 1;
+    kk_linux_toggle_alphanumeric(&engine->sess, &snap);
     apply_snapshot(engine, &snap);
     kk_snapshot_free(&snap);
 }
@@ -155,6 +182,17 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
     }
     ensure_ui(engine);
     int is_release = (state & IBUS_RELEASE_MASK) ? 1 : 0;
+    if (!is_release && engine->ui && kk_ui_punctuation_visible(engine->ui)) {
+        const char *glyph = kk_ui_punctuation_for_key(keyval);
+        if (glyph) {
+            KkSnapshot snap;
+            kk_snapshot_init(&snap);
+            kk_linux_commit_text(&engine->sess, glyph, &snap);
+            apply_snapshot(engine, &snap);
+            kk_snapshot_free(&snap);
+            return TRUE;
+        }
+    }
     KkSnapshot snap;
     kk_snapshot_init(&snap);
     kk_linux_handle_key(&engine->sess, keyval, state, is_release, &snap);
@@ -195,7 +233,8 @@ static void keykey_engine_focus_out(IBusEngine *ibus) {
         ibus_engine_hide_preedit_text(ibus);
         ibus_engine_hide_lookup_table(ibus);
         if (engine->ui) {
-            kk_ui_set_focused(engine->ui, 0);
+            kk_ui_hide_transient(engine->ui);
+            kk_ui_refresh_appearance(engine->ui);
         }
         if (g_active == engine) {
             g_active = NULL;

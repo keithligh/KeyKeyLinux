@@ -29,7 +29,7 @@ static void update_caret(PadApp *app) {
     gint x = 0, y = 0, w = 0, h = 0;
     gtk_window_get_position(GTK_WINDOW(app->window), &x, &y);
     gtk_window_get_size(GTK_WINDOW(app->window), &w, &h);
-    kk_ui_set_caret(app->ui, x + 28, y + 120, 12, 22);
+    kk_ui_set_caret(app->ui, x + 28, y + h - 80, 12, 22);
     (void)w;
     (void)h;
 }
@@ -53,19 +53,29 @@ static void apply_snap(PadApp *app, KkSnapshot *snap) {
 
 static void ui_cycle(void *user) {
     PadApp *app = (PadApp *)user;
-    kk_linux_cycle_im(&app->sess);
     KkSnapshot snap;
     kk_snapshot_init(&snap);
+    if (kk_session_is_composing(app->sess.session) || kk_session_is_candidate_visible(app->sess.session)) {
+        char *residue = kk_bytes_to_cstr(kk_session_residue_text(app->sess.session, app->sess.runtime));
+        if (residue && residue[0]) {
+            free(snap.committed_text);
+            snap.committed_text = residue;
+        } else {
+            free(residue);
+        }
+    }
+    kk_linux_cycle_im(&app->sess);
+    app->sess.alphanumeric = 0;
+    snap.handled = 1;
     snap.state_changed = 1;
     apply_snap(app, &snap);
     kk_snapshot_free(&snap);
 }
 static void ui_alpha(void *user) {
     PadApp *app = (PadApp *)user;
-    kk_linux_toggle_alphanumeric(&app->sess);
     KkSnapshot snap;
     kk_snapshot_init(&snap);
-    snap.state_changed = 1;
+    kk_linux_toggle_alphanumeric(&app->sess, &snap);
     apply_snap(app, &snap);
     kk_snapshot_free(&snap);
 }
@@ -129,6 +139,18 @@ static gboolean on_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
                                               event->keyval == GDK_KEY_x || event->keyval == GDK_KEY_a ||
                                               event->keyval == GDK_KEY_z)) {
         return FALSE;
+    }
+
+    if (event->type == GDK_KEY_PRESS && app->ui && kk_ui_punctuation_visible(app->ui)) {
+        const char *glyph = kk_ui_punctuation_for_key(event->keyval);
+        if (glyph) {
+            KkSnapshot snap;
+            kk_snapshot_init(&snap);
+            kk_linux_commit_text(&app->sess, glyph, &snap);
+            apply_snap(app, &snap);
+            kk_snapshot_free(&snap);
+            return TRUE;
+        }
     }
 
     KkSnapshot snap;

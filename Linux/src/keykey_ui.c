@@ -11,17 +11,18 @@ typedef struct {
     const char *glyph;
 } PunctKey;
 
+/* 46-key map from KeyKeyWin PunctuationKeyboardWindow.cpp (BIKeyboardForm parity). */
 static const PunctKey PUNCT_ROWS[][13] = {
-    {{"`", "～"}, {"1", "！"}, {"2", "＠"}, {"3", "＃"}, {"4", "＄"}, {"5", "％"}, {"6", "︿"},
-     {"7", "＆"}, {"8", "＊"}, {"9", "（"}, {"0", "）"}, {"-", "—"}, {"=", "＝"}},
-    {{"Q", "『"}, {"W", "』"}, {"E", "「"}, {"R", "」"}, {"T", "【"}, {"Y", "】"}, {"U", "《"},
-     {"I", "》"}, {"O", "〈"}, {"P", "〉"}, {"[", "〔"}, {"]", "〕"}, {"\\", "＼"}},
-    {{"A", "。"}, {"S", "，"}, {"D", "、"}, {"F", "；"}, {"G", "："}, {"H", "？"}, {"J", "！"},
-     {"K", "…"}, {"L", "‧"}, {";", "；"}, {"'", "「"}, {NULL, NULL}, {NULL, NULL}},
-    {{"Z", "＂"}, {"X", "＇"}, {"C", "‘"}, {"V", "’"}, {"B", "“"}, {"N", "”"}, {"M", "～"},
-     {",", "，"}, {".", "。"}, {"/", "／"}, {NULL, NULL}, {NULL, NULL}, {NULL, NULL}}
+    {{"1", "┌"}, {"2", "┬"}, {"3", "┐"}, {"4", "〝"}, {"5", "〞"}, {"6", "‘"}, {"7", "’"},
+     {"8", "“"}, {"9", "”"}, {"0", "『"}, {"-", "』"}, {"=", "「"}, {"\\", "」"}},
+    {{"Q", "├"}, {"W", "┼"}, {"E", "┤"}, {"R", "※"}, {"T", "〈"}, {"Y", "〉"}, {"U", "《"},
+     {"I", "》"}, {"O", "【"}, {"P", "】"}, {"[", "﹝"}, {"]", "﹞"}, {NULL, NULL}},
+    {{"A", "└"}, {"S", "┴"}, {"D", "┘"}, {"F", "○"}, {"G", "●"}, {"H", "↑"}, {"J", "↓"},
+     {"K", "！"}, {"L", "："}, {";", "；"}, {"'", "、"}, {NULL, NULL}, {NULL, NULL}},
+    {{"Z", "─"}, {"X", "│"}, {"C", "◎"}, {"V", "§"}, {"B", "←"}, {"N", "→"}, {"M", "。"},
+     {",", "，"}, {".", "‧"}, {"/", "？"}, {NULL, NULL}, {NULL, NULL}, {NULL, NULL}}
 };
-static const int PUNCT_ROW_LEN[] = {13, 13, 11, 10};
+static const int PUNCT_ROW_LEN[] = {13, 12, 11, 10};
 
 struct KkUiHost {
     KkLinuxSession *sess;
@@ -290,8 +291,12 @@ static void on_kbd(GtkButton *button, gpointer data) {
 }
 
 static void on_menu_prefs(GtkMenuItem *item, gpointer data) {
-    (void)item;
     KkUiHost *ui = (KkUiHost *)data;
+    const char *label = gtk_menu_item_get_label(item);
+    if (label && strstr(label, "更新")) {
+        g_spawn_command_line_async("keykey-preferences --tab update", NULL);
+        return;
+    }
     if (ui->cb.open_prefs) ui->cb.open_prefs(ui->cb.user);
 }
 static void on_menu_pad(GtkMenuItem *item, gpointer data) {
@@ -350,6 +355,9 @@ static void on_gear(GtkButton *button, gpointer data) {
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), sym);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), kbd);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+    GtkWidget *updates = gtk_menu_item_new_with_label("檢查更新…");
+    g_signal_connect(updates, "activate", G_CALLBACK(on_menu_prefs), ui);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), updates);
     GtkWidget *prefs = gtk_menu_item_new_with_label("偏好設定…");
     GtkWidget *pad = gtk_menu_item_new_with_label("打字練習");
     g_signal_connect(prefs, "activate", G_CALLBACK(on_menu_prefs), ui);
@@ -569,7 +577,7 @@ static void ensure_punct(KkUiHost *ui) {
             gtk_widget_set_tooltip_text(btn, PUNCT_ROWS[r][c].key);
             gtk_widget_set_size_request(btn, 40, 36);
             g_signal_connect(btn, "clicked", G_CALLBACK(on_punct_pick), ui);
-            gtk_grid_attach(GTK_GRID(grid), btn, c + r, r, 1, 1);
+            gtk_grid_attach(GTK_GRID(grid), btn, c, r, 1, 1);
         }
     }
 }
@@ -725,11 +733,13 @@ void kk_ui_set_caret(KkUiHost *ui, int x, int y, int w, int h) {
 void kk_ui_set_focused(KkUiHost *ui, int focused) {
     ui->focused = focused;
     kk_ui_refresh_appearance(ui);
-    if (focused && ui->appearance.show_floating_bar) {
+    if (ui->appearance.show_floating_bar) {
         gtk_widget_show_all(ui->bar);
         refresh_bar_labels(ui);
     } else {
         gtk_widget_hide(ui->bar);
+    }
+    if (!focused) {
         kk_ui_hide_transient(ui);
     }
 }
@@ -840,4 +850,23 @@ int kk_ui_symbols_visible(KkUiHost *ui) {
 
 int kk_ui_punctuation_visible(KkUiHost *ui) {
     return ui->punct && gtk_widget_get_visible(ui->punct);
+}
+
+const char *kk_ui_punctuation_for_key(uint32_t keyval) {
+    char key = 0;
+    if (keyval >= 'a' && keyval <= 'z') {
+        key = (char)(keyval - 'a' + 'A');
+    } else if (keyval >= 0x20 && keyval <= 0x7e) {
+        key = (char)keyval;
+    } else {
+        return NULL;
+    }
+    for (int r = 0; r < 4; r++) {
+        for (int c = 0; c < PUNCT_ROW_LEN[r]; c++) {
+            if (PUNCT_ROWS[r][c].key && PUNCT_ROWS[r][c].key[0] == key && PUNCT_ROWS[r][c].key[1] == 0) {
+                return PUNCT_ROWS[r][c].glyph;
+            }
+        }
+    }
+    return NULL;
 }

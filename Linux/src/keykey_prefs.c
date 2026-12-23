@@ -26,6 +26,8 @@ typedef struct {
     GtkWidget *notebook;
     GtkWidget *status;
     GtkWidget *error;
+    GtkWidget *apply_btn;
+    GtkWidget *update_status;
     int dirty;
     int suppress;
 
@@ -143,6 +145,9 @@ typedef struct {
 static void mark_dirty(PrefsApp *app) {
     if (!app->suppress) {
         app->dirty = 1;
+        if (app->apply_btn) {
+            gtk_widget_set_sensitive(app->apply_btn, TRUE);
+        }
         gtk_label_set_text(GTK_LABEL(app->status), "設定已修改，按「套用」後生效。");
     }
 }
@@ -478,6 +483,9 @@ static void load_all(PrefsApp *app) {
     refresh_preview(app);
     app->dirty = 0;
     app->suppress = 0;
+    if (app->apply_btn) {
+        gtk_widget_set_sensitive(app->apply_btn, FALSE);
+    }
     gtk_label_set_text(GTK_LABEL(app->status), "設定與 Windows / macOS 版共用同一套 .plist 與個人詞庫。");
     gtk_label_set_text(GTK_LABEL(app->error), "");
 }
@@ -641,6 +649,9 @@ static int save_all(PrefsApp *app) {
     }
     kk_linux_reload(&app->sess);
     app->dirty = 0;
+    if (app->apply_btn) {
+        gtk_widget_set_sensitive(app->apply_btn, FALSE);
+    }
     gtk_label_set_text(GTK_LABEL(app->error), "");
     gtk_label_set_text(GTK_LABEL(app->status), "已套用。輸入法會在下一次按鍵或重新聚焦時讀取新設定。");
     return 1;
@@ -849,9 +860,43 @@ static void on_phrase_filter(GtkEditable *e, gpointer data) {
     refresh_phrases((PrefsApp *)data);
 }
 
+static void autofill_phrase_reading(PrefsApp *app) {
+    const char *phrase = gtk_entry_get_text(GTK_ENTRY(app->phrase_text));
+    if (!phrase[0]) {
+        return;
+    }
+    if (gtk_entry_get_text(GTK_ENTRY(app->phrase_reading))[0]) {
+        return;
+    }
+    GString *joined = g_string_new("");
+    const char *p = phrase;
+    while (*p) {
+        const char *next = g_utf8_next_char(p);
+        char ch[8] = {0};
+        memcpy(ch, p, (size_t)(next - p));
+        char *readings = kk_linux_phrase_reading_for_char(&app->sess, ch);
+        if (readings && readings[0]) {
+            char *bar = strchr(readings, '|');
+            if (bar) *bar = 0;
+            if (joined->len) g_string_append_c(joined, ' ');
+            g_string_append(joined, readings);
+        }
+        free(readings);
+        p = next;
+    }
+    gtk_entry_set_text(GTK_ENTRY(app->phrase_reading), joined->str);
+    g_string_free(joined, TRUE);
+}
+
+static void on_phrase_text_changed(GtkEditable *e, gpointer data) {
+    (void)e;
+    autofill_phrase_reading((PrefsApp *)data);
+}
+
 static void on_phrase_add(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
+    autofill_phrase_reading(app);
     const char *phrase = gtk_entry_get_text(GTK_ENTRY(app->phrase_text));
     const char *reading = gtk_entry_get_text(GTK_ENTRY(app->phrase_reading));
     if (!phrase[0] || !reading[0]) {
@@ -1055,6 +1100,71 @@ static void on_snip_add_cat(GtkButton *b, gpointer data) {
     gtk_entry_set_text(GTK_ENTRY(app->snip_name), "");
     refresh_snips(app);
     mark_dirty(app);
+}
+
+static int selected_snip_item(PrefsApp *app) {
+    GtkTreeSelection *sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_items));
+    GtkTreeModel *model;
+    GtkTreeIter iter;
+    if (!gtk_tree_selection_get_selected(sel, &model, &iter)) return -1;
+    GtkTreePath *path = gtk_tree_model_get_path(model, &iter);
+    int idx = path ? gtk_tree_path_get_indices(path)[0] : -1;
+    if (path) gtk_tree_path_free(path);
+    return idx;
+}
+
+static void on_snip_del_cat(GtkButton *b, gpointer data) {
+    (void)b;
+    PrefsApp *app = (PrefsApp *)data;
+    if (app->snip_sel < 0 || app->snip_sel >= app->snip_count || app->snips[app->snip_sel].is_builtin) return;
+    for (int i = app->snip_sel; i + 1 < app->snip_count; i++) {
+        app->snips[i] = app->snips[i + 1];
+    }
+    app->snip_count--;
+    if (app->snip_sel >= app->snip_count) app->snip_sel = app->snip_count - 1;
+    refresh_snips(app);
+    mark_dirty(app);
+}
+
+static void on_snip_del_item(GtkButton *b, gpointer data) {
+    (void)b;
+    PrefsApp *app = (PrefsApp *)data;
+    if (app->snip_sel < 0 || app->snips[app->snip_sel].is_builtin) return;
+    int idx = selected_snip_item(app);
+    SnipCat *cat = &app->snips[app->snip_sel];
+    if (idx < 0 || idx >= cat->count) return;
+    for (int i = idx; i + 1 < cat->count; i++) {
+        memcpy(cat->items[i], cat->items[i + 1], sizeof(cat->items[i]));
+    }
+    cat->count--;
+    refresh_snip_items(app);
+    mark_dirty(app);
+}
+
+static void move_snip_item(PrefsApp *app, int delta) {
+    if (app->snip_sel < 0 || app->snips[app->snip_sel].is_builtin) return;
+    int idx = selected_snip_item(app);
+    SnipCat *cat = &app->snips[app->snip_sel];
+    int dest = idx + delta;
+    if (idx < 0 || dest < 0 || dest >= cat->count) return;
+    char tmp[256];
+    memcpy(tmp, cat->items[idx], sizeof(tmp));
+    memcpy(cat->items[idx], cat->items[dest], sizeof(tmp));
+    memcpy(cat->items[dest], tmp, sizeof(tmp));
+    refresh_snip_items(app);
+    GtkTreePath *path = gtk_tree_path_new_from_indices(dest, -1);
+    gtk_tree_selection_select_path(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_items)), path);
+    gtk_tree_path_free(path);
+    mark_dirty(app);
+}
+
+static void on_snip_up(GtkButton *b, gpointer data) {
+    (void)b;
+    move_snip_item((PrefsApp *)data, -1);
+}
+static void on_snip_down(GtkButton *b, gpointer data) {
+    (void)b;
+    move_snip_item((PrefsApp *)data, 1);
 }
 
 static void on_snip_add_item(GtkButton *b, gpointer data) {
@@ -1430,6 +1540,7 @@ static GtkWidget *build_phrases(PrefsApp *app) {
     GtkWidget *imp = gtk_button_new_with_label("匯入詞庫…");
     GtkWidget *exp = gtk_button_new_with_label("匯出詞庫…");
     GtkWidget *restore = gtk_button_new_with_label("恢復排除");
+    g_signal_connect(app->phrase_text, "changed", G_CALLBACK(on_phrase_text_changed), app);
     g_signal_connect(add, "clicked", G_CALLBACK(on_phrase_add), app);
     g_signal_connect(del, "clicked", G_CALLBACK(on_phrase_del), app);
     g_signal_connect(ex, "clicked", G_CALLBACK(on_excl_add), app);
@@ -1466,9 +1577,12 @@ static GtkWidget *build_snippets(PrefsApp *app) {
     app->snip_name = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->snip_name), "新增自訂分類…");
     GtkWidget *addc = gtk_button_new_with_label("新增分類");
+    GtkWidget *delc = gtk_button_new_with_label("刪除分類");
     g_signal_connect(addc, "clicked", G_CALLBACK(on_snip_add_cat), app);
+    g_signal_connect(delc, "clicked", G_CALLBACK(on_snip_del_cat), app);
     gtk_box_pack_start(GTK_BOX(left), app->snip_name, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(left), addc, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(left), delc, FALSE, FALSE, 0);
 
     GtkWidget *right = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_container_set_border_width(GTK_CONTAINER(right), 8);
@@ -1482,11 +1596,22 @@ static GtkWidget *build_snippets(PrefsApp *app) {
     app->snip_item = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->snip_item), "新增符號或罐頭訊息…");
     GtkWidget *addi = gtk_button_new_with_label("加入");
+    GtkWidget *deli = gtk_button_new_with_label("刪除");
+    GtkWidget *up = gtk_button_new_with_label("↑");
+    GtkWidget *down = gtk_button_new_with_label("↓");
     g_signal_connect(addi, "clicked", G_CALLBACK(on_snip_add_item), app);
+    g_signal_connect(deli, "clicked", G_CALLBACK(on_snip_del_item), app);
+    g_signal_connect(up, "clicked", G_CALLBACK(on_snip_up), app);
+    g_signal_connect(down, "clicked", G_CALLBACK(on_snip_down), app);
+    GtkWidget *item_btns = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_box_pack_start(GTK_BOX(item_btns), addi, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(item_btns), deli, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(item_btns), up, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(item_btns), down, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(right), app->snip_grid, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(right), scrolled(app->snip_items), TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(right), app->snip_item, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(right), addi, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(right), item_btns, FALSE, FALSE, 0);
     gtk_paned_pack1(GTK_PANED(paned), left, FALSE, FALSE);
     gtk_paned_pack2(GTK_PANED(paned), right, TRUE, FALSE);
     return paned;
@@ -1498,21 +1623,130 @@ static void on_open_pad(GtkButton *b, gpointer data) {
     g_spawn_command_line_async("keykey-pad", NULL);
 }
 
+static char *read_text_file(const char *path) {
+    FILE *f = fopen(path, "r");
+    if (!f) return strdup("");
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n < 0) n = 0;
+    char *buf = (char *)malloc((size_t)n + 1);
+    if (!buf) {
+        fclose(f);
+        return strdup("");
+    }
+    size_t got = fread(buf, 1, (size_t)n, f);
+    buf[got] = 0;
+    fclose(f);
+    return buf;
+}
+
+static void on_show_notices(GtkButton *b, gpointer data) {
+    (void)b;
+    PrefsApp *app = (PrefsApp *)data;
+    char license_path[4200], notices_path[4200];
+    snprintf(license_path, sizeof(license_path), "%s/LICENSE", app->sess.data_dir);
+    snprintf(notices_path, sizeof(notices_path), "%s/THIRD_PARTY_NOTICES.md", app->sess.data_dir);
+    if (access(license_path, F_OK) != 0) snprintf(license_path, sizeof(license_path), "/usr/share/doc/keykey/copyright");
+    if (access(notices_path, F_OK) != 0) snprintf(notices_path, sizeof(notices_path), "/usr/share/doc/keykey/THIRD_PARTY_NOTICES.md");
+    char *license = read_text_file(license_path);
+    char *notices = read_text_file(notices_path);
+    GtkWidget *dialog = gtk_dialog_new_with_buttons("MIT License & Third-Party Notices",
+                                                    GTK_WINDOW(app->window), GTK_DIALOG_MODAL,
+                                                    "關閉", GTK_RESPONSE_CLOSE, NULL);
+    gtk_window_set_default_size(GTK_WINDOW(dialog), 640, 460);
+    GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
+    GtkWidget *view = gtk_text_view_new();
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(view), FALSE);
+    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(view), GTK_WRAP_WORD_CHAR);
+    GString *text = g_string_new(license);
+    g_string_append(text, "\n\n---\n\n");
+    g_string_append(text, notices);
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(view)), text->str, -1);
+    gtk_container_add(GTK_CONTAINER(scroll), view);
+    gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), scroll, TRUE, TRUE, 0);
+    gtk_widget_show_all(dialog);
+    gtk_dialog_run(GTK_DIALOG(dialog));
+    gtk_widget_destroy(dialog);
+    g_string_free(text, TRUE);
+    free(license);
+    free(notices);
+}
+
+static void on_check_update(GtkButton *b, gpointer data) {
+    (void)b;
+    PrefsApp *app = (PrefsApp *)data;
+    gtk_label_set_text(GTK_LABEL(app->update_status), "正在檢查 GitHub Releases…");
+    while (gtk_events_pending()) gtk_main_iteration();
+    gchar *out = NULL;
+    gint status = 0;
+    if (!g_spawn_command_line_sync(
+            "curl -fsSL -H 'Accept: application/vnd.github+json' -H 'User-Agent: KeyKeyUbuntu/1.0.30' "
+            "https://api.github.com/repos/keithligh/KeyKeyUbuntu/releases/latest",
+            &out, NULL, &status, NULL) || status != 0 || !out) {
+        gtk_label_set_text(GTK_LABEL(app->update_status), "檢查更新失敗。輸入法本身不會連線。");
+        g_free(out);
+        return;
+    }
+    const char *tag = strstr(out, "\"tag_name\"");
+    char latest[64] = {0};
+    if (tag) {
+        const char *q1 = strchr(tag + 10, '"');
+        const char *q2 = q1 ? strchr(q1 + 1, '"') : NULL;
+        if (q1 && q2 && (size_t)(q2 - q1 - 1) < sizeof(latest)) {
+            memcpy(latest, q1 + 1, (size_t)(q2 - q1 - 1));
+        }
+    }
+    g_free(out);
+    if (!latest[0]) {
+        gtk_label_set_text(GTK_LABEL(app->update_status), "未能讀取版本資料。");
+        return;
+    }
+    const char *ver = latest[0] == 'v' || latest[0] == 'V' ? latest + 1 : latest;
+    if (!strcmp(ver, "1.0.30")) {
+        gtk_label_set_text(GTK_LABEL(app->update_status), "目前已是最新版本 (v1.0.30)。");
+    } else {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "發現新版本：v%s。請到 GitHub Releases 下載並核對 SHA256SUMS.txt。", ver);
+        gtk_label_set_text(GTK_LABEL(app->update_status), msg);
+    }
+}
+
 static GtkWidget *build_about(PrefsApp *app) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
     gtk_container_set_border_width(GTK_CONTAINER(box), 16);
     gtk_box_pack_start(GTK_BOX(box), gtk_label_new("KeyKey for Ubuntu  1.0.30"), FALSE, FALSE, 0);
-    GtkWidget *lead = gtk_label_new("粵語優先、齊備全套繁體中文輸入法。使用者體驗以 KeyKeyMac 與 KeyKeyWin 為準。");
+    GtkWidget *lead = gtk_label_new("粵語優先、齊備全套繁體中文輸入法，承襲經典 KeyKey 的流暢體驗。");
     gtk_label_set_line_wrap(GTK_LABEL(lead), TRUE);
     gtk_box_pack_start(GTK_BOX(box), lead, FALSE, FALSE, 0);
+
+    char *dbver = kk_bytes_to_cstr(kk_runtime_database_version(app->sess.runtime));
     char info[9000];
     snprintf(info, sizeof(info),
-             "詞庫：%s\n個人資料：%s\n引擎：純 Rust，全程離線，零遙測。\n授權：MIT。詞庫與碼表見 THIRD_PARTY_NOTICES。\n作者：Keith Li · https://keithli.com · https://github.com/keithligh/KeyKeyUbuntu",
+             "詞庫版本：%s\nmmap：%s\n單字：%llu\n詞組：%llu\n資料目錄：%s\n個人資料：%s\n引擎：純 Rust，全程離線。只有你按下「立即檢查更新」時，偏好設定才會連線。\n作者：Keith Li · https://keithli.com · https://github.com/keithligh/KeyKeyUbuntu",
+             dbver && dbver[0] ? dbver : "unknown",
+             kk_runtime_is_mmap_active(app->sess.runtime) ? "active" : "inactive",
+             (unsigned long long)kk_runtime_unigram_count(app->sess.runtime),
+             (unsigned long long)kk_runtime_bigram_count(app->sess.runtime),
              app->sess.data_dir, app->sess.user_dir);
+    free(dbver);
     GtkWidget *paths = gtk_label_new(info);
     gtk_label_set_line_wrap(GTK_LABEL(paths), TRUE);
     gtk_widget_set_halign(paths, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(box), paths, FALSE, FALSE, 0);
+
+    GtkWidget *upd = gtk_button_new_with_label("立即檢查更新");
+    g_signal_connect(upd, "clicked", G_CALLBACK(on_check_update), app);
+    app->update_status = gtk_label_new("輸入法核心程序完全不聯網。");
+    gtk_label_set_line_wrap(GTK_LABEL(app->update_status), TRUE);
+    gtk_widget_set_halign(app->update_status, GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(box), upd, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), app->update_status, FALSE, FALSE, 0);
+
+    GtkWidget *notices = gtk_button_new_with_label("檢視授權與鳴謝…");
+    g_signal_connect(notices, "clicked", G_CALLBACK(on_show_notices), app);
+    gtk_box_pack_start(GTK_BOX(box), notices, FALSE, FALSE, 0);
+
     GtkWidget *pad = gtk_button_new_with_label("開啟打字練習");
     g_signal_connect(pad, "clicked", G_CALLBACK(on_open_pad), NULL);
     gtk_box_pack_start(GTK_BOX(box), pad, FALSE, FALSE, 0);
@@ -1526,11 +1760,12 @@ static void on_apply(GtkButton *b, gpointer data) {
 static void on_ok(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
-    if (save_all(app)) gtk_main_quit();
+    if (!app->dirty || save_all(app)) gtk_main_quit();
 }
 static void on_cancel(GtkButton *b, gpointer data) {
     (void)b;
-    (void)data;
+    PrefsApp *app = (PrefsApp *)data;
+    load_all(app);
     gtk_main_quit();
 }
 
@@ -1544,10 +1779,29 @@ static int dump_ux(void) {
     return 0;
 }
 
+static int tab_index_for_name(const char *name) {
+    if (!strcmp(name, "general")) return 0;
+    if (!strcmp(name, "cantonese")) return 1;
+    if (!strcmp(name, "phonetic")) return 2;
+    if (!strcmp(name, "cangjie") || !strcmp(name, "simplex")) return 3;
+    if (!strcmp(name, "generic")) return 4;
+    if (!strcmp(name, "appearance")) return 5;
+    if (!strcmp(name, "phrases")) return 6;
+    if (!strcmp(name, "snippets") || !strcmp(name, "symbols")) return 7;
+    if (!strcmp(name, "about") || !strcmp(name, "update")) return 8;
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    const char *open_tab = NULL;
+    const char *import_cin = NULL;
+    int check_update = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--dump-ux")) return dump_ux();
+        if (!strcmp(argv[i], "--tab") && i + 1 < argc) open_tab = argv[++i];
+        else if (!strcmp(argv[i], "--import-cin") && i + 1 < argc) import_cin = argv[++i];
     }
+    if (open_tab && !strcmp(open_tab, "update")) check_update = 1;
     gtk_init(&argc, &argv);
     PrefsApp app;
     memset(&app, 0, sizeof(app));
@@ -1587,6 +1841,8 @@ int main(int argc, char **argv) {
     GtkWidget *ok = gtk_button_new_with_label("確定");
     GtkWidget *cancel = gtk_button_new_with_label("取消");
     GtkWidget *apply = gtk_button_new_with_label("套用");
+    app.apply_btn = apply;
+    gtk_widget_set_sensitive(apply, FALSE);
     g_signal_connect(ok, "clicked", G_CALLBACK(on_ok), &app);
     g_signal_connect(cancel, "clicked", G_CALLBACK(on_cancel), &app);
     g_signal_connect(apply, "clicked", G_CALLBACK(on_apply), &app);
@@ -1598,7 +1854,23 @@ int main(int argc, char **argv) {
     load_all(&app);
     load_cj_pane(&app);
     refresh_assoc_status(&app);
+    if (import_cin) {
+        char err[256] = {0};
+        gtk_notebook_set_current_page(GTK_NOTEBOOK(app.notebook), 4);
+        if (kk_linux_import_cin(&app.sess, import_cin, err, sizeof(err)) == 0) {
+            refresh_generic_list(&app);
+            gtk_label_set_text(GTK_LABEL(app.status), "已匯入自訂 .cin 碼表。");
+        } else {
+            gtk_label_set_text(GTK_LABEL(app.error), err);
+        }
+    }
+    if (open_tab) {
+        gtk_notebook_set_current_page(GTK_NOTEBOOK(app.notebook), tab_index_for_name(open_tab));
+    }
     gtk_widget_show_all(app.window);
+    if (check_update) {
+        on_check_update(NULL, &app);
+    }
     gtk_widget_set_visible(app.stroke_box, app.generic_count && !strcmp(app.generic_ids[app.generic_sel], "Generic-stroke5-cin"));
     gtk_main();
     kk_linux_session_close(&app.sess);

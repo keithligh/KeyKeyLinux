@@ -107,6 +107,8 @@ void kk_snapshot_free(KkSnapshot *snap) {
     free(snap->selection_keys);
     free(snap->tool_tip_text);
     free(snap->candidate_header);
+    free(snap->highlight_starts);
+    free(snap->highlight_lengths);
     if (snap->candidates) {
         for (uint32_t i = 0; i < snap->candidate_count; i++) {
             free(snap->candidates[i]);
@@ -193,9 +195,11 @@ int kk_snapshot_decode(KkBytes bytes, KkSnapshot *out) {
     out->composing_text = wire_str(&w);
     if (!wire_u32(&w, &out->cursor_index_utf16)) goto done;
     if (!wire_u32(&w, &n)) goto done;
+    out->highlight_count = n;
+    out->highlight_starts = (uint32_t *)calloc(n ? n : 1, sizeof(uint32_t));
+    out->highlight_lengths = (uint32_t *)calloc(n ? n : 1, sizeof(uint32_t));
     for (uint32_t i = 0; i < n; i++) {
-        uint32_t a = 0, c = 0;
-        if (!wire_u32(&w, &a) || !wire_u32(&w, &c)) goto done;
+        if (!wire_u32(&w, &out->highlight_starts[i]) || !wire_u32(&w, &out->highlight_lengths[i])) goto done;
     }
     if (!wire_u8(&w, &b)) goto done;
     out->candidate_visible = b != 0;
@@ -533,9 +537,18 @@ void kk_linux_handle_key(KkLinuxSession *sess,
     }
 
     if ((keyval == '\\' || keyval == '|') && ctrl && !alt && appearance.toggle_im_with_ctrl_backslash) {
+        if (composing) {
+            char *residue = kk_bytes_to_cstr(kk_session_residue_text(sess->session, sess->runtime));
+            if (residue && residue[0]) {
+                free(out->committed_text);
+                out->committed_text = residue;
+            } else {
+                free(residue);
+            }
+        }
         char *name = kk_bytes_to_cstr(kk_runtime_cycle_next_im(sess->runtime));
         free(name);
-        kk_snapshot_decode(kk_session_snapshot(sess->session, sess->runtime, 1), out);
+        sess->alphanumeric = 0;
         out->handled = 1;
         out->state_changed = 1;
         return;
@@ -866,7 +879,22 @@ int kk_linux_is_sc(KkLinuxSession *sess) {
     return kk_runtime_is_sc_enabled(sess->runtime);
 }
 
-void kk_linux_toggle_alphanumeric(KkLinuxSession *sess) {
+void kk_linux_toggle_alphanumeric(KkLinuxSession *sess, KkSnapshot *out) {
+    if (out) {
+        kk_snapshot_free(out);
+        kk_snapshot_init(out);
+        if (kk_session_is_composing(sess->session) || kk_session_is_candidate_visible(sess->session)) {
+            char *residue = kk_bytes_to_cstr(kk_session_residue_text(sess->session, sess->runtime));
+            if (residue && residue[0]) {
+                free(out->committed_text);
+                out->committed_text = residue;
+            } else {
+                free(residue);
+            }
+        }
+        out->handled = 1;
+        out->state_changed = 1;
+    }
     sess->alphanumeric = !sess->alphanumeric;
 }
 

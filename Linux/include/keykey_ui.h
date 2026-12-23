@@ -35,6 +35,7 @@ void kk_ui_toggle_punctuation(KkUiHost *ui);
 void kk_ui_toast(KkUiHost *ui, const char *text);
 int  kk_ui_symbols_visible(KkUiHost *ui);
 int  kk_ui_punctuation_visible(KkUiHost *ui);
+const char *kk_ui_punctuation_for_key(uint32_t keyval);
 
 #ifdef __cplusplus
 }
