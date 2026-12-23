@@ -38,7 +38,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | Repeat last commit | Ctrl+Opt+G, opt-in, idle only | present: Ctrl+Alt+G |
 | Inline evaluator | Ctrl+9 | present if engine receives the key |
 | One-Key menu | `` ` ``, opt-in | present |
-| Associated phrases after commit | Shift+1..9 | present, engine |
+| Associated phrases after commit | Shift+1..9 | present, engine: opening symbols, punctuation, or the simplified toggle dismisses the associated-phrase panel |
 | Reverse lookup tooltip, 10 s | after commit | present: 10 s hold, next key, and click dismiss |
 | Flush residue on focus loss / IM cycle / mode toggle | yes | present: IBus reset commits residue the same way as Mac `commitComposition` |
 | Command shortcuts pass through | yes | platform: Super shortcuts pass through |
@@ -103,7 +103,7 @@ Ubuntu: present. Custom categories appear above built-in categories, built-in ro
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.43` version, and a release that is not newer reports `目前已是最新版本`.
+Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.44` version, and a release that is not newer reports `目前已是最新版本`.
 
 Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--tab`, `--import-cin`. Save failures show the Mac red banner above the footer. Stepper labels include the live value once, matching Mac, including `候選字體大小： N pt`.
 

@@ -270,6 +270,53 @@ int main(int argc, char **argv) {
             kk_linux_session_close(&sess);
             return 1;
         }
+        kk_session_clear(sess.session);
+        kk_session_activate(sess.session, sess.runtime);
+        sess.alphanumeric = 0;
+        for (const char *p = commit_keys; *p; p++) {
+            kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+        }
+        if (!snap.candidate_visible) {
+            fprintf(stderr, "parity-selftest: associated candidates did not reopen\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_handle_key_ex(&sess, '.', 60, 12, 0, &snap);
+        if (!snap.open_symbol_window || snap.candidate_visible) {
+            fprintf(stderr, "parity-selftest: Ctrl+Alt+. did not dismiss associated phrases\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        for (const char *p = commit_keys; *p; p++) {
+            kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+        }
+        kk_linux_handle_key_ex(&sess, ',', 59, 12, 0, &snap);
+        if (!snap.open_punctuation_keyboard || snap.candidate_visible) {
+            fprintf(stderr, "parity-selftest: Ctrl+Alt+, did not dismiss associated phrases\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        for (const char *p = commit_keys; *p; p++) {
+            kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+        }
+        kk_linux_toggle_sc_toast(&sess, &snap);
+        if (snap.candidate_visible) {
+            fprintf(stderr, "parity-selftest: simplified toggle did not dismiss associated phrases\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        if (kk_linux_is_sc(&sess)) kk_linux_toggle_sc(&sess);
+        kk_session_clear(sess.session);
+        kk_session_activate(sess.session, sess.runtime);
+        sess.alphanumeric = 0;
+        kk_linux_handle_key(&sess, 'm', 0, 0, &snap);
+        kk_linux_handle_key(&sess, 'g', 0, 0, &snap);
+        kk_linux_handle_key(&sess, 'o', 0, 0, &snap);
+        kk_linux_handle_key(&sess, 'i', 0, 0, &snap);
         kk_linux_handle_key_ex(&sess, 0xfe20, 0, 1, 0, &snap);
         if (!snap.handled) {
             fprintf(stderr, "parity-selftest: Shift+Tab was not handled while composing\n");

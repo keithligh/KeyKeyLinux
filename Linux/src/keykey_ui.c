@@ -1797,8 +1797,22 @@ void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
     }
 }
 
+static void dismiss_associated_for_panel(KkUiHost *ui) {
+    if (!ui || !ui->sess) return;
+    int composing = ui->sess->session && kk_session_is_composing(ui->sess->session);
+    int candidates = ui->sess->session && kk_session_is_candidate_visible(ui->sess->session);
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    int dismissed = kk_linux_dismiss_associated(ui->sess, &snap);
+    if (dismissed || (!composing && candidates)) {
+        gtk_widget_hide(ui->cand);
+    }
+    kk_snapshot_free(&snap);
+}
+
 void kk_ui_toggle_symbols(KkUiHost *ui) {
     kk_ui_dismiss_tooltip(ui);
+    dismiss_associated_for_panel(ui);
     reload_symbols(ui);
     if (gtk_widget_get_visible(ui->symbols)) {
         gtk_widget_hide(ui->symbols);
@@ -1811,6 +1825,7 @@ void kk_ui_toggle_symbols(KkUiHost *ui) {
 
 void kk_ui_toggle_punctuation(KkUiHost *ui) {
     kk_ui_dismiss_tooltip(ui);
+    dismiss_associated_for_panel(ui);
     ensure_punct(ui);
     if (gtk_widget_get_visible(ui->punct)) {
         gtk_widget_hide(ui->punct);

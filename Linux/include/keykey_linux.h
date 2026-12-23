@@ -138,6 +138,7 @@ void kk_linux_reload(KkLinuxSession *sess);
 void kk_linux_signal_config_reload(const char *user_dir);
 int  kk_linux_check_config_reload(KkLinuxSession *sess, int now);
 void kk_linux_snapshot(KkLinuxSession *sess, int handled, KkSnapshot *out);
+int  kk_linux_dismiss_associated(KkLinuxSession *sess, KkSnapshot *out);
 void kk_linux_select_candidate(KkLinuxSession *sess, uint32_t page_local_idx, KkSnapshot *out);
 void kk_linux_change_page(KkLinuxSession *sess, int next_page, KkSnapshot *out);
 void kk_linux_commit_text(KkLinuxSession *sess, const char *text, KkSnapshot *out);

@@ -661,13 +661,17 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
     }
 
     if (keyval == ',' && ctrl && alt) {
-        kk_linux_snapshot(sess, 1, out);
+        if (!dismiss_associated_into(sess, out)) {
+            kk_linux_snapshot(sess, 1, out);
+        }
         out->handled = 1;
         out->open_punctuation_keyboard = 1;
         return;
     }
     if (keyval == '.' && ctrl && alt) {
-        kk_linux_snapshot(sess, 1, out);
+        if (!dismiss_associated_into(sess, out)) {
+            kk_linux_snapshot(sess, 1, out);
+        }
         out->handled = 1;
         out->open_symbol_window = 1;
         return;
@@ -1599,6 +1603,26 @@ void kk_linux_snapshot(KkLinuxSession *sess, int handled, KkSnapshot *out) {
     kk_snapshot_decode(kk_session_snapshot(sess->session, sess->runtime, handled), out);
 }
 
+int kk_linux_dismiss_associated(KkLinuxSession *sess, KkSnapshot *out) {
+    KkSnapshot local;
+    KkSnapshot *dst = out;
+    if (!dst) {
+        kk_snapshot_init(&local);
+        dst = &local;
+    } else {
+        kk_snapshot_free(dst);
+        kk_snapshot_init(dst);
+    }
+    int dismissed = dismiss_associated_into(sess, dst);
+    if (!dismissed && out) {
+        kk_linux_snapshot(sess, 1, out);
+    }
+    if (!out) {
+        kk_snapshot_free(&local);
+    }
+    return dismissed;
+}
+
 void kk_linux_select_candidate(KkLinuxSession *sess, uint32_t page_local_idx, KkSnapshot *out) {
     kk_snapshot_decode(kk_session_select_candidate(sess->session, sess->runtime, page_local_idx), out);
 }
@@ -1675,7 +1699,14 @@ void kk_linux_toggle_sc_toast(KkLinuxSession *sess, KkSnapshot *out) {
     if (out) {
         kk_snapshot_free(out);
         kk_snapshot_init(out);
-        kk_linux_snapshot(sess, 1, out);
+        if (!dismiss_associated_into(sess, out)) {
+            kk_linux_snapshot(sess, 1, out);
+        }
+    } else {
+        KkSnapshot discarded;
+        kk_snapshot_init(&discarded);
+        dismiss_associated_into(sess, &discarded);
+        kk_snapshot_free(&discarded);
     }
     kk_linux_toggle_sc(sess);
     if (out) {
