@@ -63,7 +63,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 ### General
 Enabled modules, primary IM, initial mode, UI language (`zh-HK` / `zh-CN` / `en`), OpenCC simplified output, associated phrases, associated-phrase mode (`Cantonese` / `Written`), custom associated-phrase import/reset with 4 MiB parser and head/tail counts, reverse lookup including custom `.cin`, Shift/Caps/Ctrl+\, Traditional/Simplified shortcut, repeat-last shortcut, One-Key `` ` ``.
 
-Ubuntu: present.
+Ubuntu: present. Primary IM lists only enabled methods, refuses unchecking the last method, and labels Smart Mandarin as `智慧注音`.
 
 ### Cantonese
 Scheme order with Jyutping last, extra fuzzy lazy sounds, initial abbreviations, mixed abbreviations, numeric tones, space behavior, selection keys, buffer size, punctuation style, dynamic frequency, Esc clears, Shift uppercase, move cursor after selection.
@@ -83,7 +83,7 @@ Ubuntu: present.
 ### Generic
 Module list, import/remove `.cin`, max radical length, punctuation, typing flags, wildcards, 5-Stroke UIOJKL and numpad.
 
-Ubuntu: present. `.cin` open-with is registered. Built-in tables have no `內建` badge, custom tables show `自訂`, and `移除` is disabled for built-in tables. Input-method names follow the KeyKeyMac engine/cin localized names.
+Ubuntu: present. `.cin` open-with is registered. Built-in tables have no `內建` badge, custom tables show `自訂`, and `移除` is disabled for built-in tables. Input-method names follow the KeyKeyMac engine/cin localized names. Import errors appear under the Import/Remove row. Selection-key and wildcard fields use the Mac placeholders.
 
 ### Appearance
 Orientation, theme Auto/Light/Dark/Classic, font size 10–32, named color presets plus hex, live candidate preview, floating bar, transparent bar, floating buffer, punctuation follows cursor, 750 ms toast, error sound, live typing sandbox.
@@ -93,7 +93,7 @@ Ubuntu: present. When KeyKey is the active IBus input source, the sandbox types 
 ### Phrases
 Filter, Cantonese/Phonetic reading mode, autofill from lexicon (`@CANTO_SCHEME:scheme:char` in Cantonese mode), add with scheme-prefix normalization, reject retired `粵簡:` / `ca:`, edit selected reading, delete, import, export, exclusions restore.
 
-Ubuntu: present.
+Ubuntu: present. Reading mode defaults from the primary input method, and the Cantonese label tracks the current romanization scheme.
 
 ### Symbols
 Built-in categories, custom category add/delete, item add/delete/reorder, button-grid toggle.
@@ -125,7 +125,7 @@ Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--ta
 2. Preferences: Mac One-Key `` ` ``, associated-phrase modes, color presets, Cancel/Apply/OK order, independent Cangjie toggles.
 3. IME chrome: Mac punctuation map, 8-column symbol table, named candidate colors, Mac gear menu.
 4. Packaging: notices, `.cin` open-with.
-5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit. This round matched Mac engine/cin input-method names, Generic-tab Custom badges and Remove disable, and Preferences sandbox typing through KeyKey when it is the active IBus source. Remaining work is a continued line-by-line re-audit. Do not call the port fully faithful until that audit finds no remaining user-facing mismatch.
+5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit. This round matched Mac primary-IM filtering, phrase reading-mode defaults, selection-key placeholders, Generic import errors, reverse-lookup tooltip dismiss, and Mac 5-Stroke / theme copy. Remaining work is a continued line-by-line re-audit. Do not call the port fully faithful until that audit finds no remaining user-facing mismatch.
 
 ## 7. Verification
 

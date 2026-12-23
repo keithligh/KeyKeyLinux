@@ -591,6 +591,7 @@ static void on_menu_prefs(GtkMenuItem *item, gpointer data) {
 static void on_menu_reverse(GtkMenuItem *item, gpointer data) {
     KkUiHost *ui = (KkUiHost *)data;
     const char *id = (const char *)g_object_get_data(G_OBJECT(item), "kk-rev");
+    kk_ui_dismiss_tooltip(ui);
     kk_linux_set_reverse_lookup(ui->sess, id ? id : "");
 }
 static void on_menu_float(GtkCheckMenuItem *item, gpointer data) {

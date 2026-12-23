@@ -123,6 +123,7 @@ typedef struct {
     int generic_sel;
     GtkWidget *generic_list;
     GtkWidget *generic_rm;
+    GtkWidget *generic_error;
     GtkWidget *gen_title;
     GtkWidget *gen_max;
     GtkWidget *gen_punct;
@@ -271,6 +272,111 @@ static void combo_set(GtkWidget *combo, const char *id) {
 static const char *combo_id(GtkWidget *combo) {
     const char *id = gtk_combo_box_get_active_id(GTK_COMBO_BOX(combo));
     return id ? id : "";
+}
+
+static void prefs_localize_mod_names(PrefsApp *app) {
+    for (int i = 0; i < app->mod_count; i++) {
+        char localized[128];
+        kk_linux_localize_im_name(app->mods[i].identifier, app->mods[i].localized_name, app->ui_lang_code,
+                                  localized, sizeof(localized));
+        snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s", localized);
+        if (!strcmp(app->mods[i].identifier, "SmartMandarin")) {
+            snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
+                     prefs_t(app, "智慧注音", "智慧注音", "Smart Phonetic"));
+        }
+        if (app->mod_checks[i]) {
+            gtk_button_set_label(GTK_BUTTON(app->mod_checks[i]), app->mods[i].localized_name);
+        }
+    }
+}
+
+static void refresh_primary_combo(PrefsApp *app) {
+    if (!app->primary) return;
+    char keep[128];
+    int saved = app->suppress;
+    snprintf(keep, sizeof(keep), "%s", combo_id(app->primary));
+    app->suppress = 1;
+    gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(app->primary));
+    const char *first = NULL;
+    int keep_ok = 0;
+    for (int i = 0; i < app->mod_count; i++) {
+        if (app->mod_checks[i] && !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->mod_checks[i]))) continue;
+        gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->primary), app->mods[i].identifier, app->mods[i].localized_name);
+        if (!first) first = app->mods[i].identifier;
+        if (keep[0] && !strcmp(keep, app->mods[i].identifier)) keep_ok = 1;
+    }
+    if (keep_ok) combo_set(app->primary, keep);
+    else if (first) combo_set(app->primary, first);
+    app->suppress = saved;
+}
+
+static void refresh_phrase_mode_label(PrefsApp *app) {
+    if (!app->phrase_mode) return;
+    char keep[32];
+    int saved = app->suppress;
+    snprintf(keep, sizeof(keep), "%s", combo_id(app->phrase_mode));
+    char canto_label[80];
+    const char *scheme = app->canto_scheme ? combo_id(app->canto_scheme) : "NewYale";
+    snprintf(canto_label, sizeof(canto_label), prefs_t(app, "粵語 (%s)", "粤语 (%s)", "Cantonese (%s)"),
+             scheme && scheme[0] ? scheme : "NewYale");
+    app->suppress = 1;
+    gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(app->phrase_mode));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->phrase_mode), "Cantonese", canto_label);
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->phrase_mode), "Phonetic", prefs_t(app, "注音", "注音", "Phonetic"));
+    combo_set(app->phrase_mode, keep[0] ? keep : "Cantonese");
+    app->suppress = saved;
+}
+
+static void apply_default_phrase_mode(PrefsApp *app) {
+    if (!app->phrase_mode || !app->primary) return;
+    const char *primary = combo_id(app->primary);
+    const char *mode = (!strcmp(primary, "SmartMandarin") || !strcmp(primary, "TraditionalMandarin"))
+        ? "Phonetic" : "Cantonese";
+    int saved = app->suppress;
+    app->suppress = 1;
+    combo_set(app->phrase_mode, mode);
+    app->suppress = saved;
+}
+
+static void on_mod_toggled(GtkToggleButton *btn, gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    if (app->suppress) return;
+    int enabled_n = 0;
+    for (int i = 0; i < app->mod_count; i++) {
+        if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->mod_checks[i]))) enabled_n++;
+    }
+    if (enabled_n < 1) {
+        app->suppress = 1;
+        gtk_toggle_button_set_active(btn, TRUE);
+        app->suppress = 0;
+        return;
+    }
+    refresh_primary_combo(app);
+    apply_default_phrase_mode(app);
+    mark_dirty(app);
+}
+
+static void on_primary_changed(GtkComboBox *box, gpointer data) {
+    (void)box;
+    PrefsApp *app = (PrefsApp *)data;
+    if (app->suppress) return;
+    const char *phrase = app->phrase_text ? gtk_entry_get_text(GTK_ENTRY(app->phrase_text)) : "";
+    const char *reading = app->phrase_reading ? gtk_entry_get_text(GTK_ENTRY(app->phrase_reading)) : "";
+    if ((!phrase || !phrase[0]) && (!reading || !reading[0])) {
+        apply_default_phrase_mode(app);
+    }
+    mark_dirty(app);
+}
+
+static void autofill_phrase_reading(PrefsApp *app);
+
+static void on_canto_scheme_changed(GtkComboBox *box, gpointer data) {
+    (void)box;
+    PrefsApp *app = (PrefsApp *)data;
+    if (app->suppress) return;
+    refresh_phrase_mode_label(app);
+    if (app->phrase_text) autofill_phrase_reading(app);
+    mark_dirty(app);
 }
 
 static GtkWidget *build_general(PrefsApp *app);
@@ -597,6 +703,7 @@ static void refresh_phrase_actions(PrefsApp *app);
 static void refresh_snips(PrefsApp *app);
 static void refresh_assoc_status(PrefsApp *app);
 static void refresh_assoc_controls(PrefsApp *app);
+static void autofill_phrase_reading(PrefsApp *app);
 static void refresh_snip_item_actions(PrefsApp *app);
 static int selected_snip_item(PrefsApp *app);
 static void on_snip_sel(GtkTreeSelection *sel, gpointer data);
@@ -611,6 +718,7 @@ static void load_all(PrefsApp *app) {
     KkPlist *tm = kk_linux_plist_open(&app->sess, "TraditionalMandarin");
 
     app->mod_count = kk_linux_list_ims(&app->sess, app->mods, MAX_MODS, 1);
+    prefs_localize_mod_names(app);
     char **sup = NULL;
     int sup_n = 0;
     kk_linux_plist_get_array(g, "ModulesSuppressedFromUI", &sup, &sup_n);
@@ -621,8 +729,10 @@ static void load_all(PrefsApp *app) {
     kk_linux_string_list_free(sup, sup_n);
 
     char *primary = kk_linux_plist_get(g, "PrimaryInputMethod", "SmartCantonese");
+    refresh_primary_combo(app);
     combo_set(app->primary, primary);
     free(primary);
+    apply_default_phrase_mode(app);
     char *mode = kk_linux_plist_get(g, "InitialInputMode", "Chinese");
     combo_set(app->initial_mode, mode);
     free(mode);
@@ -678,6 +788,7 @@ static void load_all(PrefsApp *app) {
     char *scheme = kk_linux_plist_get(c, "RomanizationScheme", "NewYale");
     combo_set(app->canto_scheme, scheme);
     free(scheme);
+    refresh_phrase_mode_label(app);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_fuzzy), kk_linux_plist_get_bool(c, "FuzzyLazySounds", 0));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_init_abbr), kk_linux_plist_get_bool(c, "EnablePhonologicalAbbreviations", 0));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_mixed_abbr), kk_linux_plist_get_bool(c, "EnableMixedPhonologicalAbbreviations", 0));
@@ -1162,7 +1273,10 @@ static void on_import_cin(GtkButton *button, gpointer data) {
         if (kk_linux_import_cin(&app->sess, path, err, sizeof(err)) == 0) {
             refresh_generic_list(app);
             fill_reverse_combo(app);
+            if (app->generic_error) gtk_label_set_text(GTK_LABEL(app->generic_error), "");
             gtk_label_set_text(GTK_LABEL(app->status), prefs_t(app, "已匯入自訂 .cin 碼表。", "已导入自定义 .cin 码表。", "Imported custom .cin table."));
+        } else if (app->generic_error) {
+            gtk_label_set_text(GTK_LABEL(app->generic_error), err);
         } else {
             gtk_label_set_text(GTK_LABEL(app->error), err);
         }
@@ -1180,6 +1294,9 @@ static void on_remove_cin(GtkButton *button, gpointer data) {
         refresh_generic_list(app);
         fill_reverse_combo(app);
         load_generic_pane(app);
+        if (app->generic_error) gtk_label_set_text(GTK_LABEL(app->generic_error), "");
+    } else if (app->generic_error) {
+        gtk_label_set_text(GTK_LABEL(app->generic_error), err);
     } else {
         gtk_label_set_text(GTK_LABEL(app->error), err);
     }
@@ -1937,24 +2054,15 @@ static GtkWidget *build_general(PrefsApp *app) {
     gtk_container_set_border_width(GTK_CONTAINER(box), 12);
     GtkWidget *mods = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
     app->mod_count = kk_linux_list_ims(&app->sess, app->mods, MAX_MODS, 1);
-    for (int i = 0; i < app->mod_count; i++) {
-        {
-            char localized[128];
-            kk_linux_localize_im_name(app->mods[i].identifier, app->mods[i].localized_name, app->ui_lang_code,
-                                      localized, sizeof(localized));
-            snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s", localized);
-        }
-        if (!strcmp(app->mods[i].identifier, "SmartMandarin")) {
-            snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
-                     prefs_t(app, "智慧注音", "智慧注音", "Smart Phonetic"));
-        }
-    }
+    prefs_localize_mod_names(app);
     app->primary = combo(app);
     for (int i = 0; i < app->mod_count; i++) {
-        app->mod_checks[i] = check(app->mods[i].localized_name, app);
+        app->mod_checks[i] = gtk_check_button_new_with_label(app->mods[i].localized_name);
+        g_signal_connect(app->mod_checks[i], "toggled", G_CALLBACK(on_mod_toggled), app);
         gtk_box_pack_start(GTK_BOX(mods), app->mod_checks[i], FALSE, FALSE, 0);
-        gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->primary), app->mods[i].identifier, app->mods[i].localized_name);
     }
+    refresh_primary_combo(app);
+    g_signal_connect(app->primary, "changed", G_CALLBACK(on_primary_changed), app);
     gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "啟用的輸入法模組", "启用的输入法模块", "Enabled Input Methods"), mods), FALSE, FALSE, 0);
 
     GtkWidget *mode = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
@@ -2053,6 +2161,7 @@ static GtkWidget *build_cantonese(PrefsApp *app) {
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->canto_scheme), "EduHK", prefs_t(app, "教院拼音 (EduHK)", "教院拼音 (EduHK)", "EduHK (ILE)"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->canto_scheme), "Jyutping", prefs_t(app, "粵拼 (LSHK Jyutping)", "粤拼 (LSHK Jyutping)", "LSHK Jyutping"));
     labeled_row(grid, 0, prefs_t(app, "拼音方案：", "拼音方案：", "Romanization Scheme:"), app->canto_scheme);
+    g_signal_connect(app->canto_scheme, "changed", G_CALLBACK(on_canto_scheme_changed), app);
     app->canto_fuzzy = check(prefs_t(app, "額外寬鬆懶音容錯 (n/l, ng/零聲母, gw/g)", "额外宽松懒音容错 (n/l, ng/零声母, gw/g)", "Extra Fuzzy Lazy-Sound Tolerance"), app);
     app->canto_init_abbr = check(prefs_t(app, "首字母簡拼（如 mgs → 唔該晒、tst → 尖沙咀、dlc → 凍檸茶）", "首字母简拼（如 mgs → 唔该晒、tst → 尖沙咀、dlc → 冻柠茶）", "Initial abbreviations (e.g. mgs → 唔該晒, tst → 尖沙咀, dlc → 凍檸茶)"), app);
     app->canto_mixed_abbr = check(prefs_t(app, "首字母混拼（如 dunglc → 凍檸茶、gwongdw → 廣東話）", "首字母混拼（如 dunglc → 冻柠茶、gwongdw → 广东话）", "Mixed abbreviations (e.g. dunglc → 凍檸茶, gwongdw → 廣東話)"), app);
@@ -2067,6 +2176,8 @@ static GtkWidget *build_cantonese(PrefsApp *app) {
 
     GtkWidget *behavior = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     app->canto_sel = entry(app);
+    gtk_entry_set_placeholder_text(GTK_ENTRY(app->canto_sel), "1234567890");
+    gtk_widget_set_size_request(app->canto_sel, 160, -1);
     app->canto_buf = gtk_spin_button_new_with_range(5, 30, 1);
     g_signal_connect(app->canto_buf, "value-changed", G_CALLBACK(on_any_changed), app);
     app->canto_punct = combo(app); fill_punct_combo(app, app->canto_punct);
@@ -2117,6 +2228,8 @@ static GtkWidget *build_phonetic(PrefsApp *app) {
     gtk_grid_set_row_spacing(GTK_GRID(sel_grid), 8);
     gtk_grid_set_column_spacing(GTK_GRID(sel_grid), 10);
     app->smart_sel = entry(app);
+    gtk_entry_set_placeholder_text(GTK_ENTRY(app->smart_sel), "123456789");
+    gtk_widget_set_size_request(app->smart_sel, 160, -1);
     labeled_row(sel_grid, 0, prefs_t(app, "選字鍵：", "选字键：", "Selection Keys:"), app->smart_sel);
     app->smart_buf = gtk_spin_button_new_with_range(5, 30, 1);
     g_signal_connect(app->smart_buf, "value-changed", G_CALLBACK(on_any_changed), app);
@@ -2257,6 +2370,19 @@ static GtkWidget *build_generic(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(btns), imp, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(btns), app->generic_rm, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(left), btns, FALSE, FALSE, 0);
+    app->generic_error = gtk_label_new("");
+    gtk_label_set_line_wrap(GTK_LABEL(app->generic_error), TRUE);
+    gtk_widget_set_halign(app->generic_error, GTK_ALIGN_START);
+    gtk_widget_set_name(app->generic_error, "kk-generic-error");
+    {
+        GtkCssProvider *css = gtk_css_provider_new();
+        gtk_css_provider_load_from_data(css, "#kk-generic-error { color: #c0392b; }", -1, NULL);
+        gtk_style_context_add_provider(gtk_widget_get_style_context(app->generic_error),
+                                       GTK_STYLE_PROVIDER(css),
+                                       GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        g_object_unref(css);
+    }
+    gtk_box_pack_start(GTK_BOX(left), app->generic_error, FALSE, FALSE, 0);
 
     GtkWidget *right = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_container_set_border_width(GTK_CONTAINER(right), 8);
@@ -2264,25 +2390,25 @@ static GtkWidget *build_generic(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(right), app->gen_title, FALSE, FALSE, 0);
     app->stroke_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
     GtkWidget *stroke_note = gtk_label_new(prefs_t(app,
-        "內建香港五筆畫表格，支援標準 hspnz、粵語順手 wsadz，以及右側字母鍵 jklui（預設）或六碼／T5 uiojkl 模式與數字小鍵盤單手模式。",
-        "内置香港五笔画码表，支持标准 hspnz、粤语顺手 wsadz，以及右侧字母键 jklui（默认）或六码／T5 uiojkl 模式与数字小键盘单手模式。",
-        "Built-in Hong Kong 5-Stroke table supporting hspnz, Cantonese wsadz, right-hand jklui (default) or G6/T5 uiojkl mode, plus G6 one-handed Numpad mode below."));
+        "內建香港五筆畫表格，支援標準 hspnz、粵語順手 wsadz，以及右側字母鍵 macOS jklui（預設）或六碼／T5 uiojkl 模式與數字小鍵盤單手模式。",
+        "内置香港五笔画码表，支持标准 hspnz、粤语顺手 wsadz，以及右侧字母键 macOS jklui（默认）或六码／T5 uiojkl 模式与数字小键盘单手模式。",
+        "Built-in Hong Kong 5-Stroke table supporting hspnz, Cantonese wsadz, right-hand macOS jklui (default) or G6/T5 uiojkl mode, plus G6 one-handed Numpad mode below."));
     gtk_label_set_line_wrap(GTK_LABEL(stroke_note), TRUE);
     app->gen_uiojkl = check(prefs_t(app, "右側字母鍵改用 UIOJKL 模式（六碼／T5 筆畫）", "右侧字母键改用 UIOJKL 模式（六码／T5 笔画）", "Use UIOJKL right-hand layout (G6 / T5 style)"), app);
     app->gen_numpad = check(prefs_t(app, "啟用 G6 數字鍵盤單手操作 (NumPad 78945)", "启用 G6 数字键盘单手操作 (NumPad 78945)", "Enable G6 One-Handed Numpad Stroke Keys (NumPad 78945)"), app);
     gtk_box_pack_start(GTK_BOX(app->stroke_box), stroke_note, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app->stroke_box), app->gen_uiojkl, FALSE, FALSE, 0);
     GtkWidget *uio_note = gtk_label_new(prefs_t(app,
-        "啟用後：U I O J K = 一 丨 丿 丶 乛 · L = * 萬用（未勾選時預設為 JKLUIO：J K L U I = 一 丨 丿 丶 乛 · O = * 萬用；標準 hspnz 與 wsadz 均維持不變）。",
-        "启用后：U I O J K = 一 丨 丿 丶 乛 · L = * 万用（未勾选时默认为 JKLUIO：J K L U I = 一 丨 丿 丶 乛 · O = * 万用；标准 hspnz 与 wsadz 均维持不变）。",
-        "When enabled: U I O J K = 一 丨 丿 丶 乛 · L = * wildcard (default unchecked uses JKLUIO: J K L U I = 一 丨 丿 丶 乛 · O = * wildcard; hspnz & wsadz stay active)."));
+        "啟用後：U I O J K = 一 丨 丿 丶 乛 · L = * 萬用（未勾選時預設為 macOS JKLUIO：J K L U I = 一 丨 丿 丶 乛 · O = * 萬用；標準 hspnz 與 wsadz 均維持不變）。",
+        "启用后：U I O J K = 一 丨 丿 丶 乛 · L = * 万用（未勾选时默认为 macOS JKLUIO：J K L U I = 一 丨 丿 丶 乛 · O = * 万用；标准 hspnz 与 wsadz 均维持不变）。",
+        "When enabled: U I O J K = 一 丨 丿 丶 乛 · L = * wildcard (default unchecked uses macOS JKLUIO: J K L U I = 一 丨 丿 丶 乛 · O = * wildcard; hspnz & wsadz stay active)."));
     gtk_label_set_line_wrap(GTK_LABEL(uio_note), TRUE);
     gtk_box_pack_start(GTK_BOX(app->stroke_box), uio_note, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app->stroke_box), app->gen_numpad, FALSE, FALSE, 0);
     GtkWidget *num_note = gtk_label_new(prefs_t(app,
-        "鍵位：7=一  8=丨  9=丿  4=丶  5=乛  6=＊萬用字元  .=刪除/解鎖  0=鎖定候選（再按 1–9 選字）  +/*=下頁  -/÷=上頁  Enter=送出。\n字母區同時支援 hspnz、wsadz，以及預設 jklui+o 或上方六碼／T5 uiojkl。",
-        "键位：7=一  8=丨  9=丿  4=丶  5=乛  6=＊通配符  .=删除/解锁  0=锁定候选（再按 1–9 选字）  +/*=下页  -/÷=上页  Enter=送出。\n字母区同时支持 hspnz、wsadz，以及默认 jklui+o 或上方六码／T5 uiojkl。",
-        "Keys: 7=一  8=丨  9=丿  4=丶  5=乛  6=＊ wildcard  .=Delete/Unlock  0=Lock list for 1–9  +/*=Next  -/÷=Prev  Enter=Commit.\nMain keyboard simultaneously supports hspnz, wsadz, and default jklui+o or opt-in G6/T5 uiojkl above."));
+        "鍵位：7=一  8=丨  9=丿  4=丶  5=乛  6=＊萬用字元  .=刪除/解鎖  0=鎖定候選（再按 1–9 選字）  +/*=下頁  -/÷=上頁  Enter=送出。\n字母區同時支援 hspnz、wsadz，以及預設 macOS jklui+o 或上方六碼／T5 uiojkl。",
+        "键位：7=一  8=丨  9=丿  4=丶  5=乛  6=＊通配符  .=删除/解锁  0=锁定候选（再按 1–9 选字）  +/*=下页  -/÷=上页  Enter=送出。\n字母区同时支持 hspnz、wsadz，以及默认 macOS jklui+o 或上方六码／T5 uiojkl。",
+        "Keys: 7=一  8=丨  9=丿  4=丶  5=乛  6=＊ wildcard  .=Delete/Unlock  0=Lock list for 1–9  +/*=Next  -/÷=Prev  Enter=Commit.\nMain keyboard simultaneously supports hspnz, wsadz, and default macOS jklui+o or opt-in G6/T5 uiojkl above."));
     gtk_label_set_line_wrap(GTK_LABEL(num_note), TRUE);
     gtk_box_pack_start(GTK_BOX(app->stroke_box), num_note, FALSE, FALSE, 0);
     app->stroke_frame = group_box(prefs_t(app, "五筆畫鍵位與小鍵盤模式", "五笔画键位与小键盘模式", "5-Stroke Keymap & Numpad Options"), app->stroke_box);
@@ -2312,6 +2438,12 @@ static GtkWidget *build_generic(PrefsApp *app) {
     gtk_grid_set_column_spacing(GTK_GRID(wild), 10);
     app->gen_one = entry(app);
     app->gen_more = entry(app);
+    gtk_entry_set_placeholder_text(GTK_ENTRY(app->gen_one), "?");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(app->gen_more), "*");
+    gtk_entry_set_max_length(GTK_ENTRY(app->gen_one), 1);
+    gtk_entry_set_max_length(GTK_ENTRY(app->gen_more), 1);
+    gtk_widget_set_size_request(app->gen_one, 44, -1);
+    gtk_widget_set_size_request(app->gen_more, 44, -1);
     labeled_row(wild, 0, prefs_t(app, "單字萬用鍵：", "单字通配键：", "Match One:"), app->gen_one);
     labeled_row(wild, 1, prefs_t(app, "多字萬用鍵：", "多字通配键：", "Match Zero/More:"), app->gen_more);
     gtk_box_pack_start(GTK_BOX(right), group_box(prefs_t(app, "萬用字元", "通配符", "Wildcards"), wild), FALSE, FALSE, 0);
@@ -2330,7 +2462,7 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     g_signal_connect(app->horiz, "changed", G_CALLBACK(on_preview_changed), app);
     gtk_widget_set_no_show_all(app->horiz, TRUE);
     app->theme = combo(app);
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Auto", prefs_t(app, "跟隨系統主題", "跟随系统主题", "Follow System Theme"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Auto", prefs_t(app, "跟隨 macOS 系統主題", "跟随 macOS 系统主题", "Follow macOS System Theme"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Light", prefs_t(app, "淺色主題 (Light)", "浅色主题 (Light)", "Light"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Dark", prefs_t(app, "深色主題 (Dark)", "深色主题 (Dark)", "Dark"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Classic", prefs_t(app, "經典 KeyKey 紫黑主題", "经典 KeyKey 紫黑主题", "Classic KeyKey Purple Dark"));
@@ -2449,14 +2581,8 @@ static GtkWidget *build_phrases(PrefsApp *app) {
     gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
     gtk_box_pack_start(GTK_BOX(box), note, FALSE, FALSE, 0);
     app->phrase_mode = gtk_combo_box_text_new();
-    {
-        char canto_label[80];
-        const char *scheme = app->canto_scheme ? combo_id(app->canto_scheme) : "NewYale";
-        snprintf(canto_label, sizeof(canto_label), prefs_t(app, "粵語 (%s)", "粤语 (%s)", "Cantonese (%s)"), scheme && scheme[0] ? scheme : "NewYale");
-        gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->phrase_mode), "Cantonese", canto_label);
-    }
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->phrase_mode), "Phonetic", prefs_t(app, "注音", "注音", "Phonetic"));
-    gtk_combo_box_set_active(GTK_COMBO_BOX(app->phrase_mode), 0);
+    refresh_phrase_mode_label(app);
+    apply_default_phrase_mode(app);
     g_signal_connect(app->phrase_mode, "changed", G_CALLBACK(on_phrase_mode_changed), app);
     app->phrase_filter = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->phrase_filter), prefs_t(app, "搜尋詞彙或讀音...", "搜索词汇或读音...", "Filter phrases or readings..."));
