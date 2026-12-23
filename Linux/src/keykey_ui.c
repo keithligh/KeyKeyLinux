@@ -198,15 +198,33 @@ static void measure_text_wrap(const char *text, const char *font, int max_w, int
 static void draw_text(cairo_t *cr, const char *text, const char *font, Rgba color, double x, double y);
 static void draw_text_wrap(cairo_t *cr, const char *text, const char *font, Rgba color, double x, double y, int max_w);
 
+static int clamp_candidate_font(int font) {
+    if (font < 11) return 11;
+    if (font > 32) return 32;
+    return font;
+}
+
+static int candidate_key_font(int font) {
+    int key = font - 2;
+    if (key < 10) key = 10;
+    if (key > 28) key = 28;
+    return key;
+}
+
+static int candidate_header_font(int font) {
+    int header = font - 1;
+    if (header < 11) header = 11;
+    if (header > 28) header = 28;
+    return header;
+}
+
 void kk_draw_appearance_preview(cairo_t *cr, const KkAppearance *appearance, int width, int height) {
     Palette pal = resolve_palette(appearance);
-    int font = appearance->candidate_font_size;
-    if (font < 11) font = 11;
-    if (font > 32) font = 32;
+    int font = clamp_candidate_font(appearance->candidate_font_size);
     char font_desc[32], key_desc[32], header_desc[32];
     snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
-    snprintf(key_desc, sizeof(key_desc), "Monospace Semibold %d", font > 12 ? font - 2 : 10);
-    snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", font > 12 ? font - 1 : 11);
+    snprintf(key_desc, sizeof(key_desc), "Monospace Semibold %d", candidate_key_font(font));
+    snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", candidate_header_font(font));
     rounded_rect(cr, 0.5, 0.5, width - 1, height - 1, 8);
     set_rgba(cr, pal.bg);
     cairo_fill_preserve(cr);
@@ -990,13 +1008,11 @@ static gboolean on_bar_release(GtkWidget *widget, GdkEventButton *event, gpointe
 }
 
 static void layout_candidates(KkUiHost *ui, int *out_w, int *out_h) {
-    int font = ui->appearance.candidate_font_size;
-    if (font < 11) font = 11;
-    if (font > 32) font = 32;
+    int font = clamp_candidate_font(ui->appearance.candidate_font_size);
     char font_desc[32], key_desc[32], header_desc[32];
     snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
-    snprintf(key_desc, sizeof(key_desc), "Monospace Semibold %d", font > 12 ? font - 2 : 10);
-    snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", font > 12 ? font - 1 : 11);
+    snprintf(key_desc, sizeof(key_desc), "Monospace Semibold %d", candidate_key_font(font));
+    snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", candidate_header_font(font));
     int pad = 8;
     int line_h = font + 10;
     {
@@ -1072,12 +1088,11 @@ static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     set_rgba(cr, pal.border);
     cairo_set_line_width(cr, 1);
     cairo_stroke(cr);
-    int font = ui->appearance.candidate_font_size;
-    if (font < 11) font = 11;
+    int font = clamp_candidate_font(ui->appearance.candidate_font_size);
     char font_desc[32], key_desc[32], header_desc[32];
     snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
-    snprintf(key_desc, sizeof(key_desc), "Monospace Semibold %d", font > 12 ? font - 2 : 10);
-    snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", font > 12 ? font - 1 : 11);
+    snprintf(key_desc, sizeof(key_desc), "Monospace Semibold %d", candidate_key_font(font));
+    snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", candidate_header_font(font));
     if (ui->cand_header[0]) {
         int hh = 0, hw = 0;
         measure_text(ui->cand_header, header_desc, &hw, &hh);
@@ -1177,7 +1192,7 @@ static gboolean on_buffer_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     cairo_stroke(cr);
     int font = ui->appearance.candidate_font_size;
     if (font < 13) font = 13;
-    if (font > 28) font = 28;
+    if (font > 32) font = 32;
     char font_desc[32];
     snprintf(font_desc, sizeof(font_desc), "Sans Medium %d", font);
     draw_text_ex(cr, ui->buffer_text, font_desc, pal.fg, 10, 6, 1);
@@ -1205,7 +1220,7 @@ static void refresh_buffer(KkUiHost *ui) {
     int tw = 0, th = 0;
     int font = ui->appearance.candidate_font_size;
     if (font < 13) font = 13;
-    if (font > 28) font = 28;
+    if (font > 32) font = 32;
     char font_desc[32];
     snprintf(font_desc, sizeof(font_desc), "Sans Medium %d", font);
     measure_text(ui->buffer_text, font_desc, &tw, &th);
@@ -1221,7 +1236,7 @@ static void refresh_buffer(KkUiHost *ui) {
 static int tooltip_font_size(KkUiHost *ui) {
     int font = ui->appearance.candidate_font_size - 1;
     if (font < 12) font = 12;
-    if (font > 20) font = 20;
+    if (font > 22) font = 22;
     return font;
 }
 

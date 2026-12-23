@@ -49,10 +49,10 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | Window | KeyKeyMac behavior | Ubuntu |
 | :--- | :--- | :--- |
 | Floating bar | IM name, 中/英, 半/全, 繁/簡, symbols, keyboard, gear menu, drag, saved `FloatingBarPosX/Y`, hide 中/英 when Caps Lock drives mode, mini mode keeps 半/全 | present |
-| Candidate panel | vertical/horizontal, header preedit, paging, click select, `⇧1`–`⇧9`, `␣`, OneKey masked `·` keys, locked vs live highlight, clamp to monitor | present: Cairo-drawn panel walks UTF-8 selection keys |
+| Candidate panel | vertical/horizontal, header preedit, paging, click select, `⇧1`–`⇧9`, `␣`, OneKey masked `·` keys, locked vs live highlight, clamp to monitor, candidate font 11–32 with key font 10–28 and header font 11–28 | present: Cairo-drawn panel walks UTF-8 selection keys |
 | Inline preedit | single underline, double underline for highlight and reading ranges | present |
-| Floating input buffer | used when `ShouldUseFloatingInputBuffer` | present: drawn text, underline, and caret |
-| Reverse-lookup tooltip | 10 s, dismiss on next key or click | present |
+| Floating input buffer | used when `ShouldUseFloatingInputBuffer`; font `max(13, min(32, candidateFontSize))` | present: drawn text, underline, and caret |
+| Reverse-lookup tooltip | 10 s, dismiss on next key or click; font `max(12, min(22, candidateFontSize - 1))` | present |
 | Mode toast | 750 ms, only if `ShouldUseNotifyWindow` | present |
 | Symbol table | 380×270, category popup, 8-column 38×32 grid or 26 px list, last page remembered | present |
 | Punctuation keyboard | 576×184, Mac 4×13 QWERTY map from `PunctuationKeyboardPanel.swift` | present |
@@ -103,7 +103,7 @@ Ubuntu: present. Custom categories appear above built-in categories, built-in ro
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.40` version, and a release that is not newer reports `目前已是最新版本`.
+Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.41` version, and a release that is not newer reports `目前已是最新版本`.
 
 Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--tab`, `--import-cin`. Save failures show the Mac red banner above the footer. Stepper labels include the live value, matching Mac.
 

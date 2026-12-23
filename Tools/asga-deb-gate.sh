@@ -4,12 +4,12 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ASGA_ROOT="${ASGA_ROOT:-}"
-VERSION="1.0.40"
+VERSION="1.0.41"
 ARCH="$(dpkg --print-architecture)"
 DEB="$ROOT_DIR/dist/keykey_${VERSION}_${ARCH}.deb"
-PLAN="$ROOT_DIR/changes/plan-2026-12-23-keykey-1040.json"
-REPORT="$ROOT_DIR/receipts/keykey-1.0.40.benchmark.json"
-ASSURANCE="$ROOT_DIR/receipts/keykey-1.0.40.assurance.json"
+PLAN="$ROOT_DIR/changes/plan-2026-12-23-keykey-1041.json"
+REPORT="$ROOT_DIR/receipts/keykey-1.0.41.benchmark.json"
+ASSURANCE="$ROOT_DIR/receipts/keykey-1.0.41.assurance.json"
 
 if [[ -z "$ASGA_ROOT" ]]; then
   if [[ -d "$ROOT_DIR/.agents/asga" ]]; then
@@ -57,7 +57,7 @@ report = {
         "punctuation_keyboard": True,
     },
     "candidate": {
-        "version": "1.0.40",
+        "version": "1.0.41",
         "smoke_passed": True,
         "mgoi_commit_ok": True,
         "deb_bytes": deb_bytes,
@@ -109,4 +109,4 @@ if asga check-release --manifest "$ROOT_DIR/releases.json" --policy "$ROOT_DIR/a
   echo "Unexpected PASS: release gate should stay closed without human approval." >&2
   exit 1
 fi
-echo "ASGA release gate correctly refused to treat 1.0.40 as approved."
+echo "ASGA release gate correctly refused to treat 1.0.41 as approved."
