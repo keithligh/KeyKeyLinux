@@ -98,7 +98,7 @@ Ubuntu: present.
 ### Symbols
 Built-in categories, custom category add/delete, item add/delete/reorder, button-grid toggle.
 
-Ubuntu: present.
+Ubuntu: present. Custom categories appear above built-in categories, built-in rows show a separate `內建` badge, and built-in categories hide the Mac add/delete/reorder row.
 
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
