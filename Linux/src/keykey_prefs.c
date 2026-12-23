@@ -9,7 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <signal.h>
 #include <sys/utsname.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define MAX_MODS 48
@@ -172,6 +174,10 @@ typedef struct {
     int sandbox_preedit_chars;
     GtkWidget *assoc_status;
     GtkWidget *download_btn;
+    GtkWidget *update_btn;
+    GtkWidget *cancel_update_btn;
+    GPid update_pid;
+    int update_busy;
     char latest_ver[64];
     char pkg_url[512];
     char sums_url[512];
@@ -284,7 +290,7 @@ static void on_ui_lang_changed(GtkComboBox *box, gpointer data) {
     PrefsApp *app = (PrefsApp *)data;
     if (app->suppress) return;
     snprintf(app->ui_lang_code, sizeof(app->ui_lang_code), "%s", combo_id(app->ui_lang));
-    gtk_window_set_title(GTK_WINDOW(app->window), prefs_t(app, "KeyKey 偏好設定", "KeyKey 偏好设置", "KeyKey Preferences"));
+    gtk_window_set_title(GTK_WINDOW(app->window), prefs_t(app, "KeyKey — 偏好設定", "KeyKey — 偏好设置", "KeyKey — Preferences"));
     const char *tabs[][3] = {
         {"一般", "一般", "General"}, {"粵語", "粤语", "Cantonese"}, {"注音", "注音", "Phonetic"},
         {"倉頡/速成", "仓颉/速成", "Cangjie"}, {"通用", "通用", "Generic"}, {"外觀", "外观", "Appearance"},
@@ -1186,19 +1192,26 @@ static void on_preview_changed(GtkWidget *w, gpointer data) {
 static void refresh_phrases(PrefsApp *app) {
     gtk_list_store_clear(GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(app->phrase_list))));
     GtkListStore *store = GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(app->phrase_list)));
-    const char *filter = gtk_entry_get_text(GTK_ENTRY(app->phrase_filter));
+    const char *raw_filter = gtk_entry_get_text(GTK_ENTRY(app->phrase_filter));
+    while (*raw_filter == ' ' || *raw_filter == '\t') raw_filter++;
+    char *filter = g_utf8_strdown(raw_filter, -1);
     int n = kk_linux_phrase_count(&app->sess);
     for (int i = 0; i < n; i++) {
         char *phrase = NULL, *reading = NULL;
         if (kk_linux_phrase_row(&app->sess, i, &phrase, &reading) != 0) continue;
-        if (!filter[0] || strstr(phrase, filter) || strstr(reading, filter)) {
+        char *phrase_l = g_utf8_strdown(phrase, -1);
+        char *reading_l = g_utf8_strdown(reading, -1);
+        if (!filter[0] || strstr(phrase_l, filter) || strstr(reading_l, filter)) {
             GtkTreeIter iter;
             gtk_list_store_append(store, &iter);
             gtk_list_store_set(store, &iter, 0, phrase, 1, reading, 2, i, -1);
         }
+        g_free(phrase_l);
+        g_free(reading_l);
         free(phrase);
         free(reading);
     }
+    g_free(filter);
     int en = kk_linux_exclusion_count(&app->sess);
     if (app->excl_list) {
         gtk_list_store_clear(GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(app->excl_list))));
@@ -1339,7 +1352,7 @@ static void on_phrase_add(GtkButton *b, gpointer data) {
         return;
     }
     if (!strncmp(reading, "粵簡:", strlen("粵簡:")) || !g_ascii_strncasecmp(reading, "ca:", 3)) {
-        gtk_label_set_text(GTK_LABEL(app->error), prefs_t(app, "無法新增詞彙，請檢查讀音格式。", "无法新增词汇，请检查读音格式。", "Unable to add the phrase. Check the reading format."));
+        set_phrase_status(app, prefs_t(app, "無法新增詞彙，請檢查讀音格式。", "无法新增词汇，请检查读音格式。", "Failed to add phrase. Check reading format."));
         return;
     }
     char final_reading[512];
@@ -1378,18 +1391,48 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
     gtk_widget_set_size_request(entry, 340, -1);
     gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), entry, FALSE, FALSE, 8);
     gtk_widget_show_all(dialog);
-    if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT && phrase) {
+    while (phrase) {
+        gint resp = gtk_dialog_run(GTK_DIALOG(dialog));
+        if (resp != GTK_RESPONSE_ACCEPT) break;
         const char *next = gtk_entry_get_text(GTK_ENTRY(entry));
-        if (next[0]) {
-            char normalized[256];
-            normalize_phrase_reading(app, next, normalized, sizeof(normalized));
-            kk_linux_phrase_delete_phrase(&app->sess, phrase, reading ? reading : "");
-            kk_linux_phrase_add(&app->sess, phrase, normalized[0] ? normalized : next);
-            char updated[256];
-            snprintf(updated, sizeof(updated), prefs_t(app, "已更新詞彙：%s", "已更新词汇：%s", "Updated phrase: %s"), phrase);
-            set_phrase_status(app, updated);
-            refresh_phrases(app);
+        while (*next == ' ' || *next == '\t') next++;
+        if (!next[0]) {
+            set_phrase_status(app, prefs_t(app, "讀音不可為空。", "读音不可为空。", "Reading cannot be empty."));
+            continue;
         }
+        if (!strncmp(next, "粵簡:", strlen("粵簡:")) || !g_ascii_strncasecmp(next, "ca:", 3)) {
+            set_phrase_status(app, prefs_t(app, "無法更新讀音，請檢查格式。", "无法更新读音，请检查格式。", "Failed to update phrase reading. Check format."));
+            continue;
+        }
+        char candidate[256];
+        if (!strchr(next, ':') && reading && !strncmp(reading, "粵", strlen("粵"))) {
+            char scheme[32];
+            snprintf(scheme, sizeof(scheme), "%s", app->canto_scheme ? combo_id(app->canto_scheme) : "newyale");
+            for (char *s = scheme; *s; s++) *s = (char)g_ascii_tolower(*s);
+            GString *tokens = g_string_new("");
+            const char *p = next;
+            while (*p) {
+                while (*p == ' ' || *p == ',') p++;
+                if (!*p) break;
+                const char *start = p;
+                while (*p && *p != ' ' && *p != ',') p++;
+                if (tokens->len) g_string_append_c(tokens, ',');
+                g_string_append_len(tokens, start, p - start);
+            }
+            snprintf(candidate, sizeof(candidate), "%s:%s", scheme, tokens->str);
+            g_string_free(tokens, TRUE);
+        } else {
+            snprintf(candidate, sizeof(candidate), "%s", next);
+        }
+        kk_linux_phrase_add(&app->sess, phrase, candidate);
+        if (reading && strcmp(reading, candidate)) {
+            kk_linux_phrase_delete_phrase(&app->sess, phrase, reading);
+        }
+        char updated[256];
+        snprintf(updated, sizeof(updated), prefs_t(app, "已更新詞彙：%s", "已更新词汇：%s", "Updated phrase: %s"), phrase);
+        set_phrase_status(app, updated);
+        refresh_phrases(app);
+        break;
     }
     gtk_widget_destroy(dialog);
     g_free(phrase);
@@ -1499,7 +1542,7 @@ static void refresh_assoc_status(PrefsApp *app) {
     const char *text = NULL;
     char msg[160];
     if (!f) {
-        text = prefs_t(app, "未設定（使用內建詞庫）", "未设置（使用内置词库）", "Not set (using built-in phrases)");
+        text = prefs_t(app, "未設定（使用內建詞庫）", "未设置（使用内置词库）", "None (built-in lexicon)");
         if (app->assoc_status) gtk_label_set_text(GTK_LABEL(app->assoc_status), text);
         if (app->sx_assoc_status) gtk_label_set_text(GTK_LABEL(app->sx_assoc_status), text);
         return;
@@ -1518,7 +1561,7 @@ static void refresh_assoc_status(PrefsApp *app) {
         snprintf(msg, sizeof(msg), prefs_t(app, "已載入 %d 個字頭（%d 組詞尾，優先套用）", "已加载 %d 个字头（%d 组词尾，优先套用）", "%d heads (%d tails, top priority)"), heads, tails);
         text = msg;
     } else {
-        text = prefs_t(app, "偵測到格式無效的自訂檔（可重設）", "检测到格式无效的自定义文件（可重置）", "Invalid custom file detected (Reset to clear)");
+        text = prefs_t(app, "偵測到格式無效的自訂檔（可重設）", "检测到格式无效的自定义文件（可重置）", "Invalid custom file on disk (can reset)");
     }
     if (app->assoc_status) gtk_label_set_text(GTK_LABEL(app->assoc_status), text);
     if (app->sx_assoc_status) gtk_label_set_text(GTK_LABEL(app->sx_assoc_status), text);
@@ -2232,7 +2275,10 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(horiz_box), app->horiz, FALSE, FALSE, 0);
     labeled_row(grid, 0, prefs_t(app, "排列方向：", "排列方向：", "Orientation:"), horiz_box);
     labeled_row(grid, 1, prefs_t(app, "佈景主題：", "主题模式：", "Theme Mode:"), app->theme);
-    labeled_row(grid, 2, prefs_t(app, "候選字體大小：", "候选字体大小：", "Candidate Font Size:"), app->font_size);
+    GtkWidget *font_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_box_pack_start(GTK_BOX(font_row), app->font_size, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(font_row), gtk_label_new("pt"), FALSE, FALSE, 0);
+    labeled_row(grid, 2, prefs_t(app, "候選字體大小：", "候选字体大小：", "Candidate Font Size:"), font_row);
     labeled_row(grid, 3, prefs_t(app, "選取反白色彩：", "选中高亮色彩：", "Text Highlight:"), hi_row);
     labeled_row(grid, 4, prefs_t(app, "候選窗背景色彩：", "候选窗背景色彩：", "Background:"), bg_row);
     labeled_row(grid, 5, prefs_t(app, "候選字文字色彩：", "候选字文字色彩：", "Text Color:"), fg_row);
@@ -2508,47 +2554,39 @@ static void find_release_asset(const char *json, const char *want_name, char *ur
     }
 }
 
-static void on_download_update(GtkButton *b, gpointer data) {
-    (void)b;
-    PrefsApp *app = (PrefsApp *)data;
-    if (!app->pkg_url[0] || !app->sums_url[0] || !app->asset_name[0]) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "這個版本沒有可驗證的安裝檔。", "这个版本没有可验证的安装包。", "This release has no verifiable installer."));
-        return;
-    }
-    if (!allowed_github_https(app->pkg_url) || !allowed_github_https(app->sums_url)) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "更新網址不在 GitHub HTTPS 允許清單內。", "更新网址不在 GitHub HTTPS 允许清单内。", "The update URL is outside the GitHub HTTPS allowlist."));
-        return;
-    }
-    gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "正在下載 SHA256SUMS.txt 與安裝檔…", "正在下载 SHA256SUMS.txt 与安装包…", "Downloading SHA256SUMS.txt and the installer…"));
-    while (gtk_events_pending()) gtk_main_iteration();
+typedef struct {
+    PrefsApp *app;
+    int download;
+    char json_path[64];
+    char sums_path[64];
+    char deb_path[64];
+} UpdateJob;
 
-    char sums_path[] = "/tmp/keykey-SHA256SUMS-XXXXXX";
-    char deb_path[] = "/tmp/keykey-update-XXXXXX";
-    int sums_fd = mkstemp(sums_path);
-    int deb_fd = mkstemp(deb_path);
-    if (sums_fd < 0 || deb_fd < 0) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "無法建立暫存檔。", "无法建立暂存档。", "Unable to create a temporary file."));
-        if (sums_fd >= 0) close(sums_fd);
-        if (deb_fd >= 0) close(deb_fd);
-        return;
-    }
-    close(sums_fd);
-    close(deb_fd);
+static void set_update_idle_controls(PrefsApp *app) {
+    app->update_busy = 0;
+    app->update_pid = 0;
+    if (app->update_btn) gtk_widget_show(app->update_btn);
+    if (app->cancel_update_btn) gtk_widget_hide(app->cancel_update_btn);
+}
 
-    gchar *cmd = g_strdup_printf(
-        "curl -fsSL --proto '=https' --max-redirs 5 -o '%s' '%s' && "
-        "curl -fsSL --proto '=https' --max-redirs 5 -o '%s' '%s'",
-        sums_path, app->sums_url, deb_path, app->pkg_url);
-    gint status = 0;
-    if (!g_spawn_command_line_sync(cmd, NULL, NULL, &status, NULL) || status != 0) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "下載失敗，已刪除暫存檔。", "下载失败，已删除暂存档。", "Download failed. Temporary files were deleted."));
-        unlink(sums_path);
-        unlink(deb_path);
-        g_free(cmd);
-        return;
+static void set_update_busy_controls(PrefsApp *app, int downloading) {
+    app->update_busy = downloading ? 2 : 1;
+    if (app->update_btn) gtk_widget_hide(app->update_btn);
+    if (app->cancel_update_btn) {
+        gtk_button_set_label(GTK_BUTTON(app->cancel_update_btn),
+                             downloading ? prefs_t(app, "取消下載", "取消下载", "Cancel Download")
+                                         : prefs_t(app, "取消", "取消", "Cancel"));
+        gtk_widget_show(app->cancel_update_btn);
     }
-    g_free(cmd);
+}
 
+static void set_update_failed(PrefsApp *app, const char *msg) {
+    char text[320];
+    snprintf(text, sizeof(text), prefs_t(app, "檢查或驗證失敗：%s", "检查或验证失败：%s", "Update check failed: %s"), msg ? msg : "");
+    gtk_label_set_text(GTK_LABEL(app->update_status), text);
+}
+
+static void finish_verified_download(PrefsApp *app, const char *sums_path, const char *deb_path) {
     FILE *sf = fopen(sums_path, "r");
     char expected[80] = {0};
     if (sf) {
@@ -2574,7 +2612,7 @@ static void on_download_update(GtkButton *b, gpointer data) {
 
     gchar *sha_cmd = g_strdup_printf("sha256sum '%s'", deb_path);
     gchar *sha_out = NULL;
-    status = 0;
+    gint status = 0;
     if (!g_spawn_command_line_sync(sha_cmd, &sha_out, NULL, &status, NULL) || status != 0 || !sha_out) {
         gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "無法計算安裝檔 SHA-256。", "无法计算安装包 SHA-256。", "Unable to compute the installer SHA-256."));
         unlink(sums_path);
@@ -2610,37 +2648,18 @@ static void on_download_update(GtkButton *b, gpointer data) {
     g_free(open_cmd);
 }
 
-static void on_check_update(GtkButton *b, gpointer data) {
-    (void)b;
-    PrefsApp *app = (PrefsApp *)data;
-    app->pkg_url[0] = app->sums_url[0] = app->asset_name[0] = app->latest_ver[0] = 0;
-    if (app->download_btn) gtk_widget_set_sensitive(app->download_btn, FALSE);
-    if (app->notes_btn) gtk_widget_hide(app->notes_btn);
-    gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "正在檢查 GitHub Releases...", "正在检查 GitHub Releases...", "Checking GitHub Releases..."));
-    while (gtk_events_pending()) gtk_main_iteration();
-    gchar *out = NULL;
-    gint status = 0;
-    if (!g_spawn_command_line_sync(
-            "curl -fsSL --proto '=https' --max-redirs 5 -H 'Accept: application/vnd.github+json' -H 'User-Agent: KeyKeyUbuntu/1.0.30' "
-            "https://api.github.com/repos/keithligh/KeyKeyUbuntu/releases/latest",
-            &out, NULL, &status, NULL) || status != 0 || !out) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "檢查更新失敗。輸入法本身不會連線。", "检查更新失败。输入法本身不会连线。", "Update check failed. The input method itself stays offline."));
-        g_free(out);
-        return;
-    }
+static void apply_release_json(PrefsApp *app, const char *out) {
     char latest[64] = {0};
     extract_json_string_after(out, "\"tag_name\"", latest, sizeof(latest));
     extract_json_string_after(out, "\"html_url\"", app->release_url, sizeof(app->release_url));
     if (!latest[0]) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "未能讀取版本資料。", "未能读取版本资料。", "Unable to read version information."));
-        g_free(out);
+        set_update_failed(app, prefs_t(app, "未能讀取版本資料。", "未能读取版本资料。", "Unable to read version information."));
         return;
     }
     const char *ver = latest[0] == 'v' || latest[0] == 'V' ? latest + 1 : latest;
     snprintf(app->latest_ver, sizeof(app->latest_ver), "%s", ver);
     if (!strcmp(ver, "1.0.30")) {
         gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "目前已是最新版本 (v1.0.30)。", "目前已是最新版本 (v1.0.30)。", "You are up to date (v1.0.30)."));
-        g_free(out);
         return;
     }
     struct utsname u;
@@ -2649,7 +2668,6 @@ static void on_check_update(GtkButton *b, gpointer data) {
     snprintf(app->asset_name, sizeof(app->asset_name), "keykey_%s_%s.deb", ver, arch);
     find_release_asset(out, app->asset_name, app->pkg_url, sizeof(app->pkg_url));
     find_release_asset(out, "SHA256SUMS.txt", app->sums_url, sizeof(app->sums_url));
-    g_free(out);
     char msg[200];
     if (app->pkg_url[0] && app->sums_url[0]) {
         snprintf(msg, sizeof(msg), prefs_t(app, "發現新版本：v%s", "发现新版本：v%s", "New version available: v%s"), ver);
@@ -2662,6 +2680,140 @@ static void on_check_update(GtkButton *b, gpointer data) {
         snprintf(msg, sizeof(msg), prefs_t(app, "發現新版本：v%s，但發行頁缺少安裝檔或 SHA256SUMS.txt。", "发现新版本：v%s，但发行页缺少安装包或 SHA256SUMS.txt。", "New version available: v%s, but the release is missing the installer or SHA256SUMS.txt."), ver);
     }
     gtk_label_set_text(GTK_LABEL(app->update_status), msg);
+}
+
+static void on_update_child(GPid pid, gint status, gpointer data) {
+    UpdateJob *job = (UpdateJob *)data;
+    PrefsApp *app = job->app;
+    g_spawn_close_pid(pid);
+    if (app->update_pid == pid) app->update_pid = 0;
+    if (!app->update_busy) {
+        unlink(job->json_path);
+        unlink(job->sums_path);
+        unlink(job->deb_path);
+        g_free(job);
+        return;
+    }
+    int downloading = job->download;
+    set_update_idle_controls(app);
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        set_update_failed(app, downloading ? "download failed" : "HTTP request failed");
+        unlink(job->json_path);
+        unlink(job->sums_path);
+        unlink(job->deb_path);
+        g_free(job);
+        return;
+    }
+    if (downloading) {
+        finish_verified_download(app, job->sums_path, job->deb_path);
+    } else {
+        gchar *out = NULL;
+        if (!g_file_get_contents(job->json_path, &out, NULL, NULL) || !out) {
+            set_update_failed(app, "Unable to read version information.");
+        } else {
+            apply_release_json(app, out);
+            g_free(out);
+        }
+        unlink(job->json_path);
+    }
+    g_free(job);
+}
+
+static void on_cancel_update(GtkButton *b, gpointer data) {
+    (void)b;
+    PrefsApp *app = (PrefsApp *)data;
+    if (app->update_pid) {
+        kill(app->update_pid, SIGTERM);
+    }
+    set_update_idle_controls(app);
+    gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "輸入法核心程序完全不聯網。", "输入法核心程序完全不联网。", "The input method process stays offline."));
+}
+
+static void on_download_update(GtkButton *b, gpointer data) {
+    (void)b;
+    PrefsApp *app = (PrefsApp *)data;
+    if (!app->pkg_url[0] || !app->sums_url[0] || !app->asset_name[0]) {
+        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "這個版本沒有可驗證的安裝檔。", "这个版本没有可验证的安装包。", "This release has no verifiable installer."));
+        return;
+    }
+    if (!allowed_github_https(app->pkg_url) || !allowed_github_https(app->sums_url)) {
+        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "更新網址不在 GitHub HTTPS 允許清單內。", "更新网址不在 GitHub HTTPS 允许清单内。", "The update URL is outside the GitHub HTTPS allowlist."));
+        return;
+    }
+    UpdateJob *job = g_new0(UpdateJob, 1);
+    job->app = app;
+    job->download = 1;
+    snprintf(job->sums_path, sizeof(job->sums_path), "/tmp/keykey-SHA256SUMS-XXXXXX");
+    snprintf(job->deb_path, sizeof(job->deb_path), "/tmp/keykey-update-XXXXXX");
+    int sums_fd = mkstemp(job->sums_path);
+    int deb_fd = mkstemp(job->deb_path);
+    if (sums_fd < 0 || deb_fd < 0) {
+        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "無法建立暫存檔。", "无法建立暂存档。", "Unable to create a temporary file."));
+        if (sums_fd >= 0) close(sums_fd);
+        if (deb_fd >= 0) close(deb_fd);
+        g_free(job);
+        return;
+    }
+    close(sums_fd);
+    close(deb_fd);
+    gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "正在下載並驗證 SHA-256...", "正在下载并验证 SHA-256...", "Downloading and verifying SHA-256..."));
+    set_update_busy_controls(app, 1);
+    gchar *cmd = g_strdup_printf(
+        "curl -fsSL --proto '=https' --max-redirs 5 -o '%s' '%s' && "
+        "curl -fsSL --proto '=https' --max-redirs 5 -o '%s' '%s'",
+        job->sums_path, app->sums_url, job->deb_path, app->pkg_url);
+    gchar *argv[] = {"/bin/sh", "-c", cmd, NULL};
+    GError *error = NULL;
+    if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_SEARCH_PATH, NULL, NULL, &app->update_pid, &error)) {
+        set_update_failed(app, error ? error->message : "download failed");
+        if (error) g_error_free(error);
+        set_update_idle_controls(app);
+        unlink(job->sums_path);
+        unlink(job->deb_path);
+        g_free(cmd);
+        g_free(job);
+        return;
+    }
+    g_free(cmd);
+    g_child_watch_add(app->update_pid, on_update_child, job);
+}
+
+static void on_check_update(GtkButton *b, gpointer data) {
+    (void)b;
+    PrefsApp *app = (PrefsApp *)data;
+    app->pkg_url[0] = app->sums_url[0] = app->asset_name[0] = app->latest_ver[0] = 0;
+    if (app->download_btn) gtk_widget_set_sensitive(app->download_btn, FALSE);
+    if (app->notes_btn) gtk_widget_hide(app->notes_btn);
+    gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "正在檢查 GitHub Releases...", "正在检查 GitHub Releases...", "Checking GitHub Releases..."));
+    UpdateJob *job = g_new0(UpdateJob, 1);
+    job->app = app;
+    snprintf(job->json_path, sizeof(job->json_path), "/tmp/keykey-release-XXXXXX");
+    int fd = mkstemp(job->json_path);
+    if (fd < 0) {
+        set_update_failed(app, "Unable to create a temporary file.");
+        g_free(job);
+        return;
+    }
+    close(fd);
+    set_update_busy_controls(app, 0);
+    gchar *argv[] = {
+        "curl", "-fsSL", "--proto", "=https", "--max-redirs", "5",
+        "-H", "Accept: application/vnd.github+json",
+        "-H", "User-Agent: KeyKeyUbuntu/1.0.30",
+        "-o", job->json_path,
+        "https://api.github.com/repos/keithligh/KeyKeyUbuntu/releases/latest",
+        NULL
+    };
+    GError *error = NULL;
+    if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_SEARCH_PATH, NULL, NULL, &app->update_pid, &error)) {
+        set_update_failed(app, error ? error->message : "HTTP request failed");
+        if (error) g_error_free(error);
+        set_update_idle_controls(app);
+        unlink(job->json_path);
+        g_free(job);
+        return;
+    }
+    g_child_watch_add(app->update_pid, on_update_child, job);
 }
 
 static gboolean on_about_emblem(GtkWidget *widget, cairo_t *cr, gpointer data) {
@@ -2784,7 +2936,11 @@ static GtkWidget *build_about(PrefsApp *app) {
     gtk_label_set_line_wrap(GTK_LABEL(upd_note), TRUE);
     gtk_widget_set_halign(upd_note, GTK_ALIGN_START);
     GtkWidget *upd = gtk_button_new_with_label(prefs_t(app, "立即檢查更新", "立即检查更新", "Check for Updates"));
+    app->update_btn = upd;
     g_signal_connect(upd, "clicked", G_CALLBACK(on_check_update), app);
+    app->cancel_update_btn = gtk_button_new_with_label(prefs_t(app, "取消", "取消", "Cancel"));
+    gtk_widget_set_no_show_all(app->cancel_update_btn, TRUE);
+    g_signal_connect(app->cancel_update_btn, "clicked", G_CALLBACK(on_cancel_update), app);
     app->download_btn = gtk_button_new_with_label(prefs_t(app, "下載並驗證安裝檔", "下载并验证安装包", "Download & Verify Installer"));
     gtk_widget_set_sensitive(app->download_btn, FALSE);
     g_signal_connect(app->download_btn, "clicked", G_CALLBACK(on_download_update), app);
@@ -2796,8 +2952,11 @@ static GtkWidget *build_about(PrefsApp *app) {
     gtk_widget_set_halign(app->update_status, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(upd_box), upd_note, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(upd_box), app->update_status, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(upd_box), upd, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(upd_box), app->download_btn, FALSE, FALSE, 0);
+    GtkWidget *upd_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_pack_start(GTK_BOX(upd_row), upd, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(upd_row), app->cancel_update_btn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(upd_row), app->download_btn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(upd_box), upd_row, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(upd_box), app->notes_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "手動檢查更新（含強制 SHA-256 校驗）", "手动检查更新（含强制 SHA-256 校验）", "Manual Software Update (Mandatory SHA-256 Verification)"), upd_box), FALSE, FALSE, 0);
 
@@ -3125,8 +3284,9 @@ int main(int argc, char **argv) {
     }
 
     app.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_title(GTK_WINDOW(app.window), prefs_t(&app, "KeyKey 偏好設定", "KeyKey 偏好设置", "KeyKey Preferences"));
-    gtk_window_set_default_size(GTK_WINDOW(app.window), 820, 620);
+    gtk_window_set_title(GTK_WINDOW(app.window), prefs_t(&app, "KeyKey — 偏好設定", "KeyKey — 偏好设置", "KeyKey — Preferences"));
+    gtk_window_set_default_size(GTK_WINDOW(app.window), 880, 670);
+    gtk_widget_set_size_request(app.window, 820, 620);
     g_signal_connect(app.window, "destroy", G_CALLBACK(gtk_main_quit), NULL);
 
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
