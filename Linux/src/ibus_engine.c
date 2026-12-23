@@ -225,8 +225,20 @@ static void keykey_engine_enable(IBusEngine *ibus) {
 
 static void keykey_engine_disable(IBusEngine *ibus) {
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
-    if (engine->ready && engine->ui) {
-        kk_ui_set_im_active(engine->ui, 0);
+    if (engine->ready) {
+        KkSnapshot snap;
+        kk_snapshot_init(&snap);
+        kk_linux_commit_composition(&engine->sess, &snap);
+        if (snap.committed_text && snap.committed_text[0]) {
+            ibus_engine_commit_text(ibus, ibus_text_new_from_string(snap.committed_text));
+        }
+        kk_snapshot_free(&snap);
+        kk_linux_share_input_mode(&engine->sess);
+        ibus_engine_hide_preedit_text(ibus);
+        ibus_engine_hide_lookup_table(ibus);
+        if (engine->ui) {
+            kk_ui_set_im_active(engine->ui, 0);
+        }
     }
 }
 
@@ -234,6 +246,7 @@ static void keykey_engine_focus_in(IBusEngine *ibus) {
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
     if (engine->ready) {
         kk_linux_check_config_reload(&engine->sess, 0);
+        kk_linux_adopt_shared_input_mode(&engine->sess);
         kk_session_activate(engine->sess.session, engine->sess.runtime);
         ensure_ui(engine);
         g_active = engine;

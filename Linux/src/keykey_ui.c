@@ -875,11 +875,11 @@ static GdkFilterReturn on_root_button(GdkXEvent *xevent, GdkEvent *event, gpoint
     (void)xevent;
     KkUiHost *ui = (KkUiHost *)data;
     if (event && event->type == GDK_BUTTON_PRESS) {
-        kk_ui_dismiss_tooltip(ui);
         if (!event_on_widget(event, ui->cand) && !event_on_widget(event, ui->bar) &&
             !event_on_widget(event, ui->symbols) && !event_on_widget(event, ui->punct) &&
             !event_on_widget(event, ui->tooltip) && !event_on_widget(event, ui->toast) &&
             !event_on_widget(event, ui->buffer)) {
+            kk_ui_dismiss_tooltip(ui);
             KkSnapshot snap;
             kk_snapshot_init(&snap);
             kk_linux_on_global_click(ui->sess, &snap);
@@ -974,8 +974,8 @@ static void layout_candidates(KkUiHost *ui, int *out_w, int *out_h) {
         int x = pad;
         for (int i = 0; i < ui->cand_count; i++) {
             char key[16];
-            char sel = i < (int)strlen(ui->cand_keys) ? ui->cand_keys[i] : '?';
-            format_selection_key(sel, key, sizeof(key));
+            if (i < (int)strlen(ui->cand_keys)) format_selection_key(ui->cand_keys[i], key, sizeof(key));
+            else snprintf(key, sizeof(key), "%d", i < 9 ? i + 1 : 0);
             int kw = 0, kh = 0, cw = 0, ch = 0;
             measure_text(key, key_desc, &kw, &kh);
             measure_text(ui->cand_text[i], font_desc, &cw, &ch);
@@ -996,8 +996,8 @@ static void layout_candidates(KkUiHost *ui, int *out_w, int *out_h) {
         int max_w = header_w > 140 ? header_w : 140;
         for (int i = 0; i < ui->cand_count; i++) {
             char key[16];
-            char sel = i < (int)strlen(ui->cand_keys) ? ui->cand_keys[i] : '?';
-            format_selection_key(sel, key, sizeof(key));
+            if (i < (int)strlen(ui->cand_keys)) format_selection_key(ui->cand_keys[i], key, sizeof(key));
+            else snprintf(key, sizeof(key), "%d", i < 9 ? i + 1 : 0);
             int kw = 0, kh = 0, cw = 0, ch = 0;
             measure_text(key, key_desc, &kw, &kh);
             measure_text(ui->cand_text[i], font_desc, &cw, &ch);
@@ -1054,8 +1054,8 @@ static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
             cairo_fill(cr);
         }
         char key[16];
-        char sel = i < (int)strlen(ui->cand_keys) ? ui->cand_keys[i] : '?';
-        format_selection_key(sel, key, sizeof(key));
+        if (i < (int)strlen(ui->cand_keys)) format_selection_key(ui->cand_keys[i], key, sizeof(key));
+        else snprintf(key, sizeof(key), "%d", i < 9 ? i + 1 : 0);
         int kw = 0, kh = 0, cw = 0, ch = 0;
         measure_text(key, key_desc, &kw, &kh);
         measure_text(ui->cand_text[i], font_desc, &cw, &ch);
@@ -1665,7 +1665,6 @@ void kk_ui_hide_all(KkUiHost *ui) {
     if (ui->bar) gtk_widget_hide(ui->bar);
     if (ui->symbols) gtk_widget_hide(ui->symbols);
     if (ui->punct) gtk_widget_hide(ui->punct);
-    if (ui->toast) gtk_widget_hide(ui->toast);
 }
 
 void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {

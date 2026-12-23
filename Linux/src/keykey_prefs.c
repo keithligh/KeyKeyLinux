@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.37"
+#define KEYKEY_APP_VERSION "1.0.38"
 
 typedef struct {
     char name[128];
@@ -2418,10 +2418,12 @@ static void refresh_assoc_status(PrefsApp *app) {
 static void on_assoc_import(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
-    GtkWidget *dialog = gtk_file_chooser_dialog_new(prefs_t(app, "匯入自訂聯想詞表（支援 .txt / .tsv / .csv，UTF-8 / UTF-16 / Big5）", "导入自定义联想词表（支持 .txt / .tsv / .csv，UTF-8 / UTF-16 / Big5）", "Import Custom Associated Phrases Table (.txt / .tsv / .csv, UTF-8 / UTF-16 / Big5)"), GTK_WINDOW(app->window),
+    GtkWidget *dialog = gtk_file_chooser_dialog_new(prefs_t(app, "匯入詞表...", "导入词表...", "Import..."), GTK_WINDOW(app->window),
                                                     GTK_FILE_CHOOSER_ACTION_OPEN,
                                                     prefs_t(app, "取消", "取消", "Cancel"), GTK_RESPONSE_CANCEL,
                                                     prefs_t(app, "匯入", "导入", "Import"), GTK_RESPONSE_ACCEPT, NULL);
+    gtk_file_chooser_set_extra_widget(GTK_FILE_CHOOSER(dialog),
+        gtk_label_new(prefs_t(app, "匯入自訂聯想詞表（支援 .txt / .tsv / .csv，UTF-8 / UTF-16 / Big5）", "导入自定义联想词表（支持 .txt / .tsv / .csv，UTF-8 / UTF-16 / Big5）", "Import Custom Associated Phrases Table (.txt / .tsv / .csv, UTF-8 / UTF-16 / Big5)")));
     if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
         char *path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
         FILE *in = fopen(path, "rb");
@@ -3203,7 +3205,6 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     labeled_row(grid, 1, prefs_t(app, "佈景主題：", "主题模式：", "Theme Mode:"), app->theme);
     GtkWidget *font_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     gtk_box_pack_start(GTK_BOX(font_row), app->font_size, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(font_row), gtk_label_new("pt"), FALSE, FALSE, 0);
     labeled_row_lab(grid, 2, prefs_t(app, "候選字體大小：", "候选字体大小：", "Candidate Font Size:"), font_row, &app->font_size_lab);
     labeled_row(grid, 3, prefs_t(app, "選取反白色彩：", "选中高亮色彩：", "Text Highlight:"), hi_row);
     labeled_row(grid, 4, prefs_t(app, "候選窗背景色彩：", "候选窗背景色彩：", "Background:"), bg_row);

@@ -364,6 +364,7 @@ int kk_linux_session_open(KkLinuxSession *sess, const char *data_dir, const char
         !strcmp(appearance.initial_input_mode, "English")) {
         sess->alphanumeric = 1;
     }
+    kk_linux_adopt_shared_input_mode(sess);
     return 0;
 }
 
@@ -500,12 +501,29 @@ void kk_linux_handle_key(KkLinuxSession *sess,
     kk_linux_handle_key_ex(sess, keyval, 0, state, is_release, out);
 }
 
+static void handle_key_ex_inner(KkLinuxSession *sess,
+                               uint32_t keyval,
+                               uint32_t keycode,
+                               uint32_t state,
+                               int is_release,
+                               KkSnapshot *out);
+
 void kk_linux_handle_key_ex(KkLinuxSession *sess,
                             uint32_t keyval,
                             uint32_t keycode,
                             uint32_t state,
                             int is_release,
                             KkSnapshot *out) {
+    handle_key_ex_inner(sess, keyval, keycode, state, is_release, out);
+    if (sess) kk_linux_share_input_mode(sess);
+}
+
+static void handle_key_ex_inner(KkLinuxSession *sess,
+                                uint32_t keyval,
+                                uint32_t keycode,
+                                uint32_t state,
+                                int is_release,
+                                KkSnapshot *out) {
     kk_snapshot_free(out);
     kk_snapshot_init(out);
     if (!sess || !sess->session || !sess->runtime) {
@@ -1594,11 +1612,13 @@ void kk_linux_toggle_alphanumeric(KkLinuxSession *sess, KkSnapshot *out) {
         out->state_changed = 1;
     }
     sess->alphanumeric = !sess->alphanumeric;
+    kk_linux_share_input_mode(sess);
     if (out) toast_alpha(sess, out);
 }
 
 void kk_linux_toggle_full_width(KkLinuxSession *sess) {
     sess->full_width = !sess->full_width;
+    kk_linux_share_input_mode(sess);
 }
 
 void kk_linux_toggle_full_width_toast(KkLinuxSession *sess, KkSnapshot *out) {
@@ -1610,6 +1630,7 @@ void kk_linux_toggle_full_width_toast(KkLinuxSession *sess, KkSnapshot *out) {
         kk_linux_snapshot(sess, 1, out);
     }
     sess->full_width = !sess->full_width;
+    kk_linux_share_input_mode(sess);
     if (out) {
         out->handled = 1;
         out->state_changed = 1;
@@ -1973,7 +1994,29 @@ void kk_linux_focus_out(KkLinuxSession *sess, KkSnapshot *out) {
         kk_session_clear(sess->session);
     }
     kk_session_deactivate(sess->session, sess->runtime);
+    kk_linux_share_input_mode(sess);
     if (out) out->state_changed = 1;
+}
+
+static int g_shared_mode_valid;
+static int g_shared_alphanumeric;
+static int g_shared_full_width;
+
+void kk_linux_share_input_mode(KkLinuxSession *sess) {
+    if (!sess) return;
+    g_shared_alphanumeric = sess->alphanumeric;
+    g_shared_full_width = sess->full_width;
+    g_shared_mode_valid = 1;
+}
+
+void kk_linux_adopt_shared_input_mode(KkLinuxSession *sess) {
+    if (!sess || !g_shared_mode_valid) return;
+    sess->full_width = g_shared_full_width;
+    if (g_shared_alphanumeric && sess->session &&
+        (kk_session_is_composing(sess->session) || kk_session_is_candidate_visible(sess->session))) {
+        kk_session_clear(sess->session);
+    }
+    sess->alphanumeric = g_shared_alphanumeric;
 }
 
 void kk_linux_commit_composition(KkLinuxSession *sess, KkSnapshot *out) {

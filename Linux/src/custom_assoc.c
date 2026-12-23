@@ -136,7 +136,7 @@ static char *decode_bytes(const unsigned char *bytes, size_t n, char *err, size_
         i += (size_t)len;
     }
     if (memchr(bytes, 0, n)) {
-        snprintf(err, err_len, "Binary NUL byte detected; file is not a valid plain-text file.");
+        snprintf(err, err_len, "Binary NUL character detected in custom associated-phrase file.");
         return NULL;
     }
     if (utf8_ok) {

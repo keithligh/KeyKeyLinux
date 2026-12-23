@@ -290,6 +290,17 @@ int main(int argc, char **argv) {
             kk_linux_session_close(&sess);
             return 1;
         }
+        {
+            KkLinuxSession other;
+            if (kk_linux_session_open(&other, data_dir, user_dir) != 0 ||
+                !other.alphanumeric || !other.full_width) {
+                fprintf(stderr, "parity-selftest: shared input mode did not follow to a new session\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_session_close(&other);
+        }
         g = kk_linux_plist_open(&sess, NULL);
         kk_linux_plist_set_bool(g, "ShouldUseFloatingInputBuffer", 0);
         kk_linux_plist_write(g);
