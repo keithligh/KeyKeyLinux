@@ -259,14 +259,13 @@ static void keykey_engine_focus_in(IBusEngine *ibus) {
 static void keykey_engine_focus_out(IBusEngine *ibus) {
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
     if (engine->ready) {
-        if (kk_session_is_composing(engine->sess.session)) {
-            char *residue = kk_bytes_to_cstr(kk_session_residue_text(engine->sess.session, engine->sess.runtime));
-            if (residue && residue[0]) {
-                ibus_engine_commit_text(ibus, ibus_text_new_from_string(residue));
-            }
-            free(residue);
+        KkSnapshot snap;
+        kk_snapshot_init(&snap);
+        kk_linux_focus_out(&engine->sess, &snap);
+        if (snap.committed_text && snap.committed_text[0]) {
+            ibus_engine_commit_text(ibus, ibus_text_new_from_string(snap.committed_text));
         }
-        kk_session_deactivate(engine->sess.session, engine->sess.runtime);
+        kk_snapshot_free(&snap);
         ibus_engine_hide_preedit_text(ibus);
         ibus_engine_hide_lookup_table(ibus);
         if (engine->ui) {

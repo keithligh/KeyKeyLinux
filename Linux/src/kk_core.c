@@ -393,16 +393,18 @@ static int is_modifier_key(uint32_t keyval) {
     }
 }
 
-static uint32_t ov_mods(uint32_t state) {
+static uint32_t ov_mods(uint32_t state, int caps_lock_alphanumeric) {
     uint32_t mods = 0;
     if (state & ST_SHIFT) mods |= KK_MOD_SHIFT;
     if (state & ST_CTRL) mods |= KK_MOD_CTRL;
     if (state & ST_ALT) mods |= KK_MOD_ALT_OPT;
+    if ((state & ST_LOCK) && !caps_lock_alphanumeric) mods |= KK_MOD_CAPSLOCK;
     return mods;
 }
 
-static int translate_key(uint32_t keyval, uint32_t state, uint32_t *ov_key, uint32_t *mods, uint8_t *printable) {
-    *mods = ov_mods(state);
+static int translate_key(uint32_t keyval, uint32_t state, int caps_lock_alphanumeric,
+                         uint32_t *ov_key, uint32_t *mods, uint8_t *printable) {
+    *mods = ov_mods(state, caps_lock_alphanumeric);
     *printable = 0;
     if (keyval >= XK_KP_0 && keyval <= XK_KP_9) {
         *ov_key = (uint32_t)('0' + (keyval - XK_KP_0));
@@ -483,6 +485,8 @@ static void toast_simp(KkLinuxSession *sess, KkSnapshot *out);
 static void toast_im(KkLinuxSession *sess, KkSnapshot *out);
 static uint32_t us_ansi_from_keycode(uint32_t keycode, int shift);
 static int should_pass_through_when_idle(uint32_t keyval, int ctrl, int alt, int shift, int full_width);
+static void flush_residue_and_clear(KkLinuxSession *sess, KkSnapshot *out);
+static int dismiss_associated_into(KkLinuxSession *sess, KkSnapshot *out);
 
 void kk_linux_handle_key(KkLinuxSession *sess,
                          uint32_t keyval,
@@ -510,17 +514,34 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
         sess->alphanumeric = (state & ST_LOCK) ? 1 : 0;
     }
 
+    int shift = (state & ST_SHIFT) != 0;
+    int ctrl = (state & ST_CTRL) != 0;
+    int alt = (state & ST_ALT) != 0;
+    int super = (state & ST_SUPER) != 0;
+
     if (keyval == XK_SHIFT_L || keyval == XK_SHIFT_R) {
         struct timeval tv;
         gettimeofday(&tv, NULL);
         int64_t now_us = (int64_t)tv.tv_sec * 1000000 + tv.tv_usec;
+        if (appearance.ignore_shift_toggle || appearance.caps_lock_alphanumeric) {
+            sess->shift_down = 0;
+            sess->shift_used = 1;
+            return;
+        }
         if (!is_release) {
-            sess->shift_down = 1;
-            sess->shift_used = 0;
-            sess->shift_down_us = now_us;
-        } else if (sess->shift_down && !sess->shift_used && !appearance.ignore_shift_toggle &&
-                   !appearance.caps_lock_alphanumeric &&
+            if (!ctrl && !alt && !super) {
+                if (!sess->shift_down) {
+                    sess->shift_down = 1;
+                    sess->shift_used = 0;
+                    sess->shift_down_us = now_us;
+                }
+            } else {
+                sess->shift_down = 0;
+                sess->shift_used = 1;
+            }
+        } else if (sess->shift_down && !sess->shift_used && !ctrl && !alt && !super &&
                    (now_us - sess->shift_down_us) < 300000) {
+            flush_residue_and_clear(sess, out);
             sess->alphanumeric = !sess->alphanumeric;
             out->handled = 1;
             out->state_changed = 1;
@@ -533,37 +554,28 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
     }
 
     if (keyval == XK_CAPS_LOCK) {
+        sess->shift_down = 0;
+        sess->shift_used = 1;
         if (!is_release && appearance.caps_lock_alphanumeric) {
-            if (kk_session_is_composing(sess->session) || kk_session_is_candidate_visible(sess->session)) {
-                char *residue = kk_bytes_to_cstr(kk_session_residue_text(sess->session, sess->runtime));
-                if (residue && residue[0]) {
-                    free(out->committed_text);
-                    out->committed_text = residue;
-                } else {
-                    free(residue);
-                }
-                kk_session_clear(sess->session);
-            }
+            flush_residue_and_clear(sess, out);
             sess->alphanumeric = (state & ST_LOCK) ? 1 : 0;
-            out->handled = 1;
             out->state_changed = 1;
-            toast_alpha(sess, out);
         }
         return;
     }
 
-    if (is_release || is_modifier_key(keyval)) {
-        return;
-    }
     if (sess->shift_down) {
         sess->shift_used = 1;
     }
+    if (is_release || is_modifier_key(keyval)) {
+        if (keyval != XK_SHIFT_L && keyval != XK_SHIFT_R) {
+            sess->shift_down = 0;
+        }
+        return;
+    }
 
-    int shift = (state & ST_SHIFT) != 0;
-    int ctrl = (state & ST_CTRL) != 0;
-    int alt = (state & ST_ALT) != 0;
-    int super = (state & ST_SUPER) != 0;
     if (super) {
+        dismiss_associated_into(sess, out);
         return;
     }
     if ((ctrl || alt) && keycode) {
@@ -571,13 +583,15 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
         if (ansi) keyval = ansi;
     }
 
-    int composing = kk_session_is_composing(sess->session) || kk_session_is_candidate_visible(sess->session);
+    int composing_text = kk_session_is_composing(sess->session);
+    int composing = composing_text || kk_session_is_candidate_visible(sess->session);
 
     if (keyval == ' ' && shift && !ctrl && !alt) {
-        if (composing) {
+        if (composing_text) {
             out->handled = 1;
             return;
         }
+        dismiss_associated_into(sess, out);
         sess->full_width = !sess->full_width;
         out->handled = 1;
         out->state_changed = 1;
@@ -585,16 +599,12 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
         return;
     }
 
-    if ((keyval == '\\' || keyval == '|') && ctrl && !alt && appearance.toggle_im_with_ctrl_backslash) {
-        if (composing) {
-            char *residue = kk_bytes_to_cstr(kk_session_residue_text(sess->session, sess->runtime));
-            if (residue && residue[0]) {
-                free(out->committed_text);
-                out->committed_text = residue;
-            } else {
-                free(residue);
-            }
+    if ((keyval == '\\' || keyval == '|') && ctrl && !alt) {
+        if (!appearance.toggle_im_with_ctrl_backslash) {
+            dismiss_associated_into(sess, out);
+            return;
         }
+        flush_residue_and_clear(sess, out);
         char *name = kk_bytes_to_cstr(kk_runtime_cycle_next_im(sess->runtime));
         free(name);
         sess->alphanumeric = 0;
@@ -630,9 +640,14 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
     }
 
     if (sess->alphanumeric && !composing) {
+        uint32_t typed = keyval;
+        if (keycode) {
+            uint32_t ansi = us_ansi_from_keycode(keycode, shift);
+            if (ansi) typed = ansi;
+        }
         if (appearance.caps_lock_alphanumeric && (state & ST_LOCK) && !ctrl && !alt &&
-            ((keyval >= 'a' && keyval <= 'z') || (keyval >= 'A' && keyval <= 'Z'))) {
-            char ch = (char)keyval;
+            ((typed >= 'a' && typed <= 'z') || (typed >= 'A' && typed <= 'Z'))) {
+            char ch = (char)typed;
             if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
             if (!shift) ch = (char)(ch - 'A' + 'a');
             char text[2] = { ch, 0 };
@@ -642,14 +657,14 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
             return;
         }
         if (sess->full_width && !ctrl && !alt) {
-            if (keyval == ' ') {
+            if (typed == ' ') {
                 free(out->committed_text);
                 out->committed_text = strdup("\xE3\x80\x80");
                 out->handled = 1;
                 return;
             }
-            if (keyval >= 0x21 && keyval <= 0x7e) {
-                char ascii[2] = { (char)keyval, 0 };
+            if (typed >= 0x21 && typed <= 0x7e) {
+                char ascii[2] = { (char)typed, 0 };
                 char fw[8];
                 to_fullwidth_ascii(ascii, fw, sizeof(fw));
                 free(out->committed_text);
@@ -674,7 +689,8 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
 
     uint32_t ov_key = 0, mods = 0;
     uint8_t printable = 0;
-    if (!translate_key(keyval, state, &ov_key, &mods, &printable)) {
+    if (!translate_key(keyval, state, appearance.caps_lock_alphanumeric, &ov_key, &mods, &printable)) {
+        dismiss_associated_into(sess, out);
         return;
     }
 
@@ -825,6 +841,48 @@ static int should_pass_through_when_idle(uint32_t keyval, int ctrl, int alt, int
     return 0;
 }
 
+static void flush_residue_and_clear(KkLinuxSession *sess, KkSnapshot *out) {
+    if (!sess || !sess->session || !sess->runtime) return;
+    if (!kk_session_is_composing(sess->session) && !kk_session_is_candidate_visible(sess->session)) {
+        return;
+    }
+    char *residue = kk_bytes_to_cstr(kk_session_residue_text(sess->session, sess->runtime));
+    if (out && residue && residue[0]) {
+        free(out->committed_text);
+        out->committed_text = residue;
+    } else {
+        free(residue);
+    }
+    kk_session_clear(sess->session);
+}
+
+static int dismiss_associated_into(KkLinuxSession *sess, KkSnapshot *out) {
+    if (!sess || !sess->session || !sess->runtime || !out) return 0;
+    KkBytes bytes = kk_session_dismiss_associated_if_any(sess->session, sess->runtime);
+    if (!bytes.ptr || bytes.len == 0) {
+        kk_bytes_free(bytes);
+        return 0;
+    }
+    char *kept_commit = out->committed_text;
+    char *kept_toast = out->status_toast;
+    out->committed_text = NULL;
+    out->status_toast = NULL;
+    kk_snapshot_decode(bytes, out);
+    if (kept_commit && kept_commit[0]) {
+        free(out->committed_text);
+        out->committed_text = kept_commit;
+    } else {
+        free(kept_commit);
+    }
+    if (kept_toast && kept_toast[0] && (!out->status_toast || !out->status_toast[0])) {
+        free(out->status_toast);
+        out->status_toast = kept_toast;
+    } else {
+        free(kept_toast);
+    }
+    return 1;
+}
+
 static const char *pick_ui_lang(const char *lang, const char *hk, const char *cn, const char *en) {
     if (lang && !strncasecmp(lang, "en", 2)) return en;
     if (lang && (strstr(lang, "CN") || strstr(lang, "cn") || strstr(lang, "Hans") ||
@@ -960,16 +1018,7 @@ void kk_linux_cycle_im_toast(KkLinuxSession *sess, KkSnapshot *out) {
     if (out) {
         kk_snapshot_free(out);
         kk_snapshot_init(out);
-        if (kk_session_is_composing(sess->session) || kk_session_is_candidate_visible(sess->session)) {
-            char *residue = kk_bytes_to_cstr(kk_session_residue_text(sess->session, sess->runtime));
-            if (residue && residue[0]) {
-                free(out->committed_text);
-                out->committed_text = residue;
-            } else {
-                free(residue);
-            }
-            kk_session_clear(sess->session);
-        }
+        flush_residue_and_clear(sess, out);
     }
     kk_linux_cycle_im(sess);
     sess->alphanumeric = 0;
@@ -1185,15 +1234,7 @@ void kk_linux_toggle_alphanumeric(KkLinuxSession *sess, KkSnapshot *out) {
     if (out) {
         kk_snapshot_free(out);
         kk_snapshot_init(out);
-        if (kk_session_is_composing(sess->session) || kk_session_is_candidate_visible(sess->session)) {
-            char *residue = kk_bytes_to_cstr(kk_session_residue_text(sess->session, sess->runtime));
-            if (residue && residue[0]) {
-                free(out->committed_text);
-                out->committed_text = residue;
-            } else {
-                free(residue);
-            }
-        }
+        flush_residue_and_clear(sess, out);
         out->handled = 1;
         out->state_changed = 1;
     }
@@ -1209,6 +1250,7 @@ void kk_linux_toggle_full_width_toast(KkLinuxSession *sess, KkSnapshot *out) {
     if (out) {
         kk_snapshot_free(out);
         kk_snapshot_init(out);
+        dismiss_associated_into(sess, out);
     }
     sess->full_width = !sess->full_width;
     if (out) {
@@ -1531,4 +1573,39 @@ int kk_linux_exclusion_remove(KkLinuxSession *sess, const char *phrase, const ch
         (const uint8_t *)path, strlen(path),
         (const uint8_t *)phrase, strlen(phrase),
         (const uint8_t *)reading, strlen(reading));
+}
+
+void kk_linux_on_global_click(KkLinuxSession *sess, KkSnapshot *out) {
+    if (out) {
+        kk_snapshot_free(out);
+        kk_snapshot_init(out);
+    }
+    if (!sess) return;
+    sess->shift_down = 0;
+    sess->shift_used = 1;
+    if (!sess->session) return;
+    if (!kk_session_is_composing(sess->session) && kk_session_is_candidate_visible(sess->session)) {
+        kk_session_clear(sess->session);
+        if (out) {
+            kk_linux_snapshot(sess, 0, out);
+            out->state_changed = 1;
+        }
+    }
+}
+
+void kk_linux_focus_out(KkLinuxSession *sess, KkSnapshot *out) {
+    if (out) {
+        kk_snapshot_free(out);
+        kk_snapshot_init(out);
+    }
+    if (!sess || !sess->session || !sess->runtime) return;
+    sess->shift_down = 0;
+    sess->shift_used = 1;
+    if (kk_session_is_composing(sess->session)) {
+        flush_residue_and_clear(sess, out);
+    } else if (kk_session_is_candidate_visible(sess->session)) {
+        kk_session_clear(sess->session);
+    }
+    kk_session_deactivate(sess->session, sess->runtime);
+    if (out) out->state_changed = 1;
 }

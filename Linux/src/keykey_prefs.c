@@ -219,9 +219,46 @@ typedef struct {
     int custom_assoc_tails;
     int custom_assoc_dirty;
     int custom_assoc_has_file;
+    int active_tab;
+    int cj_loaded_gen;
 } PrefsApp;
 
+typedef struct {
+    int valid;
+    char id[128];
+    int max_len;
+    char punct[64];
+    int commit_at_max;
+    int dyn;
+    int clear_on_error;
+    int auto_compose;
+    int space_first;
+    int shift_upper;
+    char one[32];
+    char more[32];
+    int uiojkl;
+    int numpad;
+} GenericDraft;
+
+typedef struct {
+    int valid;
+    int commit_at_max;
+    int dyn;
+    int auto_compose;
+    int clear_on_error;
+    int wild;
+    int shift_upper;
+    char punct[64];
+    char charset[64];
+    int space_first;
+} CinDraft;
+
+static GenericDraft g_generic_drafts[MAX_GENERIC];
+static int g_generic_draft_count;
+static CinDraft g_cj_drafts[4];
+
 static const char *prefs_t(PrefsApp *app, const char *hk, const char *cn, const char *en);
+static const char *combo_id(GtkWidget *combo);
 static void refresh_preview(PrefsApp *app);
 
 static void mark_dirty(PrefsApp *app) {
@@ -234,11 +271,147 @@ static void mark_dirty(PrefsApp *app) {
     }
 }
 
+static void normalize_ui_language(const char *in, char *out, size_t out_len) {
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%s", in ? in : "");
+    for (char *p = buf; *p; p++) {
+        if (*p == '_') *p = '-';
+        else *p = (char)g_ascii_tolower((guchar)*p);
+    }
+    char *s = buf;
+    while (*s == ' ' || *s == '\t') s++;
+    if (!strncmp(s, "en", 2)) {
+        snprintf(out, out_len, "en");
+    } else if (!strncmp(s, "zh-cn", 5) || !strncmp(s, "zh-sg", 5) || !strncmp(s, "zh-hans", 7)) {
+        snprintf(out, out_len, "zh-CN");
+    } else {
+        snprintf(out, out_len, "zh-HK");
+    }
+}
+
 static const char *prefs_t(PrefsApp *app, const char *hk, const char *cn, const char *en) {
-    const char *lang = app && app->ui_lang_code[0] ? app->ui_lang_code : "zh-HK";
+    char lang[16];
+    normalize_ui_language(app && app->ui_lang_code[0] ? app->ui_lang_code : "zh-HK", lang, sizeof(lang));
     if (!strcmp(lang, "en")) return en;
     if (!strcmp(lang, "zh-CN")) return cn;
     return hk;
+}
+
+static void clear_cin_drafts(void) {
+    memset(g_generic_drafts, 0, sizeof(g_generic_drafts));
+    g_generic_draft_count = 0;
+    memset(g_cj_drafts, 0, sizeof(g_cj_drafts));
+}
+
+static int cj_draft_index(int gen, int simplex) {
+    if (gen == 5) return simplex ? 3 : 2;
+    return simplex ? 1 : 0;
+}
+
+static GenericDraft *generic_draft_for(const char *id, int create) {
+    if (!id || !id[0]) return NULL;
+    for (int i = 0; i < g_generic_draft_count; i++) {
+        if (!strcmp(g_generic_drafts[i].id, id)) return &g_generic_drafts[i];
+    }
+    if (!create || g_generic_draft_count >= MAX_GENERIC) return NULL;
+    GenericDraft *d = &g_generic_drafts[g_generic_draft_count++];
+    memset(d, 0, sizeof(*d));
+    snprintf(d->id, sizeof(d->id), "%s", id);
+    return d;
+}
+
+static void commit_generic_pane(PrefsApp *app) {
+    if (!app || app->generic_sel < 0 || app->generic_sel >= app->generic_count) return;
+    if (!app->gen_max) return;
+    GenericDraft *d = generic_draft_for(app->generic_ids[app->generic_sel], 1);
+    if (!d) return;
+    d->valid = 1;
+    d->max_len = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->gen_max));
+    snprintf(d->punct, sizeof(d->punct), "%s", combo_id(app->gen_punct));
+    d->commit_at_max = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->gen_commit));
+    d->dyn = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->gen_dyn));
+    d->clear_on_error = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->gen_clear));
+    d->auto_compose = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->gen_auto));
+    d->space_first = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->gen_space));
+    d->shift_upper = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->gen_shift));
+    snprintf(d->one, sizeof(d->one), "%s", gtk_entry_get_text(GTK_ENTRY(app->gen_one)));
+    snprintf(d->more, sizeof(d->more), "%s", gtk_entry_get_text(GTK_ENTRY(app->gen_more)));
+    d->uiojkl = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->gen_uiojkl));
+    d->numpad = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->gen_numpad));
+}
+
+static void commit_cj_pane(PrefsApp *app) {
+    if (!app || !app->cj_max) return;
+    int gen = app->cj_loaded_gen == 5 ? 5 : 3;
+    CinDraft *cj = &g_cj_drafts[cj_draft_index(gen, 0)];
+    CinDraft *sx = &g_cj_drafts[cj_draft_index(gen, 1)];
+    cj->valid = 1;
+    cj->commit_at_max = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->cj_max));
+    cj->dyn = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->cj_dyn));
+    cj->auto_compose = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->cj_auto));
+    cj->clear_on_error = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->cj_clear));
+    cj->wild = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->cj_wild));
+    cj->shift_upper = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->cj_shift));
+    snprintf(cj->punct, sizeof(cj->punct), "%s", combo_id(app->cj_punct));
+    snprintf(cj->charset, sizeof(cj->charset), "%s", combo_id(app->cj_charset));
+    sx->valid = 1;
+    sx->dyn = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->sx_dyn));
+    sx->space_first = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->sx_space));
+    sx->auto_compose = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->sx_auto));
+    sx->clear_on_error = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->sx_clear));
+    sx->shift_upper = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->sx_shift));
+    snprintf(sx->punct, sizeof(sx->punct), "%s", combo_id(app->sx_punct));
+    snprintf(sx->charset, sizeof(sx->charset), "%s", combo_id(app->sx_charset));
+}
+
+static void write_generic_draft(PrefsApp *app, const GenericDraft *d) {
+    if (!d || !d->valid) return;
+    KkPlist *gp = kk_linux_plist_open(&app->sess, d->id);
+    char num[16];
+    snprintf(num, sizeof(num), "%d", d->max_len);
+    kk_linux_plist_set(gp, "MaximumRadicalLength", num);
+    kk_linux_plist_set(gp, "UseOverrideTable", d->punct);
+    kk_linux_plist_set_bool(gp, "ShouldCommitAtMaximumRadicalLength", d->commit_at_max);
+    kk_linux_plist_set_bool(gp, "UseDynamicFrequency", d->dyn);
+    kk_linux_plist_set_bool(gp, "ClearReadingBufferAtCompositionError", d->clear_on_error);
+    kk_linux_plist_set_bool(gp, "ComposeWhileTyping", d->auto_compose);
+    kk_linux_plist_set_bool(gp, "UseSpaceAsFirstCandidateSelectionKey", d->space_first);
+    kk_linux_plist_set_bool(gp, "ShiftKeyAlwaysCommitUppercaseCharacters", d->shift_upper);
+    kk_linux_plist_set(gp, "MatchOneChar", d->one);
+    kk_linux_plist_set(gp, "MatchZeroOrMoreChar", d->more);
+    if (!strcmp(d->id, "Generic-stroke5-cin")) {
+        kk_linux_plist_set_bool(gp, "UseUiojklStrokeKeys", d->uiojkl);
+        kk_linux_plist_set_bool(gp, "UseNumpadStrokeKeys", d->numpad);
+    }
+    kk_linux_plist_write(gp);
+    kk_linux_plist_close(gp);
+}
+
+static void write_cj_drafts(PrefsApp *app) {
+    const char *ids[4] = {
+        "Generic-cj-cin", "Generic-simplex-cin", "Generic-cj5-hk-cin", "Generic-simplex5-hk-cin"
+    };
+    for (int i = 0; i < 4; i++) {
+        CinDraft *d = &g_cj_drafts[i];
+        if (!d->valid) continue;
+        KkPlist *p = kk_linux_plist_open(&app->sess, ids[i]);
+        int simplex = (i % 2) == 1;
+        if (!simplex) {
+            kk_linux_plist_set_bool(p, "ShouldCommitAtMaximumRadicalLength", d->commit_at_max);
+            kk_linux_plist_set(p, "MatchOneChar", d->wild ? "?" : "");
+            kk_linux_plist_set(p, "MatchZeroOrMoreChar", d->wild ? "*" : "");
+        } else {
+            kk_linux_plist_set_bool(p, "UseSpaceAsFirstCandidateSelectionKey", d->space_first);
+        }
+        kk_linux_plist_set_bool(p, "UseDynamicFrequency", d->dyn);
+        kk_linux_plist_set_bool(p, "ComposeWhileTyping", d->auto_compose);
+        kk_linux_plist_set_bool(p, "ClearReadingBufferAtCompositionError", d->clear_on_error);
+        kk_linux_plist_set_bool(p, "ShiftKeyAlwaysCommitUppercaseCharacters", d->shift_upper);
+        kk_linux_plist_set(p, "UseOverrideTable", d->punct);
+        kk_linux_plist_set(p, "UseCharactersSupportedByEncoding", d->charset);
+        kk_linux_plist_write(p);
+        kk_linux_plist_close(p);
+    }
 }
 
 static void refresh_stepper_labels(PrefsApp *app);
@@ -517,12 +690,178 @@ static void on_sx_assoc_mode_changed(GtkComboBox *box, gpointer data);
 static void sync_generic_stroke_visibility(PrefsApp *app);
 static void set_phrase_status(PrefsApp *app, const char *text);
 static void ensure_combo_id(PrefsApp *app, GtkWidget *combo, const char *id, const char *kind);
+static void fill_reverse_combo(PrefsApp *app);
+static void load_color(PrefsApp *app, GtkWidget *preset, GtkWidget *entry, const char *value);
+static void refresh_generic_list(PrefsApp *app);
+static void load_generic_pane(PrefsApp *app);
+static void refresh_phrases(PrefsApp *app);
+static void refresh_primary_combo(PrefsApp *app);
+static void prefs_localize_mod_names(PrefsApp *app);
+static void refresh_phrase_mode_label(PrefsApp *app);
+
+typedef struct {
+    int dirty;
+    int generic_sel;
+    int cj_gen;
+    int mod_on[MAX_MODS];
+    char primary[128];
+    char initial_mode[32];
+    int simplified, assoc, bpmf, ignore_shift, caps_lock, ctrl_backslash;
+    char assoc_mode[32], reverse[160], simp_key[8], repeat_key[8], one_key[8];
+    char canto_scheme[32], canto_space[8], canto_sel[64], canto_punct[64];
+    int canto_fuzzy, canto_init, canto_mixed, canto_tones, canto_buf, canto_dyn, canto_esc, canto_shift, canto_cursor;
+    char smart_layout[32], trad_layout[32], smart_sel[64];
+    int smart_buf, smart_space, smart_esc, smart_shift, smart_cursor, trad_unicode;
+    char horiz[16], theme[32], hi[32], bg[32], fg[32];
+    int font_size, show_bar, trans_bar, float_buf, follow_cursor, notify, sound;
+} LivePrefs;
+
+static void stash_live_prefs(PrefsApp *app, LivePrefs *live) {
+    memset(live, 0, sizeof(*live));
+    live->dirty = app->dirty;
+    live->generic_sel = app->generic_sel;
+    live->cj_gen = gtk_combo_box_get_active(GTK_COMBO_BOX(app->cj_gen));
+    for (int i = 0; i < app->mod_count; i++) {
+        live->mod_on[i] = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->mod_checks[i]));
+    }
+    snprintf(live->primary, sizeof(live->primary), "%s", combo_id(app->primary));
+    snprintf(live->initial_mode, sizeof(live->initial_mode), "%s", combo_id(app->initial_mode));
+    live->simplified = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->simplified));
+    live->assoc = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->assoc));
+    live->bpmf = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->bpmf_corr));
+    live->ignore_shift = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->ignore_shift));
+    live->caps_lock = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->caps_lock));
+    live->ctrl_backslash = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->ctrl_backslash));
+    snprintf(live->assoc_mode, sizeof(live->assoc_mode), "%s", combo_id(app->assoc_mode));
+    snprintf(live->reverse, sizeof(live->reverse), "%s", combo_id(app->reverse));
+    snprintf(live->simp_key, sizeof(live->simp_key), "%s", combo_id(app->simp_key));
+    snprintf(live->repeat_key, sizeof(live->repeat_key), "%s", combo_id(app->repeat_key));
+    snprintf(live->one_key, sizeof(live->one_key), "%s", combo_id(app->one_key));
+    snprintf(live->canto_scheme, sizeof(live->canto_scheme), "%s", combo_id(app->canto_scheme));
+    snprintf(live->canto_space, sizeof(live->canto_space), "%s", combo_id(app->canto_space));
+    snprintf(live->canto_sel, sizeof(live->canto_sel), "%s", gtk_entry_get_text(GTK_ENTRY(app->canto_sel)));
+    snprintf(live->canto_punct, sizeof(live->canto_punct), "%s", combo_id(app->canto_punct));
+    live->canto_fuzzy = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_fuzzy));
+    live->canto_init = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_init_abbr));
+    live->canto_mixed = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_mixed_abbr));
+    live->canto_tones = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_tones));
+    live->canto_buf = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->canto_buf));
+    live->canto_dyn = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_dyn));
+    live->canto_esc = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_esc));
+    live->canto_shift = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_shift));
+    live->canto_cursor = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_cursor));
+    snprintf(live->smart_layout, sizeof(live->smart_layout), "%s", combo_id(app->smart_layout));
+    snprintf(live->trad_layout, sizeof(live->trad_layout), "%s", combo_id(app->trad_layout));
+    snprintf(live->smart_sel, sizeof(live->smart_sel), "%s", gtk_entry_get_text(GTK_ENTRY(app->smart_sel)));
+    live->smart_buf = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->smart_buf));
+    live->smart_space = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->smart_space));
+    live->smart_esc = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->smart_esc));
+    live->smart_shift = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->smart_shift));
+    live->smart_cursor = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->smart_cursor));
+    live->trad_unicode = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->trad_unicode));
+    snprintf(live->horiz, sizeof(live->horiz), "%s", combo_id(app->horiz));
+    snprintf(live->theme, sizeof(live->theme), "%s", combo_id(app->theme));
+    snprintf(live->hi, sizeof(live->hi), "%s", gtk_entry_get_text(GTK_ENTRY(app->hi_color)));
+    snprintf(live->bg, sizeof(live->bg), "%s", gtk_entry_get_text(GTK_ENTRY(app->bg_color)));
+    snprintf(live->fg, sizeof(live->fg), "%s", gtk_entry_get_text(GTK_ENTRY(app->fg_color)));
+    live->font_size = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->font_size));
+    live->show_bar = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->show_bar));
+    live->trans_bar = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->trans_bar));
+    live->float_buf = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->float_buf));
+    live->follow_cursor = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->follow_cursor));
+    live->notify = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->notify));
+    live->sound = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->sound));
+    commit_cj_pane(app);
+    commit_generic_pane(app);
+}
+
+static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
+    app->suppress = 1;
+    app->mod_count = kk_linux_list_ims(&app->sess, app->mods, MAX_MODS, 1);
+    prefs_localize_mod_names(app);
+    for (int i = 0; i < app->mod_count; i++) {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->mod_checks[i]), live->mod_on[i]);
+    }
+    refresh_primary_combo(app);
+    combo_set(app->primary, live->primary);
+    combo_set(app->initial_mode, live->initial_mode);
+    combo_set(app->ui_lang, app->ui_lang_code);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->simplified), live->simplified);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->assoc), live->assoc);
+    if (app->sx_assoc) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_assoc), live->assoc);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->bpmf_corr), live->bpmf);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->ignore_shift), live->ignore_shift);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->caps_lock), live->caps_lock);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->ctrl_backslash), live->ctrl_backslash);
+    combo_set(app->assoc_mode, live->assoc_mode);
+    if (app->sx_assoc_mode) combo_set(app->sx_assoc_mode, live->assoc_mode);
+    fill_reverse_combo(app);
+    combo_set(app->reverse, live->reverse);
+    combo_set(app->simp_key, live->simp_key);
+    combo_set(app->repeat_key, live->repeat_key);
+    combo_set(app->one_key, live->one_key);
+    combo_set(app->canto_scheme, live->canto_scheme);
+    combo_set(app->canto_space, live->canto_space);
+    gtk_entry_set_text(GTK_ENTRY(app->canto_sel), live->canto_sel);
+    ensure_combo_id(app, app->canto_punct, live->canto_punct, "punct");
+    combo_set(app->canto_punct, live->canto_punct);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_fuzzy), live->canto_fuzzy);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_init_abbr), live->canto_init);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_mixed_abbr), live->canto_mixed);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_tones), live->canto_tones);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->canto_buf), live->canto_buf);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_dyn), live->canto_dyn);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_esc), live->canto_esc);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_shift), live->canto_shift);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_cursor), live->canto_cursor);
+    combo_set(app->smart_layout, live->smart_layout);
+    combo_set(app->trad_layout, live->trad_layout);
+    gtk_entry_set_text(GTK_ENTRY(app->smart_sel), live->smart_sel);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->smart_buf), live->smart_buf);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->smart_space), live->smart_space);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->smart_esc), live->smart_esc);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->smart_shift), live->smart_shift);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->smart_cursor), live->smart_cursor);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->trad_unicode), live->trad_unicode);
+    gtk_combo_box_set_active(GTK_COMBO_BOX(app->cj_gen), live->cj_gen);
+    load_cj_pane(app);
+    app->generic_sel = live->generic_sel;
+    refresh_generic_list(app);
+    load_generic_pane(app);
+    combo_set(app->horiz, live->horiz);
+    if (app->horiz_v && app->horiz_h) {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(!strcmp(live->horiz, "horizontal") ? app->horiz_h : app->horiz_v), TRUE);
+    }
+    combo_set(app->theme, live->theme);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->font_size), live->font_size);
+    load_color(app, app->hi_preset, app->hi_color, live->hi);
+    if (app->hi_btn) load_color(app, app->hi_preset, app->hi_color, live->hi);
+    load_color(app, app->bg_preset, app->bg_color, live->bg);
+    load_color(app, app->fg_preset, app->fg_color, live->fg);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->show_bar), live->show_bar);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->trans_bar), live->trans_bar);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->float_buf), live->float_buf);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->follow_cursor), live->follow_cursor);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->notify), live->notify);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sound), live->sound);
+    refresh_phrases(app);
+    refresh_snips(app);
+    refresh_preview(app);
+    refresh_stepper_labels(app);
+    refresh_assoc_status(app);
+    refresh_phrase_mode_label(app);
+    app->dirty = live->dirty;
+    if (app->apply_btn) gtk_widget_set_sensitive(app->apply_btn, live->dirty);
+    app->suppress = 0;
+}
 
 static void on_ui_lang_changed(GtkComboBox *box, gpointer data) {
     (void)box;
     PrefsApp *app = (PrefsApp *)data;
     if (app->suppress) return;
-    snprintf(app->ui_lang_code, sizeof(app->ui_lang_code), "%s", combo_id(app->ui_lang));
+    LivePrefs live;
+    stash_live_prefs(app, &live);
+    normalize_ui_language(combo_id(app->ui_lang), app->ui_lang_code, sizeof(app->ui_lang_code));
     gtk_window_set_title(GTK_WINDOW(app->window), prefs_t(app, "KeyKey — 偏好設定", "KeyKey — 偏好设置", "KeyKey — Preferences"));
     const char *tabs[][3] = {
         {"一般", "一般", "General"}, {"粵語", "粤语", "Cantonese"}, {"注音", "注音", "Phonetic"},
@@ -559,8 +898,7 @@ static void on_ui_lang_changed(GtkComboBox *box, gpointer data) {
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_phrases(app), gtk_label_new(prefs_t(app, "詞庫", "词库", "Phrases")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_snippets(app), gtk_label_new(prefs_t(app, "符號", "符号", "Snippets")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_about(app), gtk_label_new(prefs_t(app, "關於", "关于", "About")));
-        load_all(app);
-        load_cj_pane(app);
+        restore_live_prefs(app, &live);
         app->suppress = 1;
         combo_set(app->ui_lang, app->ui_lang_code);
         gtk_notebook_set_current_page(GTK_NOTEBOOK(app->notebook), cur);
@@ -569,8 +907,10 @@ static void on_ui_lang_changed(GtkComboBox *box, gpointer data) {
         refresh_assoc_status(app);
         sync_generic_stroke_visibility(app);
         app->suppress = 0;
+        app->dirty = live.dirty;
+        if (app->apply_btn) gtk_widget_set_sensitive(app->apply_btn, live.dirty);
     }
-    mark_dirty(app);
+    if (live.dirty) mark_dirty(app);
 }
 
 static void fill_shortcut_combo(PrefsApp *app, GtkWidget *combo) {
@@ -824,6 +1164,7 @@ static void refresh_preview(PrefsApp *app);
 
 static void load_all(PrefsApp *app) {
     app->suppress = 1;
+    clear_cin_drafts();
     KkPlist *g = kk_linux_plist_open(&app->sess, NULL);
     KkPlist *c = kk_linux_plist_open(&app->sess, "SmartCantonese");
     KkPlist *sm = kk_linux_plist_open(&app->sess, "SmartMandarin");
@@ -857,7 +1198,8 @@ static void load_all(PrefsApp *app) {
     combo_set(app->initial_mode, mode);
     free(mode);
     char *lang = kk_linux_plist_get(g, "UiLanguage", "zh-HK");
-    combo_set(app->ui_lang, lang);
+    normalize_ui_language(lang, app->ui_lang_code, sizeof(app->ui_lang_code));
+    combo_set(app->ui_lang, app->ui_lang_code);
     free(lang);
 
     char **filters = NULL;
@@ -960,9 +1302,17 @@ static void load_all(PrefsApp *app) {
     if (app->hi_btn) load_color(app, app->hi_preset, app->hi_color, hi);
     free(hi);
     char *bg = kk_linux_plist_get(g, "CandidateWindowBackgroundColor", "");
+    if (!bg[0]) {
+        free(bg);
+        bg = kk_linux_plist_get(g, "BackgroundColor", "");
+    }
     load_color(app, app->bg_preset, app->bg_color, bg);
     free(bg);
     char *fg = kk_linux_plist_get(g, "CandidateWindowTextColor", "");
+    if (!fg[0]) {
+        free(fg);
+        fg = kk_linux_plist_get(g, "TextColor", "");
+    }
     load_color(app, app->fg_preset, app->fg_color, fg);
     free(fg);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->show_bar), kk_linux_plist_get_bool(g, "ShouldShowFloatingBar", 1));
@@ -1011,7 +1361,11 @@ static int save_all(PrefsApp *app) {
 
     kk_linux_plist_set(g, "PrimaryInputMethod", combo_id(app->primary));
     kk_linux_plist_set(g, "InitialInputMode", combo_id(app->initial_mode));
-    kk_linux_plist_set(g, "UiLanguage", combo_id(app->ui_lang));
+    {
+        char lang[16];
+        normalize_ui_language(combo_id(app->ui_lang), lang, sizeof(lang));
+        kk_linux_plist_set(g, "UiLanguage", lang);
+    }
     kk_linux_plist_set_bool(g, "IgnoreShiftAsAlphanumericModeToggleKey", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->ignore_shift)));
     kk_linux_plist_set_bool(g, "EnablesCapsLockAsAlphanumericModeToggle", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->caps_lock)));
     kk_linux_plist_set_bool(g, "ToggleInputMethodWithControlBackslash", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->ctrl_backslash)));
@@ -1073,6 +1427,7 @@ static int save_all(PrefsApp *app) {
     kk_linux_plist_set(g, "HighlightColor", gtk_entry_get_text(GTK_ENTRY(app->hi_color)));
     kk_linux_plist_set(g, "CandidateWindowBackgroundColor", gtk_entry_get_text(GTK_ENTRY(app->bg_color)));
     kk_linux_plist_set(g, "CandidateWindowTextColor", gtk_entry_get_text(GTK_ENTRY(app->fg_color)));
+    /* Mac migrates legacy BackgroundColor/TextColor onto the candidate-window keys. */
     kk_linux_plist_set_bool(g, "ShouldShowFloatingBar", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->show_bar)));
     kk_linux_plist_set_bool(g, "ShouldUseTransparentStatusBar", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->trans_bar)));
     kk_linux_plist_set_bool(g, "ShouldUseFloatingInputBuffer", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->float_buf)));
@@ -1107,7 +1462,14 @@ static int save_all(PrefsApp *app) {
     kk_linux_plist_set(tm, "UseCharactersSupportedByEncoding",
                        gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->trad_unicode)) ? "" : "BIG-5");
 
-    int gen = gtk_combo_box_get_active(GTK_COMBO_BOX(app->cj_gen)) == 0 ? 3 : 5;
+    commit_cj_pane(app);
+    commit_generic_pane(app);
+    write_cj_drafts(app);
+    for (int i = 0; i < g_generic_draft_count; i++) {
+        write_generic_draft(app, &g_generic_drafts[i]);
+    }
+
+    int gen = app->cj_loaded_gen == 5 ? 5 : 3;
     const char *cj_id = gen == 5 ? "Generic-cj5-hk-cin" : "Generic-cj-cin";
     const char *sx_id = gen == 5 ? "Generic-simplex5-hk-cin" : "Generic-simplex-cin";
     KkPlist *cj = kk_linux_plist_open(&app->sess, cj_id);
@@ -1177,6 +1539,9 @@ static void load_cj_pane(PrefsApp *app) {
     int saved = app->suppress;
     app->suppress = 1;
     int gen = gtk_combo_box_get_active(GTK_COMBO_BOX(app->cj_gen)) == 0 ? 3 : 5;
+    app->cj_loaded_gen = gen;
+    CinDraft *cj_draft = &g_cj_drafts[cj_draft_index(gen, 0)];
+    CinDraft *sx_draft = &g_cj_drafts[cj_draft_index(gen, 1)];
     if (app->cj_gen3 && app->cj_gen5) {
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(gen == 3 ? app->cj_gen3 : app->cj_gen5), TRUE);
     }
@@ -1192,35 +1557,60 @@ static void load_cj_pane(PrefsApp *app) {
     }
     KkPlist *cj = kk_linux_plist_open(&app->sess, gen == 5 ? "Generic-cj5-hk-cin" : "Generic-cj-cin");
     KkPlist *sx = kk_linux_plist_open(&app->sess, gen == 5 ? "Generic-simplex5-hk-cin" : "Generic-simplex-cin");
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_max), kk_linux_plist_get_bool(cj, "ShouldCommitAtMaximumRadicalLength", 0));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_dyn), kk_linux_plist_get_bool(cj, "UseDynamicFrequency", 0));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_auto), kk_linux_plist_get_bool(cj, "ComposeWhileTyping", 0));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_clear), kk_linux_plist_get_bool(cj, "ClearReadingBufferAtCompositionError", 1));
-    char *one = kk_linux_plist_get(cj, "MatchOneChar", "?");
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_wild), one[0] != 0);
-    free(one);
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_shift), kk_linux_plist_get_bool(cj, "ShiftKeyAlwaysCommitUppercaseCharacters", 0));
-    char *p = kk_linux_plist_get(cj, "UseOverrideTable", "");
-    ensure_combo_id(app, app->cj_punct, p, "punct");
-    combo_set(app->cj_punct, p);
-    free(p);
-    char *cs = kk_linux_plist_get(cj, "UseCharactersSupportedByEncoding", "BIG5-HKSCS");
-    ensure_combo_id(app, app->cj_charset, cs, "charset");
-    combo_set(app->cj_charset, cs);
-    free(cs);
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_dyn), kk_linux_plist_get_bool(sx, "UseDynamicFrequency", gen == 5));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_space), kk_linux_plist_get_bool(sx, "UseSpaceAsFirstCandidateSelectionKey", 0));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_auto), kk_linux_plist_get_bool(sx, "ComposeWhileTyping", 0));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_clear), kk_linux_plist_get_bool(sx, "ClearReadingBufferAtCompositionError", 1));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_shift), kk_linux_plist_get_bool(sx, "ShiftKeyAlwaysCommitUppercaseCharacters", 0));
-    p = kk_linux_plist_get(sx, "UseOverrideTable", "");
-    ensure_combo_id(app, app->sx_punct, p, "punct");
-    combo_set(app->sx_punct, p);
-    free(p);
-    cs = kk_linux_plist_get(sx, "UseCharactersSupportedByEncoding", "BIG5-HKSCS");
-    ensure_combo_id(app, app->sx_charset, cs, "charset");
-    combo_set(app->sx_charset, cs);
-    free(cs);
+    if (cj_draft->valid) {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_max), cj_draft->commit_at_max);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_dyn), cj_draft->dyn);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_auto), cj_draft->auto_compose);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_clear), cj_draft->clear_on_error);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_wild), cj_draft->wild);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_shift), cj_draft->shift_upper);
+        ensure_combo_id(app, app->cj_punct, cj_draft->punct, "punct");
+        combo_set(app->cj_punct, cj_draft->punct);
+        ensure_combo_id(app, app->cj_charset, cj_draft->charset, "charset");
+        combo_set(app->cj_charset, cj_draft->charset);
+    } else {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_max), kk_linux_plist_get_bool(cj, "ShouldCommitAtMaximumRadicalLength", 0));
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_dyn), kk_linux_plist_get_bool(cj, "UseDynamicFrequency", 0));
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_auto), kk_linux_plist_get_bool(cj, "ComposeWhileTyping", 0));
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_clear), kk_linux_plist_get_bool(cj, "ClearReadingBufferAtCompositionError", 1));
+        char *one = kk_linux_plist_get(cj, "MatchOneChar", "?");
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_wild), one[0] != 0);
+        free(one);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_shift), kk_linux_plist_get_bool(cj, "ShiftKeyAlwaysCommitUppercaseCharacters", 0));
+        char *p = kk_linux_plist_get(cj, "UseOverrideTable", "");
+        ensure_combo_id(app, app->cj_punct, p, "punct");
+        combo_set(app->cj_punct, p);
+        free(p);
+        char *cs = kk_linux_plist_get(cj, "UseCharactersSupportedByEncoding", "BIG5-HKSCS");
+        ensure_combo_id(app, app->cj_charset, cs, "charset");
+        combo_set(app->cj_charset, cs);
+        free(cs);
+    }
+    if (sx_draft->valid) {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_dyn), sx_draft->dyn);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_space), sx_draft->space_first);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_auto), sx_draft->auto_compose);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_clear), sx_draft->clear_on_error);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_shift), sx_draft->shift_upper);
+        ensure_combo_id(app, app->sx_punct, sx_draft->punct, "punct");
+        combo_set(app->sx_punct, sx_draft->punct);
+        ensure_combo_id(app, app->sx_charset, sx_draft->charset, "charset");
+        combo_set(app->sx_charset, sx_draft->charset);
+    } else {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_dyn), kk_linux_plist_get_bool(sx, "UseDynamicFrequency", gen == 5));
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_space), kk_linux_plist_get_bool(sx, "UseSpaceAsFirstCandidateSelectionKey", 0));
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_auto), kk_linux_plist_get_bool(sx, "ComposeWhileTyping", 0));
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_clear), kk_linux_plist_get_bool(sx, "ClearReadingBufferAtCompositionError", 1));
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_shift), kk_linux_plist_get_bool(sx, "ShiftKeyAlwaysCommitUppercaseCharacters", 0));
+        char *p = kk_linux_plist_get(sx, "UseOverrideTable", "");
+        ensure_combo_id(app, app->sx_punct, p, "punct");
+        combo_set(app->sx_punct, p);
+        free(p);
+        char *cs = kk_linux_plist_get(sx, "UseCharactersSupportedByEncoding", "BIG5-HKSCS");
+        ensure_combo_id(app, app->sx_charset, cs, "charset");
+        combo_set(app->sx_charset, cs);
+        free(cs);
+    }
     kk_linux_plist_close(cj);
     kk_linux_plist_close(sx);
     app->suppress = saved;
@@ -1229,6 +1619,7 @@ static void load_cj_pane(PrefsApp *app) {
 static void on_cj_gen(GtkComboBox *combo, gpointer data) {
     (void)combo;
     PrefsApp *app = (PrefsApp *)data;
+    if (!app->suppress) commit_cj_pane(app);
     load_cj_pane(app);
     mark_dirty(app);
 }
@@ -1296,7 +1687,6 @@ static void on_sx_assoc_mode_changed(GtkComboBox *box, gpointer data) {
 
 static void set_phrase_status(PrefsApp *app, const char *text) {
     if (app->phrase_status) gtk_label_set_text(GTK_LABEL(app->phrase_status), text ? text : "");
-    if (app->status) gtk_label_set_text(GTK_LABEL(app->status), text ? text : "");
 }
 
 static int is_builtin_generic(const char *id) {
@@ -1354,29 +1744,46 @@ static void load_generic_pane(PrefsApp *app) {
     int saved = app->suppress;
     app->suppress = 1;
     gtk_label_set_text(GTK_LABEL(app->gen_title), app->generic_names[app->generic_sel]);
+    GenericDraft *draft = generic_draft_for(app->generic_ids[app->generic_sel], 0);
     KkPlist *gp = kk_linux_plist_open(&app->sess, app->generic_ids[app->generic_sel]);
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->gen_max), kk_linux_plist_get_int(gp, "MaximumRadicalLength", 20));
-    char *p = kk_linux_plist_get(gp, "UseOverrideTable", "");
-    ensure_combo_id(app, app->gen_punct, p, "punct");
-    combo_set(app->gen_punct, p);
-    free(p);
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_commit), kk_linux_plist_get_bool(gp, "ShouldCommitAtMaximumRadicalLength", 0));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_dyn), kk_linux_plist_get_bool(gp, "UseDynamicFrequency", 1));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_clear), kk_linux_plist_get_bool(gp, "ClearReadingBufferAtCompositionError", 0));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_auto), kk_linux_plist_get_bool(gp, "ComposeWhileTyping", 0));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_space), kk_linux_plist_get_bool(gp, "UseSpaceAsFirstCandidateSelectionKey", 0));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_shift), kk_linux_plist_get_bool(gp, "ShiftKeyAlwaysCommitUppercaseCharacters", 0));
-    char *one = kk_linux_plist_get(gp, "MatchOneChar", "?");
-    gtk_entry_set_text(GTK_ENTRY(app->gen_one), one);
-    free(one);
-    char *more = kk_linux_plist_get(gp, "MatchZeroOrMoreChar", "*");
-    gtk_entry_set_text(GTK_ENTRY(app->gen_more), more);
-    free(more);
+    if (draft && draft->valid) {
+        gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->gen_max), draft->max_len);
+        ensure_combo_id(app, app->gen_punct, draft->punct, "punct");
+        combo_set(app->gen_punct, draft->punct);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_commit), draft->commit_at_max);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_dyn), draft->dyn);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_clear), draft->clear_on_error);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_auto), draft->auto_compose);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_space), draft->space_first);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_shift), draft->shift_upper);
+        gtk_entry_set_text(GTK_ENTRY(app->gen_one), draft->one);
+        gtk_entry_set_text(GTK_ENTRY(app->gen_more), draft->more);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_uiojkl), draft->uiojkl);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_numpad), draft->numpad);
+    } else {
+        gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->gen_max), kk_linux_plist_get_int(gp, "MaximumRadicalLength", 20));
+        char *p = kk_linux_plist_get(gp, "UseOverrideTable", "");
+        ensure_combo_id(app, app->gen_punct, p, "punct");
+        combo_set(app->gen_punct, p);
+        free(p);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_commit), kk_linux_plist_get_bool(gp, "ShouldCommitAtMaximumRadicalLength", 0));
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_dyn), kk_linux_plist_get_bool(gp, "UseDynamicFrequency", 1));
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_clear), kk_linux_plist_get_bool(gp, "ClearReadingBufferAtCompositionError", 0));
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_auto), kk_linux_plist_get_bool(gp, "ComposeWhileTyping", 0));
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_space), kk_linux_plist_get_bool(gp, "UseSpaceAsFirstCandidateSelectionKey", 0));
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_shift), kk_linux_plist_get_bool(gp, "ShiftKeyAlwaysCommitUppercaseCharacters", 0));
+        char *one = kk_linux_plist_get(gp, "MatchOneChar", "?");
+        gtk_entry_set_text(GTK_ENTRY(app->gen_one), one);
+        free(one);
+        char *more = kk_linux_plist_get(gp, "MatchZeroOrMoreChar", "*");
+        gtk_entry_set_text(GTK_ENTRY(app->gen_more), more);
+        free(more);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_uiojkl), kk_linux_plist_get_bool(gp, "UseUiojklStrokeKeys", 0));
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_numpad), kk_linux_plist_get_bool(gp, "UseNumpadStrokeKeys", 0));
+    }
     int stroke = !strcmp(app->generic_ids[app->generic_sel], "Generic-stroke5-cin");
     gtk_widget_set_visible(app->stroke_box, stroke);
     if (app->stroke_frame) gtk_widget_set_visible(app->stroke_frame, stroke);
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_uiojkl), kk_linux_plist_get_bool(gp, "UseUiojklStrokeKeys", 0));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_numpad), kk_linux_plist_get_bool(gp, "UseNumpadStrokeKeys", 0));
     kk_linux_plist_close(gp);
     refresh_stepper_labels(app);
     app->suppress = saved;
@@ -1395,8 +1802,12 @@ static void on_generic_sel(GtkTreeSelection *sel, gpointer data) {
     GtkTreeIter iter;
     if (!gtk_tree_selection_get_selected(sel, &model, &iter)) return;
     GtkTreePath *path = gtk_tree_model_get_path(model, &iter);
-    app->generic_sel = gtk_tree_path_get_indices(path)[0];
+    int next = gtk_tree_path_get_indices(path)[0];
     gtk_tree_path_free(path);
+    if (!app->suppress && next != app->generic_sel) {
+        commit_generic_pane(app);
+    }
+    app->generic_sel = next;
     if (app->generic_rm) {
         gtk_widget_set_sensitive(app->generic_rm,
                                  app->generic_sel >= 0 && app->generic_sel < app->generic_count &&
@@ -1669,7 +2080,10 @@ static void on_phrase_add(GtkButton *b, gpointer data) {
     }
     char final_reading[512];
     normalize_phrase_reading(app, reading, final_reading, sizeof(final_reading));
-    kk_linux_phrase_add(&app->sess, phrase, final_reading);
+    if (!kk_linux_phrase_add(&app->sess, phrase, final_reading)) {
+        set_phrase_status(app, prefs_t(app, "無法新增詞彙，請檢查讀音格式。", "无法新增词汇，请检查读音格式。", "Failed to add phrase. Check reading format."));
+        return;
+    }
     char added_msg[256];
     snprintf(added_msg, sizeof(added_msg), prefs_t(app, "已新增詞彙：%s", "已新增词汇：%s", "Added phrase: %s"), phrase);
     set_phrase_status(app, added_msg);
@@ -1736,7 +2150,10 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
         } else {
             snprintf(candidate, sizeof(candidate), "%s", next);
         }
-        kk_linux_phrase_add(&app->sess, phrase, candidate);
+        if (!kk_linux_phrase_add(&app->sess, phrase, candidate)) {
+            set_phrase_status(app, prefs_t(app, "無法更新讀音，請檢查格式。", "无法更新读音，请检查格式。", "Failed to update phrase reading. Check format."));
+            continue;
+        }
         if (reading && strcmp(reading, candidate)) {
             kk_linux_phrase_delete_phrase(&app->sess, phrase, reading);
         }
@@ -3370,12 +3787,21 @@ static void on_notebook_switch(GtkNotebook *nb, GtkWidget *page, guint index, gp
     (void)nb;
     (void)page;
     PrefsApp *app = (PrefsApp *)data;
+    if (!app->suppress) {
+        if (app->active_tab == 3) commit_cj_pane(app);
+        else if (app->active_tab == 4) commit_generic_pane(app);
+    }
+    app->active_tab = (int)index;
     app->tab_syncing = 1;
     for (int i = 0; i < 9; i++) {
         if (!app->tab_btns[i]) continue;
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->tab_btns[i]), (int)index == i);
     }
     app->tab_syncing = 0;
+    if (!app->suppress) {
+        if ((int)index == 3) load_cj_pane(app);
+        else if ((int)index == 4) load_generic_pane(app);
+    }
 }
 
 static GtkWidget *build_tab_bar(PrefsApp *app) {

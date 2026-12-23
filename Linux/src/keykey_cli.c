@@ -9,7 +9,8 @@ static void usage(void) {
     fprintf(stderr,
             "Usage: keykey-cli [--data-dir DIR] [--user-dir DIR] [--im ID] --keys STRING\n"
             "       keykey-cli --list-ims\n"
-            "       keykey-cli --parse-assoc FILE\n");
+            "       keykey-cli --parse-assoc FILE\n"
+            "       keykey-cli --parity-selftest\n");
 }
 
 int main(int argc, char **argv) {
@@ -19,6 +20,7 @@ int main(int argc, char **argv) {
     const char *keys = NULL;
     const char *assoc_path = NULL;
     int list_ims = 0;
+    int parity_selftest = 0;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--data-dir") && i + 1 < argc) {
@@ -33,6 +35,8 @@ int main(int argc, char **argv) {
             list_ims = 1;
         } else if (!strcmp(argv[i], "--parse-assoc") && i + 1 < argc) {
             assoc_path = argv[++i];
+        } else if (!strcmp(argv[i], "--parity-selftest")) {
+            parity_selftest = 1;
         } else if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
             usage();
             return 0;
@@ -76,6 +80,67 @@ int main(int argc, char **argv) {
         kk_linux_set_primary_im(&sess, im);
         kk_session_clear(sess.session);
         kk_session_activate(sess.session, sess.runtime);
+    }
+
+    if (parity_selftest) {
+        kk_linux_set_primary_im(&sess, "SmartCantonese");
+        KkPlist *g = kk_linux_plist_open(&sess, NULL);
+        char *around[1] = { "AssociatedPhrase" };
+        kk_linux_plist_set_array(g, "ActivatedAroundFilters", around, 1);
+        kk_linux_plist_set_bool(g, "IgnoreShiftAsAlphanumericModeToggleKey", 0);
+        kk_linux_plist_write(g);
+        kk_linux_plist_close(g);
+        kk_linux_reload(&sess);
+        kk_session_clear(sess.session);
+        kk_session_activate(sess.session, sess.runtime);
+
+        KkSnapshot snap;
+        kk_snapshot_init(&snap);
+        const char *commit_keys = "mgoi ";
+        for (const char *p = commit_keys; *p; p++) {
+            kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+        }
+        if (!snap.candidate_visible) {
+            fprintf(stderr, "parity-selftest: associated candidates did not open\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_handle_key(&sess, ' ', 1, 0, &snap);
+        if (snap.candidate_visible || !sess.full_width) {
+            fprintf(stderr, "parity-selftest: Shift+Space did not dismiss associated phrases and toggle full width\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        sess.full_width = 0;
+        sess.alphanumeric = 0;
+        kk_linux_handle_key(&sess, 'm', 0, 0, &snap);
+        if (!snap.composing_text || !snap.composing_text[0]) {
+            fprintf(stderr, "parity-selftest: expected composing text before Shift tap\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_handle_key_ex(&sess, 0xffe1, 0, 1, 0, &snap);
+        kk_linux_handle_key_ex(&sess, 0xffe1, 0, 0, 1, &snap);
+        if (!snap.handled || !sess.alphanumeric) {
+            fprintf(stderr, "parity-selftest: Shift tap did not switch to English\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_snapshot(&sess, 0, &snap);
+        if ((snap.composing_text && snap.composing_text[0]) || snap.candidate_visible) {
+            fprintf(stderr, "parity-selftest: Shift tap left composition or candidates open\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        printf("parity-selftest OK\n");
+        kk_snapshot_free(&snap);
+        kk_linux_session_close(&sess);
+        return 0;
     }
 
     if (list_ims) {

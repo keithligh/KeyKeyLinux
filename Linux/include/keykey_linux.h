@@ -143,6 +143,8 @@ int  kk_linux_is_sc(KkLinuxSession *sess);
 void kk_linux_toggle_alphanumeric(KkLinuxSession *sess, KkSnapshot *out);
 void kk_linux_toggle_full_width(KkLinuxSession *sess);
 void kk_linux_toggle_full_width_toast(KkLinuxSession *sess, KkSnapshot *out);
+void kk_linux_on_global_click(KkLinuxSession *sess, KkSnapshot *out);
+void kk_linux_focus_out(KkLinuxSession *sess, KkSnapshot *out);
 
 int  kk_linux_symbol_categories(KkLinuxSession *sess, KkSymbolCategory **out, int *count);
 void kk_linux_symbol_categories_free(KkSymbolCategory *cats, int count);

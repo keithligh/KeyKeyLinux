@@ -24,10 +24,10 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | Feature | KeyKeyMac | Ubuntu |
 | :--- | :--- | :--- |
 | Switch OS input source to KeyKey | Ctrl+Space / Globe | platform: Super+Space |
-| Shift tap Chinese/English, 300 ms, opt-in, off by default | yes | present |
+| Shift tap Chinese/English, 300 ms, opt-in, off by default | yes | present: flushes residue and ignores Shift chords with Ctrl/Alt/Super |
 | Caps Lock Chinese/English, opt-in | yes | present: Caps Lock key flushes residue and follows lock state |
 | Cycle enabled methods | Ctrl+\ | present |
-| Half / full width | Shift+Space | present |
+| Half / full width | Shift+Space | present: associated-phrase panels dismiss, mid-composition stays a no-op |
 | Direct candidate select | 1–9, 0 | present |
 | Space commits first/highlighted or pages | Cantonese prefs | present |
 | Inline Cantonese phrase save | Ctrl+2..6 or Shift+arrows + Enter | present if engine receives the key |
@@ -78,7 +78,7 @@ Ubuntu: present.
 ### Cangjie / Quick
 Generation 3 vs 5, commit at max, dynamic frequency, compose while typing, clear on error, wildcards, Shift uppercase, punctuation, character set, Quick space-as-first. Compose-while-typing and clear-on-error stay independent, matching KeyKeyMac.
 
-Ubuntu: present. Generation defaults to 3 unless the primary method is Cangjie 5 or Quick 5 HK. Cangjie dynamic frequency defaults off when the plist key is missing.
+Ubuntu: present. Generation defaults to 3 unless the primary method is Cangjie 5 or Quick 5 HK. Cangjie dynamic frequency defaults off when the plist key is missing. Switching generation, Generic table, or the Cangjie/Generic tabs keeps unstaged edits until Apply or Cancel.
 
 ### Generic
 Module list, import/remove `.cin`, max radical length, punctuation, typing flags, wildcards, 5-Stroke UIOJKL and numpad.
@@ -93,7 +93,7 @@ Ubuntu: present. When KeyKey is the active IBus input source, the sandbox types 
 ### Phrases
 Filter, Cantonese/Phonetic reading mode, autofill from lexicon (`@CANTO_SCHEME:scheme:char` in Cantonese mode), add with scheme-prefix normalization, reject retired `粵簡:` / `ca:`, edit selected reading, delete, import, export, exclusions restore.
 
-Ubuntu: present. Reading mode defaults from the primary input method, and the Cantonese label tracks the current romanization scheme. The exclusions sheet shows phrase, reading, and a per-row `恢復` button. Custom associated-phrase import and reset stay staged until Apply or OK; Cancel reloads the file from disk.
+Ubuntu: present. Reading mode defaults from the primary input method, and the Cantonese label tracks the current romanization scheme. The exclusions sheet shows phrase, reading, and a per-row `恢復` button. Custom associated-phrase import and reset stay staged until Apply or OK; Cancel reloads the file from disk. Phrase add/update failures use the Mac error copy, and editing a reading inserts the new row before deleting the old one.
 
 ### Symbols
 Built-in categories, custom category add/delete, item add/delete/reorder, button-grid toggle.
@@ -125,7 +125,7 @@ Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--ta
 2. Preferences: Mac One-Key `` ` ``, associated-phrase modes, color presets, Cancel/Apply/OK order, independent Cangjie toggles.
 3. IME chrome: Mac punctuation map, 8-column symbol table, named candidate colors, Mac gear menu.
 4. Packaging: notices, `.cin` open-with.
-5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit. This round matched Mac Cangjie generation defaults, staged associated-phrase import/reset, idle gear menu, reverse-lookup tooltip dismiss, and post-import Generic selection. Remaining work is a continued line-by-line re-audit. Do not call the port fully faithful until that audit finds no remaining user-facing mismatch.
+5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit. This round matched Mac associated-phrase dismiss, Shift-tap flush, Cangjie/Generic unstaged edits, phrase update order, floating-buffer candidate anchoring, and Preferences language-switch state. Remaining work is a continued line-by-line re-audit. Do not call the port fully faithful until that audit finds no remaining user-facing mismatch.
 
 ## 7. Verification
 

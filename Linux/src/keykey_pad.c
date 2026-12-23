@@ -306,6 +306,14 @@ static gboolean on_pad_focus(GtkWidget *widget, GdkEventFocus *event, gpointer d
     (void)widget;
     PadApp *app = (PadApp *)data;
     if (!app->ui) return FALSE;
+    if (!event->in) {
+        KkSnapshot snap;
+        kk_snapshot_init(&snap);
+        kk_linux_focus_out(&app->sess, &snap);
+        apply_snap(app, &snap);
+        kk_snapshot_free(&snap);
+        kk_session_activate(app->sess.session, app->sess.runtime);
+    }
     kk_ui_set_focused(app->ui, event->in ? 1 : 0);
     return FALSE;
 }

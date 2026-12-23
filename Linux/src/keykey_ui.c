@@ -107,7 +107,7 @@ struct KkUiHost {
 
 int kk_ui_handle_symbol_key(KkUiHost *ui, uint32_t keyval, uint32_t state);
 const char *kk_ui_punctuation_for_key(KkUiHost *ui, uint32_t keyval);
-static void popup_gear_menu(KkUiHost *ui);
+static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_y);
 static void refresh_bar(KkUiHost *ui);
 
 static int is_dark_theme(const KkAppearance *a) {
@@ -505,9 +505,13 @@ static void place_near_caret(KkUiHost *ui, GtkWidget *win, int gap) {
     if (!mon && display) mon = gdk_display_get_primary_monitor(display);
     GdkRectangle geo = {0, 0, 1280, 800};
     if (mon) gdk_monitor_get_workarea(mon, &geo);
-    if (x <= 0 && ui->caret_y <= 0) {
-        x = geo.x + 24;
-        y = geo.y + geo.height - 220;
+    if (!ui->focused || (x <= 0 && ui->caret_y <= 0)) {
+        x = 320;
+        y = 260;
+        if (x + ww > geo.x + geo.width - 8) x = geo.x + geo.width - ww - 8;
+        if (x < geo.x + 8) x = geo.x + 8;
+        if (y + wh > geo.y + geo.height - 8) y = geo.y + geo.height - wh - 8;
+        if (y < geo.y + 8) y = geo.y + 8;
     } else {
         if (x + ww > geo.x + geo.width - 8) x = geo.x + geo.width - ww - 8;
         if (x < geo.x + 8) x = geo.x + 8;
@@ -657,7 +661,7 @@ static void append_gear_tail_items(KkUiHost *ui, GtkWidget *menu) {
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), prefs);
 }
 
-static void popup_gear_menu(KkUiHost *ui) {
+static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_y) {
     GtkWidget *menu = gtk_menu_new();
     GtkWidget *simp = gtk_check_menu_item_new_with_label(ui_t(ui, "簡體中文輸出", "简体中文输出", "Simplified Chinese Output"));
     gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(simp), kk_linux_is_sc(ui->sess));
@@ -668,7 +672,24 @@ static void popup_gear_menu(KkUiHost *ui) {
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), simp);
         append_gear_tail_items(ui, menu);
         gtk_widget_show_all(menu);
-        gtk_menu_popup_at_widget(GTK_MENU(menu), ui->bar, GDK_GRAVITY_SOUTH_WEST, GDK_GRAVITY_NORTH_WEST, NULL);
+        {
+            GdkRectangle rect;
+            int bx = 0, by = 0;
+            gtk_window_get_position(GTK_WINDOW(ui->bar), &bx, &by);
+            if (use_click) {
+                rect.x = bx + click_x;
+                rect.y = by + click_y;
+                rect.width = 1;
+                rect.height = 1;
+            } else {
+                rect.x = bx + ui->bar_gear.x;
+                rect.y = by + ui->bar_gear.y + ui->bar_gear.h + 4;
+                rect.width = ui->bar_gear.w > 0 ? ui->bar_gear.w : 1;
+                rect.height = 1;
+            }
+            gtk_menu_popup_at_rect(GTK_MENU(menu), gtk_widget_get_window(ui->bar), &rect,
+                                   GDK_GRAVITY_SOUTH_WEST, GDK_GRAVITY_NORTH_WEST, NULL);
+        }
         return;
     }
     if (!ui->appearance.caps_lock_alphanumeric) {
@@ -730,7 +751,24 @@ static void popup_gear_menu(KkUiHost *ui) {
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), rev_parent);
     append_gear_tail_items(ui, menu);
     gtk_widget_show_all(menu);
-    gtk_menu_popup_at_widget(GTK_MENU(menu), ui->bar, GDK_GRAVITY_SOUTH_WEST, GDK_GRAVITY_NORTH_WEST, NULL);
+    {
+        GdkRectangle rect;
+        int bx = 0, by = 0;
+        gtk_window_get_position(GTK_WINDOW(ui->bar), &bx, &by);
+        if (use_click) {
+            rect.x = bx + click_x;
+            rect.y = by + click_y;
+            rect.width = 1;
+            rect.height = 1;
+        } else {
+            rect.x = bx + ui->bar_gear.x;
+            rect.y = by + ui->bar_gear.y + ui->bar_gear.h + 4;
+            rect.width = ui->bar_gear.w > 0 ? ui->bar_gear.w : 1;
+            rect.height = 1;
+        }
+        gtk_menu_popup_at_rect(GTK_MENU(menu), gtk_widget_get_window(ui->bar), &rect,
+                               GDK_GRAVITY_SOUTH_WEST, GDK_GRAVITY_NORTH_WEST, NULL);
+    }
 }
 
 static void layout_bar(KkUiHost *ui, int *out_w, int *out_h) {
@@ -832,11 +870,35 @@ static int ui_can_insert(KkUiHost *ui) {
     return ui && ui->focused && ui->cb.commit_text;
 }
 
+static int event_on_widget(GdkEvent *event, GtkWidget *widget) {
+    if (!event || !widget || !gtk_widget_get_realized(widget)) return 0;
+    GdkWindow *win = NULL;
+    if (event->type == GDK_BUTTON_PRESS) win = event->button.window;
+    GdkWindow *target = gtk_widget_get_window(widget);
+    while (win && target) {
+        if (win == target) return 1;
+        win = gdk_window_get_parent(win);
+    }
+    return 0;
+}
+
 static GdkFilterReturn on_root_button(GdkXEvent *xevent, GdkEvent *event, gpointer data) {
     (void)xevent;
     KkUiHost *ui = (KkUiHost *)data;
     if (event && event->type == GDK_BUTTON_PRESS) {
         kk_ui_dismiss_tooltip(ui);
+        if (!event_on_widget(event, ui->cand) && !event_on_widget(event, ui->bar) &&
+            !event_on_widget(event, ui->symbols) && !event_on_widget(event, ui->punct) &&
+            !event_on_widget(event, ui->tooltip) && !event_on_widget(event, ui->toast) &&
+            !event_on_widget(event, ui->buffer)) {
+            KkSnapshot snap;
+            kk_snapshot_init(&snap);
+            kk_linux_on_global_click(ui->sess, &snap);
+            if (snap.state_changed) {
+                gtk_widget_hide(ui->cand);
+            }
+            kk_snapshot_free(&snap);
+        }
     }
     return GDK_FILTER_CONTINUE;
 }
@@ -846,7 +908,7 @@ static gboolean on_bar_press(GtkWidget *widget, GdkEventButton *event, gpointer 
     KkUiHost *ui = (KkUiHost *)data;
     kk_ui_dismiss_tooltip(ui);
     if (event->button == 3) {
-        popup_gear_menu(ui);
+        popup_gear_menu(ui, 1, (int)event->x, (int)event->y);
         return TRUE;
     }
     if (event->button == 1) {
@@ -891,7 +953,7 @@ static gboolean on_bar_release(GtkWidget *widget, GdkEventButton *event, gpointe
     else if (hit(ui->bar_simp, event->x, event->y)) on_simp_host(ui);
     else if (hit(ui->bar_sym, event->x, event->y)) kk_ui_toggle_symbols(ui);
     else if (hit(ui->bar_kbd, event->x, event->y)) kk_ui_toggle_punctuation(ui);
-    else if (hit(ui->bar_gear, event->x, event->y)) popup_gear_menu(ui);
+    else if (hit(ui->bar_gear, event->x, event->y)) popup_gear_menu(ui, 0, 0, 0);
     return TRUE;
 }
 
@@ -1141,7 +1203,7 @@ static gboolean on_bubble_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     int tooltip = widget == ui->tooltip_area;
     const char *text = tooltip ? ui->tip_text : ui->toast_text;
     char font[24];
-    snprintf(font, sizeof(font), "Sans %d", tooltip ? tooltip_font_size(ui) : 14);
+    snprintf(font, sizeof(font), "Sans Medium %d", tooltip ? tooltip_font_size(ui) : 14);
     draw_text_wrap(cr, text, font, pal.fg, 12, 7, tooltip ? 420 : 280);
     return FALSE;
 }
@@ -1149,7 +1211,7 @@ static gboolean on_bubble_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
 static void size_bubble_ex(KkUiHost *ui, GtkWidget *win, GtkWidget *area, const char *text, int tooltip) {
     int tw = 0, th = 0;
     char font[24];
-    snprintf(font, sizeof(font), "Sans %d", tooltip ? tooltip_font_size(ui) : 14);
+    snprintf(font, sizeof(font), "Sans Medium %d", tooltip ? tooltip_font_size(ui) : 14);
     measure_text_wrap(text, font, tooltip ? 420 : 280, &tw, &th);
     int w = tw + 26, h = th + 16;
     if (h < 30) h = 30;
@@ -1612,12 +1674,15 @@ void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
     }
     if (snap->open_symbol_window) kk_ui_toggle_symbols(ui);
     if (snap->open_punctuation_keyboard) kk_ui_toggle_punctuation(ui);
+    int saved_x = ui->caret_x, saved_y = ui->caret_y, saved_w = ui->caret_w, saved_h = ui->caret_h;
     if (ui->appearance.use_floating_input_buffer && snap->composing_text && snap->composing_text[0]) {
         snprintf(ui->buffer_text, sizeof(ui->buffer_text), "%s", snap->composing_text);
         ui->buffer_cursor = snap->cursor_index_utf16;
         refresh_buffer(ui);
         place_near_caret(ui, ui->buffer, 4);
         gtk_widget_show_all(ui->buffer);
+        gtk_window_get_position(GTK_WINDOW(ui->buffer), &ui->caret_x, &ui->caret_y);
+        gtk_window_get_size(GTK_WINDOW(ui->buffer), &ui->caret_w, &ui->caret_h);
     } else {
         gtk_widget_hide(ui->buffer);
     }
@@ -1628,20 +1693,29 @@ void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
     } else {
         gtk_widget_hide(ui->cand);
     }
-    if (snap->tool_tip_text && snap->tool_tip_text[0]) {
-        snprintf(ui->tip_text, sizeof(ui->tip_text), "%s", snap->tool_tip_text);
-        size_bubble_ex(ui, ui->tooltip, ui->tooltip_area, ui->tip_text, 1);
-        place_near_caret(ui, ui->tooltip, 10);
-        gtk_widget_show_all(ui->tooltip);
-        if (ui->tooltip_id) g_source_remove(ui->tooltip_id);
-        ui->tooltip_id = g_timeout_add(10000, hide_tooltip, ui);
-    } else if (snap->handled) {
-        if (ui->tooltip_id) {
-            g_source_remove(ui->tooltip_id);
-            ui->tooltip_id = 0;
+    {
+        const char *tip = snap->tool_tip_text ? snap->tool_tip_text : "";
+        while (*tip == ' ' || *tip == '\t' || *tip == '\n' || *tip == '\r') tip++;
+        if (*tip) {
+            snprintf(ui->tip_text, sizeof(ui->tip_text), "%s", tip);
+            size_t n = strlen(ui->tip_text);
+            while (n > 0 && (ui->tip_text[n - 1] == ' ' || ui->tip_text[n - 1] == '\t' ||
+                             ui->tip_text[n - 1] == '\n' || ui->tip_text[n - 1] == '\r')) {
+                ui->tip_text[--n] = 0;
+            }
+            if (ui->tip_text[0]) {
+                size_bubble_ex(ui, ui->tooltip, ui->tooltip_area, ui->tip_text, 1);
+                place_near_caret(ui, ui->tooltip, 10);
+                gtk_widget_show_all(ui->tooltip);
+                if (ui->tooltip_id) g_source_remove(ui->tooltip_id);
+                ui->tooltip_id = g_timeout_add(10000, hide_tooltip, ui);
+            }
         }
-        gtk_widget_hide(ui->tooltip);
     }
+    ui->caret_x = saved_x;
+    ui->caret_y = saved_y;
+    ui->caret_w = saved_w;
+    ui->caret_h = saved_h;
     if (snap->beep && ui->appearance.play_sound_on_typing_error) {
         gdk_display_beep(gdk_display_get_default());
     }

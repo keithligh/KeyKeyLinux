@@ -43,4 +43,6 @@ if "$CLI" --parse-assoc "$assoc_bad" >/dev/null 2>&1; then
 fi
 rm -f "$assoc_ok" "$assoc_bad"
 
+"$CLI" --parity-selftest | grep -q "parity-selftest OK" || fail "KeyKeyMac Shift/associated key parity checks failed"
+
 echo "SMOKE OK"
