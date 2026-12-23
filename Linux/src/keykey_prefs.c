@@ -128,6 +128,7 @@ typedef struct {
     GtkWidget *phrase_text;
     GtkWidget *phrase_reading;
     GtkWidget *excl_list;
+    GtkWidget *assoc_status;
 
     SnipCat snips[MAX_SNIP];
     int snip_count;
@@ -886,6 +887,109 @@ static void on_excl_add(GtkButton *b, gpointer data) {
     refresh_phrases(app);
 }
 
+static void on_excl_restore(GtkButton *b, gpointer data) {
+    (void)b;
+    PrefsApp *app = (PrefsApp *)data;
+    GtkTreeSelection *sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(app->excl_list));
+    GtkTreeModel *model;
+    GtkTreeIter iter;
+    if (!gtk_tree_selection_get_selected(sel, &model, &iter)) return;
+    char *phrase = NULL, *reading = NULL;
+    gtk_tree_model_get(model, &iter, 0, &phrase, 1, &reading, -1);
+    if (phrase) {
+        kk_linux_exclusion_remove(&app->sess, phrase, reading ? reading : "");
+    }
+    g_free(phrase);
+    g_free(reading);
+    refresh_phrases(app);
+}
+
+static void on_phrase_import(GtkButton *b, gpointer data) {
+    (void)b;
+    PrefsApp *app = (PrefsApp *)data;
+    GtkWidget *dialog = gtk_file_chooser_dialog_new("匯入詞庫", GTK_WINDOW(app->window),
+                                                    GTK_FILE_CHOOSER_ACTION_OPEN,
+                                                    "取消", GTK_RESPONSE_CANCEL, "匯入", GTK_RESPONSE_ACCEPT, NULL);
+    if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
+        char *path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
+        int added = kk_linux_phrase_import(&app->sess, path);
+        char msg[128];
+        snprintf(msg, sizeof(msg), "已匯入 %d 筆詞彙", added);
+        gtk_label_set_text(GTK_LABEL(app->status), msg);
+        g_free(path);
+        refresh_phrases(app);
+        kk_linux_reload(&app->sess);
+    }
+    gtk_widget_destroy(dialog);
+}
+
+static void on_phrase_export(GtkButton *b, gpointer data) {
+    (void)b;
+    PrefsApp *app = (PrefsApp *)data;
+    GtkWidget *dialog = gtk_file_chooser_dialog_new("匯出詞庫", GTK_WINDOW(app->window),
+                                                    GTK_FILE_CHOOSER_ACTION_SAVE,
+                                                    "取消", GTK_RESPONSE_CANCEL, "匯出", GTK_RESPONSE_ACCEPT, NULL);
+    gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(dialog), "KeyKeyUserPhrases.txt");
+    if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
+        char *path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
+        int n = kk_linux_phrase_export(&app->sess, path);
+        char msg[128];
+        snprintf(msg, sizeof(msg), "已匯出 %d 筆詞彙", n);
+        gtk_label_set_text(GTK_LABEL(app->status), msg);
+        g_free(path);
+    }
+    gtk_widget_destroy(dialog);
+}
+
+static void refresh_assoc_status(PrefsApp *app) {
+    char path[4200];
+    snprintf(path, sizeof(path), "%s/CustomAssociatedPhrases.txt", app->sess.user_dir);
+    if (access(path, F_OK) == 0) {
+        gtk_label_set_text(GTK_LABEL(app->assoc_status), "已載入自訂聯想詞表。");
+    } else {
+        gtk_label_set_text(GTK_LABEL(app->assoc_status), "未使用自訂聯想詞表。");
+    }
+}
+
+static void on_assoc_import(GtkButton *b, gpointer data) {
+    (void)b;
+    PrefsApp *app = (PrefsApp *)data;
+    GtkWidget *dialog = gtk_file_chooser_dialog_new("匯入自訂聯想詞表", GTK_WINDOW(app->window),
+                                                    GTK_FILE_CHOOSER_ACTION_OPEN,
+                                                    "取消", GTK_RESPONSE_CANCEL, "匯入", GTK_RESPONSE_ACCEPT, NULL);
+    if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
+        char *path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
+        char dest[4200];
+        snprintf(dest, sizeof(dest), "%s/CustomAssociatedPhrases.txt", app->sess.user_dir);
+        FILE *in = fopen(path, "rb");
+        FILE *out = in ? fopen(dest, "wb") : NULL;
+        if (in && out) {
+            char buf[8192];
+            size_t n;
+            while ((n = fread(buf, 1, sizeof(buf), in)) > 0) fwrite(buf, 1, n, out);
+            gtk_label_set_text(GTK_LABEL(app->status), "已匯入自訂聯想詞表。按套用後生效。");
+            mark_dirty(app);
+        } else {
+            gtk_label_set_text(GTK_LABEL(app->error), "無法匯入自訂聯想詞表。");
+        }
+        if (in) fclose(in);
+        if (out) fclose(out);
+        g_free(path);
+        refresh_assoc_status(app);
+    }
+    gtk_widget_destroy(dialog);
+}
+
+static void on_assoc_reset(GtkButton *b, gpointer data) {
+    (void)b;
+    PrefsApp *app = (PrefsApp *)data;
+    char dest[4200];
+    snprintf(dest, sizeof(dest), "%s/CustomAssociatedPhrases.txt", app->sess.user_dir);
+    unlink(dest);
+    refresh_assoc_status(app);
+    mark_dirty(app);
+}
+
 static void refresh_snip_items(PrefsApp *app) {
     gtk_list_store_clear(GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(app->snip_items))));
     if (app->snip_sel < 0 || app->snip_sel >= app->snip_count) {
@@ -1057,6 +1161,16 @@ static GtkWidget *build_general(PrefsApp *app) {
     app->ctrl_backslash = check("使用 Ctrl+\\ 循環切換輸入法", app);
     gtk_box_pack_start(GTK_BOX(box), app->simplified, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->assoc, FALSE, FALSE, 0);
+    GtkWidget *assoc_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *assoc_imp = gtk_button_new_with_label("匯入聯想詞表…");
+    GtkWidget *assoc_rst = gtk_button_new_with_label("重設聯想詞表");
+    app->assoc_status = gtk_label_new("");
+    g_signal_connect(assoc_imp, "clicked", G_CALLBACK(on_assoc_import), app);
+    g_signal_connect(assoc_rst, "clicked", G_CALLBACK(on_assoc_reset), app);
+    gtk_box_pack_start(GTK_BOX(assoc_row), assoc_imp, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(assoc_row), assoc_rst, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(assoc_row), app->assoc_status, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(box), assoc_row, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->ignore_shift, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->caps_lock, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->ctrl_backslash, FALSE, FALSE, 0);
@@ -1313,14 +1427,23 @@ static GtkWidget *build_phrases(PrefsApp *app) {
     GtkWidget *add = gtk_button_new_with_label("加入");
     GtkWidget *del = gtk_button_new_with_label("刪除");
     GtkWidget *ex = gtk_button_new_with_label("排除");
+    GtkWidget *imp = gtk_button_new_with_label("匯入詞庫…");
+    GtkWidget *exp = gtk_button_new_with_label("匯出詞庫…");
+    GtkWidget *restore = gtk_button_new_with_label("恢復排除");
     g_signal_connect(add, "clicked", G_CALLBACK(on_phrase_add), app);
     g_signal_connect(del, "clicked", G_CALLBACK(on_phrase_del), app);
     g_signal_connect(ex, "clicked", G_CALLBACK(on_excl_add), app);
+    g_signal_connect(imp, "clicked", G_CALLBACK(on_phrase_import), app);
+    g_signal_connect(exp, "clicked", G_CALLBACK(on_phrase_export), app);
+    g_signal_connect(restore, "clicked", G_CALLBACK(on_excl_restore), app);
     gtk_box_pack_start(GTK_BOX(row), app->phrase_text, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(row), app->phrase_reading, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(row), add, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(row), del, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(row), ex, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(row), imp, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(row), exp, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(row), restore, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), row, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), gtk_label_new("已排除詞彙"), FALSE, FALSE, 0);
     app->excl_list = tree2("詞彙", "讀音");
@@ -1474,6 +1597,7 @@ int main(int argc, char **argv) {
 
     load_all(&app);
     load_cj_pane(&app);
+    refresh_assoc_status(&app);
     gtk_widget_show_all(app.window);
     gtk_widget_set_visible(app.stroke_box, app.generic_count && !strcmp(app.generic_ids[app.generic_sel], "Generic-stroke5-cin"));
     gtk_main();

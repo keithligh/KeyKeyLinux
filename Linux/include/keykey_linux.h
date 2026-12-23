@@ -29,6 +29,9 @@ typedef struct {
     char *selection_keys;
     char *tool_tip_text;
     char *candidate_header;
+    int candidate_in_control;
+    uint32_t reading_start_utf16;
+    uint32_t reading_length_utf16;
     int open_symbol_window;
     int open_punctuation_keyboard;
 } KkSnapshot;
@@ -83,6 +86,7 @@ typedef struct {
     int full_width;
     int shift_down;
     int shift_used;
+    int64_t shift_down_us;
 } KkLinuxSession;
 
 void kk_snapshot_init(KkSnapshot *snap);
@@ -145,6 +149,9 @@ int  kk_linux_phrase_count(KkLinuxSession *sess);
 int  kk_linux_phrase_row(KkLinuxSession *sess, int index, char **phrase, char **reading);
 int  kk_linux_phrase_add(KkLinuxSession *sess, const char *phrase, const char *reading);
 int  kk_linux_phrase_delete(KkLinuxSession *sess, int index);
+int  kk_linux_phrase_import(KkLinuxSession *sess, const char *path);
+int  kk_linux_phrase_export(KkLinuxSession *sess, const char *path);
+char *kk_linux_phrase_reading_for_char(KkLinuxSession *sess, const char *ch);
 int  kk_linux_exclusion_count(KkLinuxSession *sess);
 int  kk_linux_exclusion_row(KkLinuxSession *sess, int index, char **phrase, char **reading);
 int  kk_linux_exclusion_add(KkLinuxSession *sess, const char *phrase, const char *reading);

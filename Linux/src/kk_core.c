@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 /* X11 / GDK / IBus keyvals used by the translator. */
@@ -219,9 +220,9 @@ int kk_snapshot_decode(KkBytes bytes, KkSnapshot *out) {
     out->selection_keys = wire_str(&w);
     free(out->tool_tip_text);
     out->tool_tip_text = wire_str(&w);
-    uint32_t r0 = 0, r1 = 0;
-    if (!wire_u32(&w, &r0) || !wire_u32(&w, &r1)) goto done;
+    if (!wire_u32(&w, &out->reading_start_utf16) || !wire_u32(&w, &out->reading_length_utf16)) goto done;
     if (!wire_u8(&w, &b)) goto done;
+    out->candidate_in_control = b != 0;
     free(out->candidate_header);
     out->candidate_header = wire_str(&w);
 done:
@@ -483,11 +484,16 @@ void kk_linux_handle_key(KkLinuxSession *sess,
     }
 
     if (keyval == XK_SHIFT_L || keyval == XK_SHIFT_R) {
+        struct timeval tv;
+        gettimeofday(&tv, NULL);
+        int64_t now_us = (int64_t)tv.tv_sec * 1000000 + tv.tv_usec;
         if (!is_release) {
             sess->shift_down = 1;
             sess->shift_used = 0;
+            sess->shift_down_us = now_us;
         } else if (sess->shift_down && !sess->shift_used && !appearance.ignore_shift_toggle &&
-                   !appearance.caps_lock_alphanumeric) {
+                   !appearance.caps_lock_alphanumeric &&
+                   (now_us - sess->shift_down_us) < 300000) {
             sess->alphanumeric = !sess->alphanumeric;
             out->handled = 1;
             out->state_changed = 1;
@@ -553,13 +559,24 @@ void kk_linux_handle_key(KkLinuxSession *sess,
         out->state_changed = 1;
         return;
     }
-    if (ctrl && alt && key_matches_shortcut(keyval, appearance.repeat_last_commit_text_key)) {
+    if (ctrl && alt && key_matches_shortcut(keyval, appearance.repeat_last_commit_text_key) && !composing) {
         kk_linux_repeat_last(sess, out);
         out->handled = 1;
         return;
     }
 
     if (sess->alphanumeric && !composing) {
+        if (appearance.caps_lock_alphanumeric && (state & ST_LOCK) && !ctrl && !alt &&
+            ((keyval >= 'a' && keyval <= 'z') || (keyval >= 'A' && keyval <= 'Z'))) {
+            char ch = (char)keyval;
+            if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
+            if (!shift) ch = (char)(ch - 'A' + 'a');
+            char text[2] = { ch, 0 };
+            free(out->committed_text);
+            out->committed_text = strdup(text);
+            out->handled = 1;
+            return;
+        }
         if (sess->full_width && !ctrl && !alt) {
             if (keyval == ' ') {
                 free(out->committed_text);
@@ -1080,6 +1097,26 @@ int kk_linux_phrase_delete(KkLinuxSession *sess, int index) {
     char path[4200];
     kk_linux_phrase_db_path(sess, path, sizeof(path));
     return kk_phrase_delete_row((const uint8_t *)path, strlen(path), index);
+}
+
+int kk_linux_phrase_import(KkLinuxSession *sess, const char *path) {
+    char db[4200];
+    kk_linux_phrase_db_path(sess, db, sizeof(db));
+    return kk_phrase_import_file((const uint8_t *)db, strlen(db), (const uint8_t *)path, strlen(path));
+}
+
+int kk_linux_phrase_export(KkLinuxSession *sess, const char *path) {
+    char db[4200];
+    kk_linux_phrase_db_path(sess, db, sizeof(db));
+    return kk_phrase_export_file((const uint8_t *)db, strlen(db), (const uint8_t *)path, strlen(path));
+}
+
+char *kk_linux_phrase_reading_for_char(KkLinuxSession *sess, const char *ch) {
+    char sys[4200];
+    snprintf(sys, sizeof(sys), "%s/Databases/KeyKey.db", sess->data_dir);
+    return kk_bytes_to_cstr(kk_phrase_get_readings_for_char(
+        (const uint8_t *)sys, strlen(sys),
+        (const uint8_t *)ch, strlen(ch)));
 }
 
 int kk_linux_exclusion_count(KkLinuxSession *sess) {
