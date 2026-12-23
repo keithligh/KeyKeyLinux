@@ -676,6 +676,26 @@ int main(int argc, char **argv) {
                 return 1;
             }
         }
+        {
+            KkPlist *canto = kk_linux_plist_open(&sess, "SmartCantonese");
+            kk_linux_plist_set(canto, "CandidateSelectionKeys", "1234567890abcdefghijklmnopqrstuvwxyzABCD");
+            kk_linux_plist_write(canto);
+            kk_linux_plist_close(canto);
+            kk_linux_set_primary_im(&sess, "SmartCantonese");
+            kk_linux_reload(&sess);
+            kk_session_clear(sess.session);
+            kk_session_activate(sess.session, sess.runtime);
+            kk_linux_handle_key(&sess, 'n', 0, 0, &snap);
+            kk_linux_handle_key(&sess, 'e', 0, 0, &snap);
+            kk_linux_handle_key(&sess, 'i', 0, 0, &snap);
+            if (snap.candidate_count <= 32 || !snap.selection_keys || strlen(snap.selection_keys) < 40) {
+                fprintf(stderr, "parity-selftest: candidate page stayed capped (count=%u keys=%s)\n",
+                        snap.candidate_count, snap.selection_keys ? snap.selection_keys : "");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);

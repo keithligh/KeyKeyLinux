@@ -84,15 +84,16 @@ struct KkUiHost {
     KkSymbolCategory *cats;
     int cat_count;
     char cand_header[256];
-    char cand_text[32][160];
-    char cand_keys[40];
+    char (*cand_text)[160];
+    char *cand_keys;
     int cand_count;
+    int cand_cap;
     int cand_hi;
     int cand_locked;
     int cand_horizontal;
     int cand_page;
     int cand_pages;
-    Rect cand_rects[32];
+    Rect *cand_rects;
     Rect cand_prev, cand_next;
     Rect bar_im, bar_alpha, bar_width, bar_simp, bar_sym, bar_kbd, bar_gear;
     char buffer_text[512];
@@ -627,7 +628,7 @@ static void format_selection_key(const char *raw, char *out, size_t out_len) {
 
 static void candidate_key_label(KkUiHost *ui, int index, char *out, size_t out_len) {
     char raw[8];
-    if (selection_key_at(ui->cand_keys, index, raw, sizeof(raw))) {
+    if (ui->cand_keys && selection_key_at(ui->cand_keys, index, raw, sizeof(raw))) {
         format_selection_key(raw, out, out_len);
     } else {
         snprintf(out, out_len, "%d", index < 9 ? index + 1 : 0);
@@ -1211,12 +1212,37 @@ static gboolean on_cand_press(GtkWidget *widget, GdkEventButton *event, gpointer
     return TRUE;
 }
 
+static int ensure_candidate_cap(KkUiHost *ui, int need) {
+    if (need <= ui->cand_cap) return 1;
+    int next = ui->cand_cap ? ui->cand_cap * 2 : 16;
+    while (next < need) next *= 2;
+    char (*text)[160] = (char (*)[160])realloc(ui->cand_text, (size_t)next * sizeof(*text));
+    Rect *rects = (Rect *)realloc(ui->cand_rects, (size_t)next * sizeof(Rect));
+    if (!text || !rects) {
+        if (text) ui->cand_text = text;
+        if (rects) ui->cand_rects = rects;
+        return 0;
+    }
+    ui->cand_text = text;
+    ui->cand_rects = rects;
+    ui->cand_cap = next;
+    return 1;
+}
+
 static void store_candidates(KkUiHost *ui, const KkSnapshot *snap) {
+    const char *keys = snap->selection_keys && snap->selection_keys[0] ? snap->selection_keys : "1234567890";
+    size_t key_len = strlen(keys);
+    char *grown_keys = (char *)realloc(ui->cand_keys, key_len + 1);
     snprintf(ui->cand_header, sizeof(ui->cand_header), "%s",
              snap->candidate_header ? snap->candidate_header : "");
-    snprintf(ui->cand_keys, sizeof(ui->cand_keys), "%s",
-             snap->selection_keys && snap->selection_keys[0] ? snap->selection_keys : "1234567890");
-    ui->cand_count = snap->candidate_count > 32 ? 32 : (int)snap->candidate_count;
+    if (grown_keys) {
+        ui->cand_keys = grown_keys;
+        memcpy(ui->cand_keys, keys, key_len + 1);
+    }
+    ui->cand_count = (int)snap->candidate_count;
+    if (!ensure_candidate_cap(ui, ui->cand_count > 0 ? ui->cand_count : 1)) {
+        ui->cand_count = ui->cand_cap;
+    }
     ui->cand_hi = (int)snap->highlighted_candidate_index;
     ui->cand_locked = snap->candidate_in_control;
     ui->cand_horizontal = snap->candidate_horizontal;
@@ -1224,7 +1250,7 @@ static void store_candidates(KkUiHost *ui, const KkSnapshot *snap) {
     ui->cand_pages = snap->page_count ? (int)snap->page_count : 1;
     for (int i = 0; i < ui->cand_count; i++) {
         snprintf(ui->cand_text[i], sizeof(ui->cand_text[i]), "%s",
-                 snap->candidates[i] ? snap->candidates[i] : "");
+                 snap->candidates && snap->candidates[i] ? snap->candidates[i] : "");
     }
     int w = 120, h = 40;
     layout_candidates(ui, &w, &h);
@@ -1727,6 +1753,9 @@ void kk_ui_destroy(KkUiHost *ui) {
     if (ui->tooltip_id) g_source_remove(ui->tooltip_id);
     kk_linux_symbol_categories_free(ui->cats, ui->cat_count);
     free(ui->symbol_rects);
+    free(ui->cand_text);
+    free(ui->cand_rects);
+    free(ui->cand_keys);
     gtk_widget_destroy(ui->bar);
     gtk_widget_destroy(ui->cand);
     gtk_widget_destroy(ui->buffer);
