@@ -1,0 +1,5 @@
+/EngineRust/target/
+/build/
+/dist/
+*.o
+.DS_Store

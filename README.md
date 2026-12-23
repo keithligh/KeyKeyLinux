@@ -1,0 +1,88 @@
+<div align="center">
+  <h1>KeyKey for Ubuntu</h1>
+  <p>
+    <strong>經典 KeyKey 打字靈魂，移植到 Ubuntu。</strong><br />
+    以<strong>粵語輸入優先</strong>的全套<strong>繁體中文輸入法</strong>：連續整句<strong>智慧粵語</strong>、速成／倉頡（5代與3代）、五筆畫、好打／傳統注音，以及自訂 <code>.cin</code> 碼表。<br />
+    <sub>The classic KeyKey typing soul, ported to Ubuntu. Cantonese-first Traditional Chinese IME.</sub>
+  </p>
+  <p>
+    姊妹專案：
+    <a href="https://github.com/keithligh/KeyKeyMac">KeyKeyMac</a>
+    ·
+    <a href="https://github.com/keithligh/KeyKeyWin">KeyKeyWin</a>
+    ·
+    <a href="README.en.md">English</a>
+  </p>
+</div>
+
+## 這是什麼
+
+KeyKey for Ubuntu 共用 KeyKeyMac / KeyKeyWin 的純 Rust 語言引擎與 `KeyKeyLexicon.klm` 詞庫，並以 Ubuntu 內建的 **IBus + GTK 3** 做成原生桌面輸入法。打字全程離線。
+
+預設輸入法是 **智慧粵語（新耶魯）**。可隨時切換鬆馳粵拼、新耶魯單字碼表、速成／倉頡、五筆畫與注音。
+
+## 安裝需求
+
+Ubuntu 24.04 或相容版本，以及：
+
+```bash
+sudo apt-get install -y build-essential pkg-config cargo \
+  libgtk-3-dev libibus-1.0-dev ibus libsqlite3-dev libicu-dev \
+  fonts-noto-cjk
+```
+
+## 從原始碼編譯與安裝
+
+```bash
+# 編譯
+./Tools/build-linux.sh
+
+# 使用者安裝（預設 ~/.local，不必 root）
+./Packaging/ubuntu/install.sh
+
+# 系統安裝
+./Packaging/ubuntu/install.sh --system
+```
+
+安裝後：
+
+1. 開啟 **設定 → 鍵盤 → 輸入來源 → + → 中文（香港）／其他 → KeyKey**。安裝程式會把 IBus 元件寫入 `/usr/share/ibus/component/keykey.xml`。若清單尚未出現，先登出再登入，或執行 `ibus restart`。
+2. 用 Ubuntu 預設的 **Super+Space** 切換到 KeyKey。
+3. 也可先開 **KeyKey 打字練習**（`keykey-pad`）直接試打，不必先改系統輸入來源。
+
+## 試打
+
+| 輸入 | 結果 |
+| :--- | :--- |
+| `mgoi` + 空白鍵 | 唔該 |
+| `neihou` + 空白鍵 | 你好 |
+| `hai` + 空白鍵 | 係 |
+| 鬆馳粵拼 `ngo` + `1` | 我 |
+| 倉頡五代 `a` + 空白鍵 + `1` | 日 |
+
+常用快捷鍵：
+
+| 快捷鍵 | 功能 |
+| :--- | :--- |
+| `Ctrl+\` | 循環切換 KeyKey 輸入法 |
+| `1–9, 0` | 選取候選字 |
+| 空白鍵 | 送出首選（智慧粵語預設） |
+| `Shift+空白鍵` | 全形／半形 |
+| `Ctrl+Alt+,` | 標點鍵盤 |
+| `Ctrl+Alt+.` | 符號表 |
+
+個人詞庫與 `.plist` 設定放在 `~/.local/share/KeyKey`，格式與 Windows / macOS 版相容。
+
+## 解除安裝
+
+```bash
+./Packaging/ubuntu/uninstall.sh
+# 若要一併清除個人詞庫：
+./Packaging/ubuntu/uninstall.sh --purge-user-data
+```
+
+## 授權
+
+MIT License。詞庫與碼表授權見 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+
+KeyKey for Ubuntu 由 Keith Li 創作，與 Yahoo 並無隸屬關係。
