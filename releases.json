@@ -3,9 +3,9 @@
   "services": [
     {
       "service": "keykey",
-      "version": "1.0.61",
+      "version": "1.0.62",
       "deploy_config": "releases/keykey-deb.json",
-      "change_plan": "changes/plan-2026-12-24-keykey-1061.json"
+      "change_plan": "changes/plan-2026-12-24-keykey-1062.json"
     }
   ]
 }

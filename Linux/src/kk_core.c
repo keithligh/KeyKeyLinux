@@ -674,7 +674,9 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
 
     if (keyval == ' ' && shift && !ctrl && !alt) {
         if (composing_text) {
-            out->handled = 1;
+            /* KeyKeyMac consumes Shift+Space mid-composition and keeps the live snapshot. */
+            kk_linux_snapshot(sess, 1, out);
+            out->state_changed = 0;
             return;
         }
         dismiss_associated_into(sess, out);

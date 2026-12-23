@@ -240,6 +240,10 @@ static gboolean on_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
         event->keyval != GDK_KEY_Caps_Lock) {
         kk_ui_dismiss_tooltip(app->ui);
     }
+    if (event->type == GDK_KEY_PRESS && app->ui &&
+        kk_ui_dismiss_symbols_on_escape(app->ui, event->keyval)) {
+        return TRUE;
+    }
 
     KkSnapshot snap;
     kk_snapshot_init(&snap);

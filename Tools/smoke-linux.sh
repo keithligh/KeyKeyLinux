@@ -2,7 +2,8 @@
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 export KEYKEY_DATA_DIR="${KEYKEY_DATA_DIR:-$ROOT_DIR}"
-export KEYKEY_USER_DIR="${KEYKEY_USER_DIR:-$(mktemp -d /tmp/keykey-smoke-XXXX)}"
+# Always isolate smoke from leftover GUI profiles such as a NewYale user dir.
+export KEYKEY_USER_DIR="$(mktemp -d /tmp/keykey-smoke-XXXX)"
 CLI="$ROOT_DIR/build/keykey-cli"
 
 fail() { echo "SMOKE FAIL: $*" >&2; exit 1; }
@@ -12,6 +13,20 @@ echo "$ims" | grep -q $'SmartCantonese\t智慧粵語' || fail "SmartCantonese zh
 echo "$ims" | grep -q $'SmartMandarin\t好打注音' || fail "SmartMandarin runtime name mismatch: $ims"
 echo "$ims" | grep -q $'Generic-Relaxhk-cin\t鬆馳耶魯' || fail "RelaxHK zh-HK name mismatch: $ims"
 echo "$ims" | grep -q $'Generic-NewYale-cin\t新耶魯' || fail "NewYale zh-HK name mismatch: $ims"
+
+en_dir="$(mktemp -d /tmp/keykey-en-XXXX)"
+cat > "$en_dir/com.keykeywin.KeyKey.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>UiLanguage</key><string>en</string>
+</dict></plist>
+EOF
+en_ims="$(KEYKEY_USER_DIR="$en_dir" "$CLI" --user-dir "$en_dir" --list-ims)"
+echo "$en_ims" | grep -q $'Generic-Relaxhk-cin\tRelaxHK' || fail "RelaxHK English runtime name mismatch: $en_ims"
+echo "$en_ims" | grep -q $'Generic-NewYale-cin\tNewYale' || fail "NewYale English runtime name mismatch: $en_ims"
+echo "$en_ims" | grep -q $'SmartCantonese\tSmart Cantonese' || fail "SmartCantonese English name mismatch: $en_ims"
+rm -rf "$en_dir"
 
 out="$("$CLI" --keys "mgoi ")"
 echo "$out" | grep -q "committed=唔該" || fail "mgoi did not commit 唔該: $out"

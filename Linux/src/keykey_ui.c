@@ -462,15 +462,11 @@ static GtkWidget *make_float_window(const char *title) {
     return win;
 }
 
+static void window_pixel_size(GtkWidget *win, int *ww, int *wh);
+
 static void clamp_to_monitor(GtkWidget *win, int *x, int *y) {
     int ww = 280, wh = 180;
-    if (gtk_widget_get_realized(win)) gtk_window_get_size(GTK_WINDOW(win), &ww, &wh);
-    else {
-        GtkRequisition req;
-        gtk_widget_get_preferred_size(win, NULL, &req);
-        if (req.width > 1) ww = req.width;
-        if (req.height > 1) wh = req.height;
-    }
+    window_pixel_size(win, &ww, &wh);
     GdkDisplay *display = gdk_display_get_default();
     GdkMonitor *mon = display ? gdk_display_get_monitor_at_point(display, *x, *y) : NULL;
     if (!mon && display) mon = gdk_display_get_primary_monitor(display);
@@ -501,14 +497,13 @@ static void place_toast(KkUiHost *ui) {
 static void window_pixel_size(GtkWidget *win, int *ww, int *wh) {
     *ww = 280;
     *wh = 180;
-    if (gtk_widget_get_realized(win)) {
-        gtk_window_get_size(GTK_WINDOW(win), ww, wh);
-        return;
-    }
     GtkRequisition req;
     gtk_widget_get_preferred_size(win, NULL, &req);
     if (req.width > 1) *ww = req.width;
     if (req.height > 1) *wh = req.height;
+    else if (gtk_widget_get_realized(win)) {
+        gtk_window_get_size(GTK_WINDOW(win), ww, wh);
+    }
 }
 
 static void place_near_caret(KkUiHost *ui, GtkWidget *win, int gap) {
@@ -554,7 +549,7 @@ static void bar_monitor_geo(KkUiHost *ui, int x, int y, GdkRectangle *geo) {
     geo->y = 0;
     geo->width = 1280;
     geo->height = 800;
-    if (mon) gdk_monitor_get_geometry(mon, geo);
+    if (mon) gdk_monitor_get_workarea(mon, geo);
     (void)ui;
 }
 
@@ -1959,6 +1954,12 @@ void kk_ui_toast(KkUiHost *ui, const char *text) {
 
 int kk_ui_symbols_visible(KkUiHost *ui) {
     return ui->symbols && gtk_widget_get_visible(ui->symbols);
+}
+
+int kk_ui_dismiss_symbols_on_escape(KkUiHost *ui, uint32_t keyval) {
+    if (!ui || keyval != GDK_KEY_Escape || !kk_ui_symbols_visible(ui)) return 0;
+    gtk_widget_hide(ui->symbols);
+    return 1;
 }
 
 int kk_ui_punctuation_visible(KkUiHost *ui) {

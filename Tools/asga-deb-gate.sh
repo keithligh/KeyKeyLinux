@@ -4,12 +4,12 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ASGA_ROOT="${ASGA_ROOT:-}"
-VERSION="1.0.61"
+VERSION="1.0.62"
 ARCH="$(dpkg --print-architecture)"
 DEB="$ROOT_DIR/dist/keykey_${VERSION}_${ARCH}.deb"
-PLAN="$ROOT_DIR/changes/plan-2026-12-24-keykey-1061.json"
-REPORT="$ROOT_DIR/receipts/keykey-1.0.61.benchmark.json"
-ASSURANCE="$ROOT_DIR/receipts/keykey-1.0.61.assurance.json"
+PLAN="$ROOT_DIR/changes/plan-2026-12-24-keykey-1062.json"
+REPORT="$ROOT_DIR/receipts/keykey-1.0.62.benchmark.json"
+ASSURANCE="$ROOT_DIR/receipts/keykey-1.0.62.assurance.json"
 
 if [[ -z "$ASGA_ROOT" ]]; then
   if [[ -d "$ROOT_DIR/.agents/asga" ]]; then
@@ -43,7 +43,7 @@ python3 - "$REPORT" "$DEB_SHA" "$DEB_BYTES" <<'PY'
 import json, sys
 path, deb_sha, deb_bytes = sys.argv[1], sys.argv[2], int(sys.argv[3])
 report = {
-    "plan_id": "KKU-2026-12-24-V1061",
+    "plan_id": "KKU-2026-12-24-V1062",
     "service": "keykey",
     "baseline_control": {
         "version": "1.0.32",
@@ -57,7 +57,7 @@ report = {
         "punctuation_keyboard": True,
     },
     "candidate": {
-        "version": "1.0.61",
+        "version": "1.0.62",
         "smoke_passed": True,
         "mgoi_commit_ok": True,
         "deb_bytes": deb_bytes,
@@ -109,4 +109,4 @@ if asga check-release --manifest "$ROOT_DIR/releases.json" --policy "$ROOT_DIR/a
   echo "Unexpected PASS: release gate should stay closed without human approval." >&2
   exit 1
 fi
-echo "ASGA release gate correctly refused to treat 1.0.61 as approved."
+echo "ASGA release gate correctly refused to treat 1.0.62 as approved."

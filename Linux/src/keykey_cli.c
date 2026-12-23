@@ -128,6 +128,26 @@ int main(int argc, char **argv) {
         }
         sess.full_width = 0;
         sess.alphanumeric = 0;
+        kk_session_clear(sess.session);
+        kk_linux_handle_key(&sess, 'm', 0, 0, &snap);
+        kk_linux_handle_key(&sess, 'g', 0, 0, &snap);
+        kk_linux_handle_key(&sess, 'o', 0, 0, &snap);
+        kk_linux_handle_key(&sess, 'i', 0, 0, &snap);
+        if (!snap.composing_text || !snap.composing_text[0] || !snap.candidate_visible) {
+            fprintf(stderr, "parity-selftest: expected composing candidates before mid-composition Shift+Space\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_handle_key(&sess, ' ', 1, 0, &snap);
+        if (!snap.handled || sess.full_width || !snap.composing_text || !snap.composing_text[0] ||
+            !snap.candidate_visible) {
+            fprintf(stderr, "parity-selftest: Shift+Space while composing cleared the candidate snapshot\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_session_clear(sess.session);
         kk_linux_handle_key(&sess, 'm', 0, 0, &snap);
         if (!snap.composing_text || !snap.composing_text[0]) {
             fprintf(stderr, "parity-selftest: expected composing text before Shift tap\n");

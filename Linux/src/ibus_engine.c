@@ -194,6 +194,9 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
     if (!is_release && engine->ui && !pure_mod) {
         kk_ui_dismiss_tooltip(engine->ui);
     }
+    if (!is_release && engine->ui && kk_ui_dismiss_symbols_on_escape(engine->ui, keyval)) {
+        return TRUE;
+    }
     KkSnapshot snap;
     kk_snapshot_init(&snap);
     kk_linux_handle_key_ex(&engine->sess, keyval, keycode, state, is_release, &snap);
