@@ -92,6 +92,7 @@ typedef struct {
     int shift_used;
     int64_t shift_down_us;
     char runtime_error[512];
+    char reload_gen[160];
 } KkLinuxSession;
 
 void kk_snapshot_init(KkSnapshot *snap);
@@ -133,6 +134,8 @@ int  kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err
 
 int  kk_linux_get_appearance(KkLinuxSession *sess, KkAppearance *out);
 void kk_linux_reload(KkLinuxSession *sess);
+void kk_linux_signal_config_reload(const char *user_dir);
+int  kk_linux_check_config_reload(KkLinuxSession *sess, int now);
 void kk_linux_snapshot(KkLinuxSession *sess, int handled, KkSnapshot *out);
 void kk_linux_select_candidate(KkLinuxSession *sess, uint32_t page_local_idx, KkSnapshot *out);
 void kk_linux_change_page(KkLinuxSession *sess, int next_page, KkSnapshot *out);

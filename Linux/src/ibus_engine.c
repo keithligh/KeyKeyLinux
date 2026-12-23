@@ -13,6 +13,7 @@ typedef struct _KeyKeyEngine {
     IBusEngine parent;
     KkLinuxSession sess;
     KkUiHost *ui;
+    GFileMonitor *reload_monitor;
     int ready;
     int secure;
 } KeyKeyEngine;
@@ -232,7 +233,7 @@ static void keykey_engine_disable(IBusEngine *ibus) {
 static void keykey_engine_focus_in(IBusEngine *ibus) {
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
     if (engine->ready) {
-        kk_runtime_check_reload(engine->sess.runtime, 0, 0);
+        kk_linux_check_config_reload(&engine->sess, 0);
         kk_session_activate(engine->sess.session, engine->sess.runtime);
         ensure_ui(engine);
         g_active = engine;
@@ -324,9 +325,32 @@ static void keykey_engine_page_up(IBusEngine *ibus) {
     kk_snapshot_free(&snap);
 }
 
+static void on_reload_marker(GFileMonitor *monitor, GFile *file, GFile *other,
+                             GFileMonitorEvent event, gpointer data) {
+    (void)monitor;
+    (void)file;
+    (void)other;
+    (void)event;
+    KeyKeyEngine *engine = (KeyKeyEngine *)data;
+    if (!engine->ready) return;
+    kk_linux_check_config_reload(&engine->sess, 1);
+    if (engine->ui) kk_ui_refresh_appearance(engine->ui);
+}
+
 static void keykey_engine_init(KeyKeyEngine *engine) {
     engine->ready = kk_linux_session_open(&engine->sess, NULL, NULL) == 0;
     engine->ui = NULL;
+    engine->reload_monitor = NULL;
+    if (engine->ready) {
+        char path[4200];
+        snprintf(path, sizeof(path), "%s/.keykey_reload_gen", engine->sess.user_dir);
+        GFile *file = g_file_new_for_path(path);
+        engine->reload_monitor = g_file_monitor_file(file, G_FILE_MONITOR_NONE, NULL, NULL);
+        g_object_unref(file);
+        if (engine->reload_monitor) {
+            g_signal_connect(engine->reload_monitor, "changed", G_CALLBACK(on_reload_marker), engine);
+        }
+    }
 }
 
 static void keykey_engine_finalize(GObject *object) {
@@ -334,6 +358,11 @@ static void keykey_engine_finalize(GObject *object) {
     if (engine->ui) {
         kk_ui_destroy(engine->ui);
         engine->ui = NULL;
+    }
+    if (engine->reload_monitor) {
+        g_file_monitor_cancel(engine->reload_monitor);
+        g_object_unref(engine->reload_monitor);
+        engine->reload_monitor = NULL;
     }
     if (engine->ready) {
         kk_linux_session_close(&engine->sess);

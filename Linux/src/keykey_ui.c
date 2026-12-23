@@ -129,7 +129,7 @@ static int parse_candidate_color(const char *raw, Rgba *out) {
     out->r = r / 255.0;
     out->g = g / 255.0;
     out->b = b / 255.0;
-    out->a = 1.0;
+    out->a = 0.97;
     return 1;
 }
 
@@ -203,7 +203,7 @@ void kk_draw_appearance_preview(cairo_t *cr, const KkAppearance *appearance, int
     if (font > 32) font = 32;
     char font_desc[32], key_desc[32], header_desc[32];
     snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
-    snprintf(key_desc, sizeof(key_desc), "Monospace Bold %d", font > 12 ? font - 2 : 10);
+    snprintf(key_desc, sizeof(key_desc), "Monospace Semibold %d", font > 12 ? font - 2 : 10);
     snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", font > 12 ? font - 1 : 11);
     rounded_rect(cr, 0.5, 0.5, width - 1, height - 1, 8);
     set_rgba(cr, pal.bg);
@@ -224,7 +224,7 @@ void kk_draw_appearance_preview(cairo_t *cr, const KkAppearance *appearance, int
             int kw = 0, kh = 0, cw = 0, ch = 0;
             measure_text(key, key_desc, &kw, &kh);
             measure_text(cands[i], font_desc, &cw, &ch);
-            int w = kw + cw + 16;
+            int w = kw + cw + 20;
             if (i == 0) {
                 rounded_rect(cr, x, 38, w, font + 10, 5);
                 set_rgba(cr, pal.hi);
@@ -942,7 +942,7 @@ static void layout_candidates(KkUiHost *ui, int *out_w, int *out_h) {
     if (font > 32) font = 32;
     char font_desc[32], key_desc[32], header_desc[32];
     snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
-    snprintf(key_desc, sizeof(key_desc), "Monospace Bold %d", font > 12 ? font - 2 : 10);
+    snprintf(key_desc, sizeof(key_desc), "Monospace Semibold %d", font > 12 ? font - 2 : 10);
     snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", font > 12 ? font - 1 : 11);
     int pad = 8;
     int line_h = font + 10;
@@ -1025,7 +1025,7 @@ static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     if (font < 11) font = 11;
     char font_desc[32], key_desc[32], header_desc[32];
     snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
-    snprintf(key_desc, sizeof(key_desc), "Monospace Bold %d", font > 12 ? font - 2 : 10);
+    snprintf(key_desc, sizeof(key_desc), "Monospace Semibold %d", font > 12 ? font - 2 : 10);
     snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", font > 12 ? font - 1 : 11);
     if (ui->cand_header[0]) {
         int hh = 0, hw = 0;
@@ -1345,6 +1345,7 @@ static void ensure_punct(KkUiHost *ui) {
     gtk_window_set_accept_focus(GTK_WINDOW(ui->punct), FALSE);
     gtk_window_set_type_hint(GTK_WINDOW(ui->punct), GDK_WINDOW_TYPE_HINT_UTILITY);
     gtk_window_set_default_size(GTK_WINDOW(ui->punct), 576, 184);
+    gtk_window_move(GTK_WINDOW(ui->punct), 200, 200);
     g_signal_connect(ui->punct, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete), NULL);
     g_signal_connect(ui->punct, "key-press-event", G_CALLBACK(on_punct_key), ui);
     ui->punct_area = gtk_drawing_area_new();
@@ -1405,14 +1406,14 @@ static gboolean on_symbol_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
         if (idx >= (int)cat->count) break;
         Rect r = ui->symbol_rects[i];
         rounded_rect(cr, r.x, r.y, r.w, r.h, 4);
-        set_rgba(cr, idx == ui->symbol_sel ? pal.hi : pal.pill);
+        set_rgba(cr, pal.pill);
         cairo_fill(cr);
         const char *label = cat->labels[idx] && cat->labels[idx][0] ? cat->labels[idx] : cat->items[idx];
         int tw = 0, th = 0;
         const char *font = cat->is_button_list ? "Sans 14" : "Sans 13";
         measure_text(label, font, &tw, &th);
         double tx = cat->is_button_list ? r.x + (r.w - tw) * 0.5 : r.x + 8;
-        draw_text(cr, label, font, idx == ui->symbol_sel ? pal.hi_fg : pal.fg, tx, r.y + (r.h - th) * 0.5);
+        draw_text(cr, label, font, pal.fg, tx, r.y + (r.h - th) * 0.5);
     }
     return FALSE;
 }
@@ -1425,11 +1426,9 @@ static gboolean on_symbol_press(GtkWidget *widget, GdkEventButton *event, gpoint
     for (int i = 0; i < ui->symbol_visible; i++) {
         if (hit(ui->symbol_rects[i], event->x, event->y)) {
             int idx = i;
-            ui->symbol_sel = idx;
             if (idx < (int)cat->count && ui_can_insert(ui)) {
                 ui->cb.commit_text(ui->cb.user, cat->items[idx]);
             }
-            gtk_widget_queue_draw(ui->symbol_area);
             return TRUE;
         }
     }

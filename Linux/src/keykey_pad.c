@@ -10,6 +10,7 @@
 
 typedef struct {
     KkLinuxSession sess;
+    GFileMonitor *reload_monitor;
     KkUiHost *ui;
     GtkWidget *window;
     GtkWidget *text_view;
@@ -263,6 +264,17 @@ static gboolean on_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
     return handled ? TRUE : FALSE;
 }
 
+static void on_pad_reload(GFileMonitor *monitor, GFile *file, GFile *other,
+                          GFileMonitorEvent event, gpointer data) {
+    (void)monitor;
+    (void)file;
+    (void)other;
+    (void)event;
+    PadApp *app = (PadApp *)data;
+    kk_linux_check_config_reload(&app->sess, 1);
+    if (app->ui) kk_ui_refresh_appearance(app->ui);
+}
+
 static void on_clear(GtkButton *button, gpointer data) {
     (void)button;
     PadApp *app = (PadApp *)data;
@@ -392,6 +404,16 @@ int main(int argc, char **argv) {
     app.ui = kk_ui_create(&app.sess, &cb);
     kk_ui_set_im_active(app.ui, 1);
     kk_ui_set_focused(app.ui, 1);
+    {
+        char path[4200];
+        snprintf(path, sizeof(path), "%s/.keykey_reload_gen", app.sess.user_dir);
+        GFile *file = g_file_new_for_path(path);
+        app.reload_monitor = g_file_monitor_file(file, G_FILE_MONITOR_NONE, NULL, NULL);
+        g_object_unref(file);
+        if (app.reload_monitor) {
+            g_signal_connect(app.reload_monitor, "changed", G_CALLBACK(on_pad_reload), &app);
+        }
+    }
 
     KkSnapshot snap;
     kk_snapshot_init(&snap);

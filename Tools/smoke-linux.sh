@@ -47,6 +47,11 @@ if "$CLI" --parse-assoc "$assoc_bad" >/dev/null 2>&1; then
 fi
 assoc_bad_err="$("$CLI" --parse-assoc "$assoc_bad" 2>&1 || true)"
 echo "$assoc_bad_err" | grep -q "The custom associated-phrase file is empty." || fail "empty associated-phrase import did not use the KeyKeyMac error text"
+assoc_tails="$(mktemp /tmp/keykey-assoc-tails-XXXX)"
+printf '唔\t,,,\n' > "$assoc_tails"
+assoc_tails_err="$("$CLI" --parse-assoc "$assoc_tails" 2>&1 || true)"
+echo "$assoc_tails_err" | grep -q "Line 1 has no continuation tails after the delimiter." || fail "delimiter-only associated-phrase line did not use the KeyKeyMac error text"
+rm -f "$assoc_tails"
 rm -f "$assoc_ok" "$assoc_bad"
 
 "$CLI" --parity-selftest | grep -q "parity-selftest OK" || fail "KeyKeyMac Shift/associated key parity checks failed"

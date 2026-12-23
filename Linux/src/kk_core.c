@@ -596,6 +596,10 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
             keyval = shifted;
         }
     }
+    if (!ctrl && !alt && keycode && (keyval < 0x21 || keyval > 0x7e)) {
+        uint32_t ansi = us_ansi_from_keycode(keycode, shift);
+        if (ansi) keyval = ansi;
+    }
 
     int composing_text = kk_session_is_composing(sess->session);
     int composing = composing_text || kk_session_is_candidate_visible(sess->session);
@@ -614,7 +618,7 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
     }
 
     if (!composing) {
-        kk_runtime_check_reload(sess->runtime, 0, 0);
+        kk_linux_check_config_reload(sess, 0);
         kk_linux_get_appearance(sess, &appearance);
         if (appearance.caps_lock_alphanumeric) {
             sess->alphanumeric = (state & ST_LOCK) ? 1 : 0;
@@ -1363,6 +1367,7 @@ int kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_
     }
     free(decoded);
     kk_runtime_check_reload(sess->runtime, 1, 1);
+    kk_linux_signal_config_reload(sess->user_dir);
     return 0;
 }
 
@@ -1409,6 +1414,7 @@ int kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err,
         return -1;
     }
     kk_runtime_check_reload(sess->runtime, 1, 1);
+    kk_linux_signal_config_reload(sess->user_dir);
     return 0;
 }
 
@@ -1493,6 +1499,48 @@ void kk_linux_reload(KkLinuxSession *sess) {
     if (sess && sess->runtime) {
         kk_runtime_check_reload(sess->runtime, 1, 1);
     }
+}
+
+static void reload_marker_path(const char *user_dir, char *out, size_t out_len) {
+    snprintf(out, out_len, "%s/.keykey_reload_gen", user_dir ? user_dir : "");
+}
+
+void kk_linux_signal_config_reload(const char *user_dir) {
+    if (!user_dir || !user_dir[0]) return;
+    char path[4200];
+    reload_marker_path(user_dir, path, sizeof(path));
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    fprintf(f, "%ld:%ld:%d\n", (long)tv.tv_sec, (long)tv.tv_usec, (int)getpid());
+    fclose(f);
+}
+
+int kk_linux_check_config_reload(KkLinuxSession *sess, int now) {
+    if (!sess || !sess->runtime) return 0;
+    char path[4200];
+    char token[160] = {0};
+    reload_marker_path(sess->user_dir, path, sizeof(path));
+    FILE *f = fopen(path, "r");
+    if (f) {
+        if (fgets(token, sizeof(token), f)) {
+            size_t n = strlen(token);
+            while (n > 0 && (token[n - 1] == '\n' || token[n - 1] == '\r' || token[n - 1] == ' ')) {
+                token[--n] = 0;
+            }
+        }
+        fclose(f);
+    }
+    int signaled = 0;
+    if (token[0] && strcmp(token, sess->reload_gen) != 0) {
+        snprintf(sess->reload_gen, sizeof(sess->reload_gen), "%s", token);
+        signaled = 1;
+    }
+    if (now || signaled) {
+        return kk_runtime_check_reload(sess->runtime, 2, 1);
+    }
+    return kk_runtime_check_reload(sess->runtime, 0, 0);
 }
 
 void kk_linux_snapshot(KkLinuxSession *sess, int handled, KkSnapshot *out) {

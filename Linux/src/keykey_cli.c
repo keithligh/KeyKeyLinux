@@ -261,6 +261,34 @@ int main(int argc, char **argv) {
             kk_linux_session_close(&sess);
             return 1;
         }
+        g = kk_linux_plist_open(&sess, NULL);
+        kk_linux_plist_set_bool(g, "ShouldUseFloatingInputBuffer", 0);
+        kk_linux_plist_write(g);
+        kk_linux_plist_close(g);
+        kk_linux_signal_config_reload(sess.user_dir);
+        if (!kk_linux_check_config_reload(&sess, 1)) {
+            fprintf(stderr, "parity-selftest: reload marker did not refresh Preferences\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        if (kk_linux_get_appearance(&sess, &appearance) != 0 || appearance.use_floating_input_buffer) {
+            fprintf(stderr, "parity-selftest: signaled reload left floating buffer enabled\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        sess.alphanumeric = 0;
+        sess.full_width = 0;
+        kk_session_clear(sess.session);
+        kk_session_activate(sess.session, sess.runtime);
+        kk_linux_handle_key_ex(&sess, 0, 38, 0, 0, &snap);
+        if (!snap.handled || !snap.composing_text || !snap.composing_text[0]) {
+            fprintf(stderr, "parity-selftest: non-ASCII keyval did not fall back to the US-ANSI key\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);

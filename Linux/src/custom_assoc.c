@@ -216,7 +216,7 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
     AssocHead *table = (AssocHead *)calloc(ASSOC_MAX_HEADS, sizeof(AssocHead));
     if (!table) {
         free(text);
-        snprintf(err, err_len, "記憶體不足。");
+        snprintf(err, err_len, "Out of memory.");
         return -1;
     }
     int head_count = 0;
@@ -278,9 +278,11 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
                 return -1;
             }
             const char *p = after;
+            int saw_tail = 0;
             while (*p) {
                 while (*p && tail_sep_len(p)) p += tail_sep_len(p);
                 if (!*p) break;
+                saw_tail = 1;
                 const char *tok = p;
                 while (*p && !tail_sep_len(p)) {
                     int len = utf8_len((unsigned char)*p);
@@ -307,6 +309,12 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
                     free(text);
                     return -1;
                 }
+            }
+            if (!saw_tail) {
+                snprintf(err, err_len, "Line %d has no valid continuation tails.", line_no);
+                free(table);
+                free(text);
+                return -1;
             }
         } else {
             for (const char *p = after; *p; ) {
@@ -343,7 +351,7 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
     if (!out) {
         free(table);
         free(text);
-        snprintf(err, err_len, "記憶體不足。");
+        snprintf(err, err_len, "Out of memory.");
         return -1;
     }
     out[0] = 0;

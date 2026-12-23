@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.34"
+#define KEYKEY_APP_VERSION "1.0.35"
 
 typedef struct {
     char name[128];
@@ -1538,6 +1538,7 @@ static int save_all(PrefsApp *app) {
         return 0;
     }
     kk_linux_reload(&app->sess);
+    kk_linux_signal_config_reload(app->sess.user_dir);
     app->dirty = 0;
     if (app->apply_btn) {
         gtk_widget_set_sensitive(app->apply_btn, FALSE);
@@ -2106,6 +2107,7 @@ static void on_phrase_add(GtkButton *b, gpointer data) {
     gtk_entry_set_text(GTK_ENTRY(app->phrase_text), "");
     gtk_entry_set_text(GTK_ENTRY(app->phrase_reading), "");
     refresh_phrases(app);
+    kk_linux_signal_config_reload(app->sess.user_dir);
 }
 
 static void on_phrase_edit(GtkButton *b, gpointer data) {
@@ -2186,6 +2188,7 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
         snprintf(updated, sizeof(updated), prefs_t(app, "已更新詞彙：%s", "已更新词汇：%s", "Updated phrase: %s"), phrase);
         set_phrase_status(app, updated);
         refresh_phrases(app);
+        kk_linux_signal_config_reload(app->sess.user_dir);
         break;
     }
     gtk_widget_destroy(dialog);
@@ -2204,6 +2207,7 @@ static void on_phrase_del(GtkButton *b, gpointer data) {
     gtk_tree_model_get(model, &iter, 2, &idx, -1);
     kk_linux_phrase_delete(&app->sess, idx);
     refresh_phrases(app);
+    kk_linux_signal_config_reload(app->sess.user_dir);
 }
 
 static void on_excl_manage(GtkButton *b, gpointer data) {
@@ -2236,6 +2240,7 @@ static void on_excl_restore(GtkButton *b, gpointer data) {
     const char *reading = (const char *)g_object_get_data(G_OBJECT(b), "kk-reading");
     if (phrase && phrase[0]) {
         kk_linux_exclusion_remove(&app->sess, phrase, reading ? reading : "");
+        kk_linux_signal_config_reload(app->sess.user_dir);
     }
     refresh_phrases(app);
 }
@@ -2256,6 +2261,7 @@ static void on_phrase_import(GtkButton *b, gpointer data) {
         g_free(path);
         refresh_phrases(app);
         kk_linux_reload(&app->sess);
+        kk_linux_signal_config_reload(app->sess.user_dir);
     }
     gtk_widget_destroy(dialog);
 }
@@ -3556,7 +3562,10 @@ static void finish_verified_download(PrefsApp *app, const char *sums_path, const
         fclose(sf);
     }
     if (!expected[0]) {
-        set_update_failed(app, prefs_t(app, "SHA256SUMS.txt 沒有這個安裝檔的雜湊。", "SHA256SUMS.txt 没有这个安装包的哈希。", "SHA256SUMS.txt has no hash for this installer."));
+        char missing[320];
+        snprintf(missing, sizeof(missing), "SHA256SUMS.txt does not contain checksum for %s.",
+                 app->asset_name[0] ? app->asset_name : "installer");
+        set_update_failed(app, missing);
         unlink(sums_path);
         unlink(deb_path);
         return;
@@ -3607,7 +3616,7 @@ static void apply_release_json(PrefsApp *app, const char *out) {
     extract_json_string_after(out, "\"tag_name\"", latest, sizeof(latest));
     extract_json_string_after(out, "\"html_url\"", app->release_url, sizeof(app->release_url));
     if (!latest[0]) {
-        set_update_failed(app, prefs_t(app, "未能讀取版本資料。", "未能读取版本资料。", "Unable to read version information."));
+        set_update_failed(app, "Invalid release metadata.");
         return;
     }
     const char *ver = latest[0] == 'v' || latest[0] == 'V' ? latest + 1 : latest;
@@ -3655,8 +3664,8 @@ static void on_update_child(GPid pid, gint status, gpointer data) {
     set_update_idle_controls(app);
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
         set_update_failed(app, downloading
-            ? prefs_t(app, "下載失敗。", "下载失败。", "Download failed.")
-            : prefs_t(app, "無法連線 GitHub Releases。", "无法连线 GitHub Releases。", "Unable to reach GitHub Releases."));
+            ? "Installer download failed or exceeded size cap."
+            : "Unable to reach GitHub Releases.");
         unlink(job->json_path);
         unlink(job->sums_path);
         unlink(job->deb_path);
@@ -3668,7 +3677,7 @@ static void on_update_child(GPid pid, gint status, gpointer data) {
     } else {
         gchar *out = NULL;
         if (!g_file_get_contents(job->json_path, &out, NULL, NULL) || !out) {
-            set_update_failed(app, prefs_t(app, "未能讀取版本資料。", "未能读取版本资料。", "Unable to read version information."));
+            set_update_failed(app, "Invalid release metadata.");
         } else {
             apply_release_json(app, out);
             g_free(out);
@@ -4162,6 +4171,8 @@ int main(int argc, char **argv) {
             refresh_generic_list(&app);
             fill_reverse_combo(&app);
             select_generic_from_cin_path(&app, import_cin);
+        } else if (app.generic_error) {
+            gtk_label_set_text(GTK_LABEL(app.generic_error), err);
         } else {
             set_prefs_error(&app, err);
         }
