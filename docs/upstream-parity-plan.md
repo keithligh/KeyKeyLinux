@@ -54,7 +54,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | Floating input buffer | used when `ShouldUseFloatingInputBuffer`; font `max(13, min(32, candidateFontSize))` | present: drawn text, underline, and caret |
 | Reverse-lookup tooltip | 10 s, dismiss on next key or click; font `max(12, min(22, candidateFontSize - 1))` | present: floating-bar 中/英, 半/全, and 繁/簡 clicks keep the tooltip, matching Mac |
 | Mode toast | 750 ms, only if `ShouldUseNotifyWindow` | present: shown only while a text field is focused, matching Mac |
-| Symbol table | 380×270, category popup, 8-column 38×32 grid or 26 px list, last page remembered | present |
+| Symbol table | 380×270, category popup, 8-column 38×32 grid or 26 px list, last page remembered | present: closing and reopening restores the last category |
 | Punctuation keyboard | 576×184, Mac 4×13 QWERTY map from `PunctuationKeyboardPanel.swift` | present |
 | Gear menu | methods, mode, width, simplified, symbols, keyboard, reverse lookup, floating bar, updates, preferences | present: idle menu omits mode, width, symbols, keyboard, and reverse lookup when no text field is focused |
 
@@ -88,7 +88,7 @@ Ubuntu: present. `.cin` open-with is registered. Built-in tables have no `內建
 ### Appearance
 Orientation, theme Auto/Light/Dark/Classic, font size 10–32, named color presets plus hex, live candidate preview, floating bar, transparent bar, floating buffer, punctuation follows cursor, 750 ms toast, error sound, live typing sandbox.
 
-Ubuntu: present. Candidate font size is clamped to the Mac `11...32` range. The sandbox is a normal text field, matching the Mac `TextField`. When settings are dirty, the Mac Apply Now bar appears above the sandbox with the orange info icon. When KeyKey is the active IBus input source, typing goes through KeyKey. Apply normalizes candidate colors and removes legacy `BackgroundColor` / `TextColor`, matching Mac. A custom highlight, background, or text hex updates the preset combo to the Mac `自訂 (#RRGGBB)` row. Changing the UI language keeps the sandbox text, matching Mac. Apply while a composition is open refreshes the candidate panel, floating buffer, and inline preedit.
+Ubuntu: present. Candidate font size is clamped to the Mac `11...32` range. The vertical live preview highlight row uses the Mac `max(180, fontSize * 7.5)` width. The sandbox is a normal text field, matching the Mac `TextField`. When settings are dirty, the Mac Apply Now bar appears above the sandbox with the orange info icon. When KeyKey is the active IBus input source, typing goes through KeyKey. Apply normalizes candidate colors and removes legacy `BackgroundColor` / `TextColor`, matching Mac. A custom highlight, background, or text hex updates the preset combo to the Mac `自訂 (#RRGGBB)` row. Changing the UI language keeps the sandbox text, matching Mac. Apply while a composition is open refreshes the candidate panel, floating buffer, and inline preedit.
 
 ### Phrases
 Filter, Cantonese/Phonetic reading mode, autofill from lexicon (`@CANTO_SCHEME:scheme:char` in Cantonese mode), add with scheme-prefix normalization, reject retired `粵簡:` / `ca:`, edit selected reading, delete, import, export, exclusions restore.
@@ -103,9 +103,9 @@ Ubuntu: present. Custom categories appear above built-in categories, built-in ro
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.54` version. Changing the UI language keeps the current update status, matching Mac. About notices and the View Notices button share one horizontal row, matching Mac, and a release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key.
+Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.55` version. Changing the UI language keeps the current update status and retranslates it, matching Mac. About notices and the View Notices button share one horizontal row, matching Mac, and a release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key.
 
-Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escape cancels, Return confirms OK, `--tab`, `--import-cin`. A divider sits under the nine-tab strip, matching Mac. Save failures show the Mac red banner above the footer. Stepper labels include the live value once, matching Mac, including `候選字體大小： N pt`. Scrolling a Preferences page leaves combo values unchanged, matching Mac pickers.
+Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escape cancels, Return confirms OK, `--tab`, `--import-cin`. A divider sits under the nine-tab strip and above the footer, matching Mac. Save failures show the Mac red banner above the footer. Stepper labels include the live value once, matching Mac, including `候選字體大小： N pt`. Scrolling a Preferences page leaves combo values unchanged, matching Mac pickers.
 
 ## 5. Install, privacy, packaging
 

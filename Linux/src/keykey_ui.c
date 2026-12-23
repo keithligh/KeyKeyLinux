@@ -275,7 +275,10 @@ void kk_draw_appearance_preview(cairo_t *cr, const KkAppearance *appearance, int
             snprintf(key, sizeof(key), "%d", i + 1);
             int y = 38 + i * (font + 12);
             if (i == 0) {
-                rounded_rect(cr, 8, y, 180, font + 8, 5);
+                int row_w = font * 75 / 10;
+                if (row_w < 180) row_w = 180;
+                if (row_w > width - 16) row_w = width - 16;
+                rounded_rect(cr, 8, y, row_w, font + 8, 5);
                 set_rgba(cr, pal.hi);
                 cairo_fill(cr);
             }
@@ -1555,6 +1558,9 @@ static void on_symbol_cat(GtkComboBox *combo, gpointer data) {
     kk_linux_plist_set(plist, "LastSymbolTablePage", buf);
     kk_linux_plist_write(plist);
     kk_linux_plist_close(plist);
+    kk_linux_signal_config_reload(ui->sess->user_dir);
+    kk_linux_check_config_reload(ui->sess, 1);
+    ui->appearance.last_symbol_table_page = page;
 }
 
 static gboolean on_symbols_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
@@ -1597,17 +1603,29 @@ static void ensure_symbols(KkUiHost *ui) {
 
 static void reload_symbols(KkUiHost *ui) {
     ensure_symbols(ui);
+    kk_linux_check_config_reload(ui->sess, 1);
+    kk_linux_get_appearance(ui->sess, &ui->appearance);
     kk_linux_symbol_categories_free(ui->cats, ui->cat_count);
     ui->cats = NULL;
     ui->cat_count = 0;
     kk_linux_symbol_categories(ui->sess, &ui->cats, &ui->cat_count);
+    g_signal_handlers_block_by_func(ui->symbol_combo, G_CALLBACK(on_symbol_cat), ui);
     gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(ui->symbol_combo));
     for (int i = 0; i < ui->cat_count; i++) {
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ui->symbol_combo), ui->cats[i].name);
     }
     int page = ui->appearance.last_symbol_table_page;
+    {
+        KkPlist *plist = kk_linux_plist_open(ui->sess, NULL);
+        char *saved = kk_linux_plist_get(plist, "LastSymbolTablePage", NULL);
+        if (saved && saved[0]) page = atoi(saved);
+        free(saved);
+        kk_linux_plist_close(plist);
+    }
     if (page < 0 || page >= ui->cat_count) page = 0;
     gtk_combo_box_set_active(GTK_COMBO_BOX(ui->symbol_combo), page);
+    g_signal_handlers_unblock_by_func(ui->symbol_combo, G_CALLBACK(on_symbol_cat), ui);
+    ui->appearance.last_symbol_table_page = page;
     ui->symbol_sel = 0;
     layout_symbols(ui);
 }

@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.54"
+#define KEYKEY_APP_VERSION "1.0.55"
 
 typedef struct {
     char name[128];
@@ -199,6 +199,8 @@ typedef struct {
     GtkWidget *cancel_update_btn;
     GPid update_pid;
     int update_busy;
+    int update_kind;
+    char update_detail[320];
     char latest_ver[64];
     char pkg_url[512];
     char sums_url[512];
@@ -798,6 +800,9 @@ static void load_custom_assoc_from_disk(PrefsApp *app);
 static int save_custom_assoc_if_dirty(PrefsApp *app);
 static void select_generic_from_cin_path(PrefsApp *app, const char *path);
 static void set_update_status(PrefsApp *app, const char *text, const char *color);
+static void set_update_idle_controls(PrefsApp *app);
+static void set_update_busy_controls(PrefsApp *app, int downloading);
+static void refresh_update_status_text(PrefsApp *app);
 static void on_shift_toggle(GtkToggleButton *button, gpointer data);
 static void on_commit_raw_ascii(GtkToggleButton *button, gpointer data);
 static void on_caps_lock_toggle(GtkToggleButton *button, gpointer data);
@@ -845,7 +850,11 @@ typedef struct {
     char sandbox[256], update_status[512];
     char snip_name[160], snip_item[256];
     int snip_sel, snip_item_sel;
+    int update_busy, download_ready, notes_ready;
+    char update_color[16];
 } LivePrefs;
+
+static void restore_update_controls(PrefsApp *app, const LivePrefs *live);
 
 static void stash_live_prefs(PrefsApp *app, LivePrefs *live) {
     memset(live, 0, sizeof(*live));
@@ -916,6 +925,18 @@ static void stash_live_prefs(PrefsApp *app, LivePrefs *live) {
     if (app->snip_item) snprintf(live->snip_item, sizeof(live->snip_item), "%s", gtk_entry_get_text(GTK_ENTRY(app->snip_item)));
     live->snip_sel = app->snip_sel;
     live->snip_item_sel = selected_snip_item(app);
+    live->update_busy = app->update_busy;
+    live->download_ready = app->download_btn && gtk_widget_get_visible(app->download_btn);
+    live->notes_ready = app->notes_btn && gtk_widget_get_visible(app->notes_btn);
+    if (live->update_status[0]) {
+        if (strstr(live->update_status, "失敗") || strstr(live->update_status, "失败") || strstr(live->update_status, "failed")) {
+            snprintf(live->update_color, sizeof(live->update_color), "#c0392b");
+        } else if (strstr(live->update_status, "發現新版本") || strstr(live->update_status, "发现新版本") || strstr(live->update_status, "New version")) {
+            snprintf(live->update_color, sizeof(live->update_color), "#6c3483");
+        } else if (strstr(live->update_status, "最新") || strstr(live->update_status, "up to date") || strstr(live->update_status, "SHA-256 OK")) {
+            snprintf(live->update_color, sizeof(live->update_color), "#1e8449");
+        }
+    }
     commit_cj_pane(app);
     commit_generic_pane(app);
 }
@@ -1004,7 +1025,8 @@ static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
     refresh_stepper_labels(app);
     refresh_assoc_status(app);
     refresh_phrase_mode_label(app);
-    if (app->update_status) gtk_label_set_text(GTK_LABEL(app->update_status), live->update_status);
+    refresh_update_status_text(app);
+    restore_update_controls(app, live);
     if (live->snip_sel >= 0) app->snip_sel = live->snip_sel;
     refresh_snips(app);
     if (app->snip_name) gtk_entry_set_text(GTK_ENTRY(app->snip_name), live->snip_name);
@@ -2179,7 +2201,17 @@ static gboolean on_preview_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
 }
 
 static void refresh_preview(PrefsApp *app) {
-    if (app->preview_area) gtk_widget_queue_draw(app->preview_area);
+    if (!app->preview_area) return;
+    int font = 14;
+    if (app->font_size) font = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->font_size));
+    if (font < 11) font = 11;
+    if (font > 32) font = 32;
+    int row_w = font * 75 / 10;
+    if (row_w < 180) row_w = 180;
+    int height = 38 + 3 * (font + 12) + 16;
+    if (height < 120) height = 120;
+    gtk_widget_set_size_request(app->preview_area, row_w + 24, height);
+    gtk_widget_queue_draw(app->preview_area);
 }
 
 static void on_preview_changed(GtkWidget *w, gpointer data) {
@@ -3103,6 +3135,9 @@ static GtkWidget *build_general(PrefsApp *app) {
     app->assoc_imp = gtk_button_new_with_label(prefs_t(app, "匯入詞表...", "导入词表...", "Import..."));
     app->assoc_rst = gtk_button_new_with_label(prefs_t(app, "重設", "重置", "Reset"));
     app->assoc_status = gtk_label_new("");
+    gtk_label_set_line_wrap(GTK_LABEL(app->assoc_status), TRUE);
+    gtk_label_set_lines(GTK_LABEL(app->assoc_status), 2);
+    gtk_label_set_ellipsize(GTK_LABEL(app->assoc_status), PANGO_ELLIPSIZE_END);
     gtk_widget_set_opacity(app->assoc_status, 0.55);
     g_signal_connect(app->assoc_imp, "clicked", G_CALLBACK(on_assoc_import), app);
     g_signal_connect(app->assoc_rst, "clicked", G_CALLBACK(on_assoc_reset), app);
@@ -3352,6 +3387,9 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     app->sx_assoc_imp = gtk_button_new_with_label(prefs_t(app, "匯入詞表...", "导入词表...", "Import..."));
     app->sx_assoc_rst = gtk_button_new_with_label(prefs_t(app, "重設", "重置", "Reset"));
     app->sx_assoc_status = gtk_label_new("");
+    gtk_label_set_line_wrap(GTK_LABEL(app->sx_assoc_status), TRUE);
+    gtk_label_set_lines(GTK_LABEL(app->sx_assoc_status), 2);
+    gtk_label_set_ellipsize(GTK_LABEL(app->sx_assoc_status), PANGO_ELLIPSIZE_END);
     gtk_widget_set_opacity(app->sx_assoc_status, 0.55);
     g_signal_connect(app->sx_assoc_imp, "clicked", G_CALLBACK(on_assoc_import), app);
     g_signal_connect(app->sx_assoc_rst, "clicked", G_CALLBACK(on_assoc_reset), app);
@@ -3871,6 +3909,22 @@ typedef struct {
     char code_path[64];
 } UpdateJob;
 
+static void restore_update_controls(PrefsApp *app, const LivePrefs *live) {
+    if (!app || !live) return;
+    if (live->update_busy) {
+        set_update_busy_controls(app, live->update_busy > 1);
+        return;
+    }
+    set_update_idle_controls(app);
+    if (app->download_btn && live->download_ready) {
+        gtk_widget_set_sensitive(app->download_btn, TRUE);
+        gtk_widget_show(app->download_btn);
+    }
+    if (app->notes_btn && live->notes_ready) {
+        gtk_widget_show(app->notes_btn);
+    }
+}
+
 static void set_update_idle_controls(PrefsApp *app) {
     app->update_busy = 0;
     app->update_pid = 0;
@@ -3908,10 +3962,42 @@ static void set_update_status(PrefsApp *app, const char *text, const char *color
     }
 }
 
+static void refresh_update_status_text(PrefsApp *app) {
+    char text[400];
+    if (!app) return;
+    switch (app->update_kind) {
+        case 1:
+            set_update_status(app, prefs_t(app, "正在檢查 GitHub Releases...", "正在检查 GitHub Releases...", "Checking GitHub Releases..."), NULL);
+            break;
+        case 2:
+            snprintf(text, sizeof(text), prefs_t(app, "目前已是最新版本 (v%s)。", "目前已是最新版本 (v%s)。", "You are up to date (v%s)."), KEYKEY_APP_VERSION);
+            set_update_status(app, text, "#1e8449");
+            break;
+        case 3:
+            snprintf(text, sizeof(text), prefs_t(app, "發現新版本：v%s", "发现新版本：v%s", "New version available: v%s"),
+                     app->latest_ver[0] ? app->latest_ver : app->update_detail);
+            set_update_status(app, text, "#6c3483");
+            break;
+        case 4:
+            set_update_status(app, prefs_t(app, "正在下載並驗證 SHA-256...", "正在下载并验证 SHA-256...", "Downloading and verifying SHA-256..."), NULL);
+            break;
+        case 5:
+            set_update_status(app, app->update_detail, "#1e8449");
+            break;
+        case 6:
+            snprintf(text, sizeof(text), prefs_t(app, "檢查或驗證失敗：%s", "检查或验证失败：%s", "Update check failed: %s"), app->update_detail);
+            set_update_status(app, text, "#c0392b");
+            break;
+        default:
+            if (app->update_status) gtk_label_set_text(GTK_LABEL(app->update_status), "");
+            break;
+    }
+}
+
 static void set_update_failed(PrefsApp *app, const char *msg) {
-    char text[320];
-    snprintf(text, sizeof(text), prefs_t(app, "檢查或驗證失敗：%s", "检查或验证失败：%s", "Update check failed: %s"), msg ? msg : "");
-    set_update_status(app, text, "#c0392b");
+    app->update_kind = 6;
+    snprintf(app->update_detail, sizeof(app->update_detail), "%s", msg ? msg : "");
+    refresh_update_status_text(app);
 }
 
 static void finish_verified_download(PrefsApp *app, const char *sums_path, const char *deb_path) {
@@ -3975,7 +4061,9 @@ static void finish_verified_download(PrefsApp *app, const char *sums_path, const
     }
     char msg[640];
     snprintf(msg, sizeof(msg), "SHA-256 OK (%.12s...) -> %s", actual, app->asset_name[0] ? app->asset_name : dest);
-    set_update_status(app, msg, "#1e8449");
+    app->update_kind = 5;
+    snprintf(app->update_detail, sizeof(app->update_detail), "%s", msg);
+    refresh_update_status_text(app);
     gchar *open_cmd = g_strdup_printf("xdg-open '%s'", dest);
     g_spawn_command_line_async(open_cmd, NULL);
     g_free(open_cmd);
@@ -3992,9 +4080,9 @@ static void apply_release_json(PrefsApp *app, const char *out) {
     const char *ver = latest[0] == 'v' || latest[0] == 'V' ? latest + 1 : latest;
     snprintf(app->latest_ver, sizeof(app->latest_ver), "%s", ver);
     if (compare_semver(KEYKEY_APP_VERSION, ver) >= 0) {
-        char up[96];
-        snprintf(up, sizeof(up), prefs_t(app, "目前已是最新版本 (v%s)。", "目前已是最新版本 (v%s)。", "You are up to date (v%s)."), KEYKEY_APP_VERSION);
-        set_update_status(app, up, "#1e8449");
+        app->update_kind = 2;
+        app->update_detail[0] = 0;
+        refresh_update_status_text(app);
         return;
     }
     struct utsname u;
@@ -4003,9 +4091,9 @@ static void apply_release_json(PrefsApp *app, const char *out) {
     snprintf(app->asset_name, sizeof(app->asset_name), "keykey_%s_%s.deb", ver, arch);
     find_release_asset(out, app->asset_name, app->pkg_url, sizeof(app->pkg_url));
     find_release_asset(out, "SHA256SUMS.txt", app->sums_url, sizeof(app->sums_url));
-    char msg[200];
-    snprintf(msg, sizeof(msg), prefs_t(app, "發現新版本：v%s", "发现新版本：v%s", "New version available: v%s"), ver);
-    set_update_status(app, msg, "#6c3483");
+    app->update_kind = 3;
+    snprintf(app->update_detail, sizeof(app->update_detail), "%s", ver);
+    refresh_update_status_text(app);
     if (app->pkg_url[0] && app->sums_url[0]) {
         if (app->download_btn) {
             gtk_widget_set_sensitive(app->download_btn, TRUE);
@@ -4099,6 +4187,8 @@ static void on_cancel_update(GtkButton *b, gpointer data) {
         kill(app->update_pid, SIGTERM);
     }
     set_update_idle_controls(app);
+    app->update_kind = 0;
+    app->update_detail[0] = 0;
     gtk_label_set_text(GTK_LABEL(app->update_status), "");
 }
 
@@ -4129,7 +4219,8 @@ static void on_download_update(GtkButton *b, gpointer data) {
     }
     close(sums_fd);
     close(deb_fd);
-    gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "正在下載並驗證 SHA-256...", "正在下载并验证 SHA-256...", "Downloading and verifying SHA-256..."));
+    app->update_kind = 4;
+    refresh_update_status_text(app);
     set_update_busy_controls(app, 1);
     gchar *cmd = g_strdup_printf(
         "curl -fsSL --proto '=https' --max-redirs 5 -o '%s' '%s' || exit 22; "
@@ -4160,7 +4251,8 @@ static void on_check_update(GtkButton *b, gpointer data) {
         gtk_widget_hide(app->download_btn);
     }
     if (app->notes_btn) gtk_widget_hide(app->notes_btn);
-    gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "正在檢查 GitHub Releases...", "正在检查 GitHub Releases...", "Checking GitHub Releases..."));
+    app->update_kind = 1;
+    refresh_update_status_text(app);
     UpdateJob *job = g_new0(UpdateJob, 1);
     job->app = app;
     snprintf(job->json_path, sizeof(job->json_path), "/tmp/keykey-release-XXXXXX");
@@ -4371,6 +4463,7 @@ static GtkWidget *build_about(PrefsApp *app) {
         "The IME server never connects to the internet. Update checks run strictly when you click below, with mandatory SHA256SUMS.txt verification."));
     gtk_label_set_line_wrap(GTK_LABEL(upd_note), TRUE);
     gtk_widget_set_halign(upd_note, GTK_ALIGN_START);
+    gtk_widget_set_opacity(upd_note, 0.55);
     GtkWidget *upd = gtk_button_new_with_label(prefs_t(app, "立即檢查更新", "立即检查更新", "Check for Updates"));
     app->update_btn = upd;
     g_signal_connect(upd, "clicked", G_CALLBACK(on_check_update), app);
@@ -4640,6 +4733,7 @@ int main(int argc, char **argv) {
     gtk_box_pack_start(GTK_BOX(app.error_banner), gtk_label_new("⚠"), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app.error_banner), app.error, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(root), app.error_banner, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(root), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 0);
 
     GtkWidget *buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     GtkWidget *ok = gtk_button_new_with_label(prefs_t(&app, "確定", "确定", "OK"));
