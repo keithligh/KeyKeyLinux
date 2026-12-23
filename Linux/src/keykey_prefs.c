@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.41"
+#define KEYKEY_APP_VERSION "1.0.42"
 
 typedef struct {
     char name[128];
@@ -509,6 +509,36 @@ static void refresh_stepper_labels(PrefsApp *app) {
                  gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->font_size)));
         gtk_label_set_text(GTK_LABEL(app->font_size_lab), text);
     }
+}
+
+static void mac_stepper(GtkWidget *spin) {
+    gtk_widget_set_no_show_all(spin, TRUE);
+    gtk_widget_hide(spin);
+}
+
+static void on_stepper_minus(GtkButton *button, gpointer data) {
+    (void)button;
+    gtk_spin_button_spin(GTK_SPIN_BUTTON(data), GTK_SPIN_STEP_BACKWARD, 1);
+}
+
+static void on_stepper_plus(GtkButton *button, gpointer data) {
+    (void)button;
+    gtk_spin_button_spin(GTK_SPIN_BUTTON(data), GTK_SPIN_STEP_FORWARD, 1);
+}
+
+static GtkWidget *stepper_box(GtkWidget *spin) {
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    GtkWidget *minus = gtk_button_new_with_label("−");
+    GtkWidget *plus = gtk_button_new_with_label("+");
+    gtk_widget_set_halign(box, GTK_ALIGN_START);
+    gtk_widget_set_size_request(minus, 32, -1);
+    gtk_widget_set_size_request(plus, 32, -1);
+    g_signal_connect(minus, "clicked", G_CALLBACK(on_stepper_minus), spin);
+    g_signal_connect(plus, "clicked", G_CALLBACK(on_stepper_plus), spin);
+    gtk_box_pack_start(GTK_BOX(box), spin, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), minus, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), plus, FALSE, FALSE, 0);
+    return box;
 }
 
 static GtkWidget *check(const char *label, gpointer app) {
@@ -2929,6 +2959,7 @@ static GtkWidget *build_cantonese(PrefsApp *app) {
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->canto_sel), "1234567890");
     gtk_widget_set_size_request(app->canto_sel, 160, -1);
     app->canto_buf = gtk_spin_button_new_with_range(5, 30, 1);
+    mac_stepper(app->canto_buf);
     g_signal_connect(app->canto_buf, "value-changed", G_CALLBACK(on_stepper_changed), app);
     app->canto_punct = combo(app); fill_punct_combo(app, app->canto_punct);
     app->canto_space = combo(app);
@@ -2939,7 +2970,7 @@ static GtkWidget *build_cantonese(PrefsApp *app) {
     gtk_grid_set_column_spacing(GTK_GRID(space_grid), 10);
     labeled_row(space_grid, 0, prefs_t(app, "空白鍵行為：", "空格键行为：", "Space Key Behavior:"), app->canto_space);
     labeled_row(space_grid, 1, prefs_t(app, "選字鍵：", "选字键：", "Selection Keys:"), app->canto_sel);
-    labeled_row_lab(space_grid, 2, prefs_t(app, "組字緩衝區長度：", "组字缓冲区长度：", "Composing Buffer Size:"), app->canto_buf, &app->canto_buf_lab);
+    labeled_row_lab(space_grid, 2, prefs_t(app, "組字緩衝區長度：", "组字缓冲区长度：", "Composing Buffer Size:"), stepper_box(app->canto_buf), &app->canto_buf_lab);
     labeled_row(space_grid, 3, prefs_t(app, "標點符號寬度：", "标点符号宽度：", "Punctuation Style:"), app->canto_punct);
     gtk_box_pack_start(GTK_BOX(behavior), space_grid, FALSE, FALSE, 0);
     app->canto_dyn = check(prefs_t(app, "動態學習詞頻與常用字排序", "动态学习词频与常用字排序", "Use Dynamic Frequency Learning"), app);
@@ -2982,8 +3013,9 @@ static GtkWidget *build_phonetic(PrefsApp *app) {
     gtk_widget_set_size_request(app->smart_sel, 160, -1);
     labeled_row(sel_grid, 0, prefs_t(app, "選字鍵：", "选字键：", "Selection Keys:"), app->smart_sel);
     app->smart_buf = gtk_spin_button_new_with_range(5, 30, 1);
+    mac_stepper(app->smart_buf);
     g_signal_connect(app->smart_buf, "value-changed", G_CALLBACK(on_stepper_changed), app);
-    labeled_row_lab(sel_grid, 1, prefs_t(app, "組字緩衝區長度：", "组字缓冲区长度：", "Composing Buffer Size:"), app->smart_buf, &app->smart_buf_lab);
+    labeled_row_lab(sel_grid, 1, prefs_t(app, "組字緩衝區長度：", "组字缓冲区长度：", "Composing Buffer Size:"), stepper_box(app->smart_buf), &app->smart_buf_lab);
     gtk_box_pack_start(GTK_BOX(behavior), sel_grid, FALSE, FALSE, 0);
     app->smart_space = check(prefs_t(app, "按空白鍵開啟候選字視窗", "按空格键开启候选字窗口", "Show Candidate List with Space"), app);
     app->smart_esc = check(prefs_t(app, "按 Esc 清除組字區", "按 Esc 清除组字区", "Clear Composing Text with Esc"), app);
@@ -3173,10 +3205,11 @@ static GtkWidget *build_generic(PrefsApp *app) {
     app->stroke_frame = group_box(prefs_t(app, "五筆畫鍵位與小鍵盤模式", "五笔画键位与小键盘模式", "5-Stroke Keymap & Numpad Options"), app->stroke_box);
     gtk_box_pack_start(GTK_BOX(right), app->stroke_frame, FALSE, FALSE, 0);
     app->gen_max = gtk_spin_button_new_with_range(1, 64, 1);
+    mac_stepper(app->gen_max);
     g_signal_connect(app->gen_max, "value-changed", G_CALLBACK(on_stepper_changed), app);
     app->gen_punct = combo(app); fill_punct_combo(app, app->gen_punct);
     GtkWidget *grid = gtk_grid_new();
-    labeled_row_lab(grid, 0, prefs_t(app, "最大字根長度：", "最大字根长度：", "Maximum Radical Length:"), app->gen_max, &app->gen_max_lab);
+    labeled_row_lab(grid, 0, prefs_t(app, "最大字根長度：", "最大字根长度：", "Maximum Radical Length:"), stepper_box(app->gen_max), &app->gen_max_lab);
     labeled_row(grid, 1, prefs_t(app, "標點符號寬度：", "标点符号宽度：", "Punctuation Style:"), app->gen_punct);
     gtk_box_pack_start(GTK_BOX(right), group_box(prefs_t(app, "基本設定", "基本设置", "Basic Settings"), grid), FALSE, FALSE, 0);
     GtkWidget *typing = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
@@ -3226,6 +3259,7 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Dark", prefs_t(app, "深色主題 (Dark)", "深色主题 (Dark)", "Dark"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Classic", prefs_t(app, "經典 KeyKey 紫黑主題", "经典 KeyKey 紫黑主题", "Classic KeyKey Purple Dark"));
     app->font_size = gtk_spin_button_new_with_range(11, 32, 1);
+    mac_stepper(app->font_size);
     g_signal_connect(app->font_size, "value-changed", G_CALLBACK(on_preview_changed), app);
     app->hi_preset = combo(app); fill_color_combo(app, app->hi_preset);
     app->bg_preset = combo(app); fill_color_combo(app, app->bg_preset);
@@ -3283,9 +3317,7 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(horiz_box), app->horiz, FALSE, FALSE, 0);
     labeled_row(grid, 0, prefs_t(app, "排列方向：", "排列方向：", "Orientation:"), horiz_box);
     labeled_row(grid, 1, prefs_t(app, "佈景主題：", "主题模式：", "Theme Mode:"), app->theme);
-    GtkWidget *font_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_box_pack_start(GTK_BOX(font_row), app->font_size, FALSE, FALSE, 0);
-    labeled_row_lab(grid, 2, prefs_t(app, "候選字體大小：", "候选字体大小：", "Candidate Font Size:"), font_row, &app->font_size_lab);
+    labeled_row_lab(grid, 2, prefs_t(app, "候選字體大小：", "候选字体大小：", "Candidate Font Size:"), stepper_box(app->font_size), &app->font_size_lab);
     labeled_row(grid, 3, prefs_t(app, "選取反白色彩：", "选中高亮色彩：", "Text Highlight:"), hi_row);
     labeled_row(grid, 4, prefs_t(app, "候選窗背景色彩：", "候选窗背景色彩：", "Background:"), bg_row);
     labeled_row(grid, 5, prefs_t(app, "候選字文字色彩：", "候选字文字色彩：", "Text Color:"), fg_row);
