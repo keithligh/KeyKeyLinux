@@ -215,6 +215,67 @@ static void set_rgba(cairo_t *cr, Rgba c) {
     cairo_set_source_rgba(cr, c.r, c.g, c.b, c.a);
 }
 
+static void rounded_rect(cairo_t *cr, double x, double y, double w, double h, double r);
+static void measure_text(const char *text, const char *font, int *w, int *h);
+
+void kk_draw_keycap_emblem(cairo_t *cr, double x, double y, double size) {
+    double pad = size * 0.045;
+    if (pad < 0.5) pad = 0.5;
+    double outer = size - pad * 2.0;
+    double radius = size * 0.21;
+    if (radius < 2.5) radius = 2.5;
+
+    cairo_pattern_t *base = cairo_pattern_create_linear(0, y, 0, y + size);
+    cairo_pattern_add_color_stop_rgb(base, 0.0, 118.0 / 255.0, 52.0 / 255.0, 178.0 / 255.0);
+    cairo_pattern_add_color_stop_rgb(base, 1.0, 67.0 / 255.0, 26.0 / 255.0, 114.0 / 255.0);
+    rounded_rect(cr, x + pad, y + pad, outer, outer, radius);
+    cairo_set_source(cr, base);
+    cairo_fill_preserve(cr);
+    cairo_set_source_rgba(cr, 48.0 / 255.0, 18.0 / 255.0, 86.0 / 255.0, 220.0 / 255.0);
+    cairo_set_line_width(cr, size * 0.022 < 0.75 ? 0.75 : size * 0.022);
+    cairo_stroke(cr);
+    cairo_pattern_destroy(base);
+
+    double inset_x = size * 0.095;
+    double inset_top = size * 0.075;
+    double inset_bot = size * 0.145;
+    if (inset_x < 1.5) inset_x = 1.5;
+    if (inset_top < 1.2) inset_top = 1.2;
+    if (inset_bot < 2.2) inset_bot = 2.2;
+    double top_w = outer - inset_x * 2.0;
+    double top_h = outer - inset_top - inset_bot;
+    double top_r = size * 0.14;
+    if (top_r < 1.8) top_r = 1.8;
+    cairo_pattern_t *face = cairo_pattern_create_linear(0, y, 0, y + size);
+    cairo_pattern_add_color_stop_rgb(face, 0.0, 1.0, 254.0 / 255.0, 1.0);
+    cairo_pattern_add_color_stop_rgb(face, 1.0, 236.0 / 255.0, 232.0 / 255.0, 246.0 / 255.0);
+    rounded_rect(cr, x + pad + inset_x, y + pad + inset_top, top_w, top_h, top_r);
+    cairo_set_source(cr, face);
+    cairo_fill_preserve(cr);
+    cairo_set_source_rgba(cr, 1, 1, 1, 190.0 / 255.0);
+    cairo_set_line_width(cr, size * 0.018 < 0.6 ? 0.6 : size * 0.018);
+    cairo_stroke(cr);
+    cairo_pattern_destroy(face);
+
+    int tw = 0, th = 0;
+    char font[32];
+    snprintf(font, sizeof(font), "Sans Bold %d", size <= 20.0 ? 11 : (int)(size * 0.42));
+    measure_text("K", font, &tw, &th);
+    cairo_pattern_t *glyph = cairo_pattern_create_linear(0, y, 0, y + size);
+    cairo_pattern_add_color_stop_rgb(glyph, 0.0, 92.0 / 255.0, 33.0 / 255.0, 148.0 / 255.0);
+    cairo_pattern_add_color_stop_rgb(glyph, 1.0, 52.0 / 255.0, 18.0 / 255.0, 92.0 / 255.0);
+    cairo_set_source(cr, glyph);
+    PangoLayout *layout = pango_cairo_create_layout(cr);
+    PangoFontDescription *desc = pango_font_description_from_string(font);
+    pango_layout_set_font_description(layout, desc);
+    pango_layout_set_text(layout, "K", -1);
+    cairo_move_to(cr, x + (size - tw) * 0.5, y + (size - th) * 0.5 - size * 0.02);
+    pango_cairo_show_layout(cr, layout);
+    g_object_unref(layout);
+    pango_font_description_free(desc);
+    cairo_pattern_destroy(glyph);
+}
+
 static void rounded_rect(cairo_t *cr, double x, double y, double w, double h, double r) {
     if (r * 2 > w) r = w / 2;
     if (r * 2 > h) r = h / 2;
@@ -611,10 +672,7 @@ static gboolean on_bar_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     set_rgba(cr, pal.border);
     cairo_set_line_width(cr, 1);
     cairo_stroke(cr);
-    rounded_rect(cr, 8, 6, 20, 20, 4);
-    set_rgba(cr, pal.hi);
-    cairo_fill(cr);
-    draw_text(cr, "K", "Sans Bold 12", pal.hi_fg, 13, 8);
+    kk_draw_keycap_emblem(cr, 8, 6, 20);
     char *im = kk_linux_primary_im_localized(ui->sess);
     const char *label = im && im[0] ? im : "KeyKey";
     char mini[16] = {0};
@@ -939,7 +997,8 @@ static gboolean on_bubble_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
 static void size_bubble(GtkWidget *win, GtkWidget *area, const char *text) {
     int tw = 0, th = 0;
     measure_text(text, "Sans 13", &tw, &th);
-    int w = tw + 24, h = th + 14;
+    int w = tw + 26, h = th + 16;
+    if (h < 30) h = 30;
     gtk_widget_set_size_request(area, w, h);
     gtk_window_resize(GTK_WINDOW(win), w, h);
     gtk_widget_queue_draw(area);

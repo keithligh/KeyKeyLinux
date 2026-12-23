@@ -125,7 +125,7 @@ Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--ta
 2. Preferences: Mac One-Key `` ` ``, associated-phrase modes, color presets, Cancel/Apply/OK order, independent Cangjie toggles.
 3. IME chrome: Mac punctuation map, 8-column symbol table, named candidate colors, Mac gear menu.
 4. Packaging: notices, `.cin` open-with.
-5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit; some secondary Preferences chrome still differs from SwiftUI layout; the floating-bar emblem is a drawn `K` rather than the Mac app emblem. Do not call the port fully faithful until those remaining gaps are closed.
+5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit; the Appearance live preview is still a text sketch rather than the Mac candidate card; some secondary IME and Preferences behaviors still need a fresh line-by-line Mac audit. Do not call the port fully faithful until those remaining gaps are closed.
 
 ## 7. Verification
 
