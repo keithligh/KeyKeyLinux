@@ -9,7 +9,6 @@
 
 #define ASSOC_MAX_BYTES (4 * 1024 * 1024)
 #define ASSOC_MAX_TAILS 72
-#define ASSOC_MAX_HEADS 4096
 #define ASSOC_MAX_TAIL_SCALARS 16
 
 typedef struct {
@@ -170,12 +169,18 @@ static char *decode_bytes(const unsigned char *bytes, size_t n, char *err, size_
     return out;
 }
 
-static AssocHead *find_head(AssocHead *heads, int *count, const char *head) {
+static AssocHead *find_head(AssocHead **heads, int *count, int *cap, const char *head) {
     for (int i = 0; i < *count; i++) {
-        if (!strcmp(heads[i].head, head)) return &heads[i];
+        if (!strcmp((*heads)[i].head, head)) return &(*heads)[i];
     }
-    if (*count >= ASSOC_MAX_HEADS) return NULL;
-    AssocHead *h = &heads[(*count)++];
+    if (*count >= *cap) {
+        int next = *cap ? *cap * 2 : 64;
+        AssocHead *grown = (AssocHead *)realloc(*heads, (size_t)next * sizeof(AssocHead));
+        if (!grown) return NULL;
+        *heads = grown;
+        *cap = next;
+    }
+    AssocHead *h = &(*heads)[(*count)++];
     memset(h, 0, sizeof(*h));
     snprintf(h->head, sizeof(h->head), "%s", head);
     return h;
@@ -213,13 +218,9 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
     char *text = decode_bytes(bytes, n, err, err_len);
     if (!text) return -1;
 
-    AssocHead *table = (AssocHead *)calloc(ASSOC_MAX_HEADS, sizeof(AssocHead));
-    if (!table) {
-        free(text);
-        snprintf(err, err_len, "Out of memory.");
-        return -1;
-    }
+    AssocHead *table = NULL;
     int head_count = 0;
+    int head_cap = 0;
     int line_no = 0;
     char *save = NULL;
     for (char *line = strtok_r(text, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
@@ -260,9 +261,9 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
         }
         char head[8] = {0};
         memcpy(head, start, (size_t)head_len);
-        AssocHead *h = find_head(table, &head_count, head);
+        AssocHead *h = find_head(&table, &head_count, &head_cap, head);
         if (!h) {
-            snprintf(err, err_len, "自訂聯想詞表字頭過多。");
+            snprintf(err, err_len, "Out of memory.");
             free(table);
             free(text);
             return -1;

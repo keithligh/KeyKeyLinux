@@ -1,0 +1,25 @@
+{
+  "plan_id": "KKU-2026-12-24-V1058",
+  "service": "keykey",
+  "created_date": "2026-12-24",
+  "package": {
+    "kind": "deb",
+    "arch": "amd64",
+    "filename": "keykey_1.0.58_amd64.deb"
+  },
+  "ux": {
+    "ssot": "KeyKeyMac",
+    "preferences_tabs": 9,
+    "floating_bar": true,
+    "candidate_panel": true,
+    "symbol_panel": true,
+    "punctuation_keyboard": true,
+    "atomic_port": true
+  },
+  "verification": {
+    "smoke_required": true,
+    "human_release_approval_required": true
+  },
+  "results_summary": "Ubuntu desktop smoke checks passed after custom associated-phrase import accepted 4097 heads like KeyKeyMac, and Chinese/English toggle cleared associated candidates without committing extra residue.",
+  "decision": "Awaiting explicit human approval before a user-facing GitHub Release."
+}

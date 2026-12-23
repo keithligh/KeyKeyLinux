@@ -1059,7 +1059,11 @@ static void flush_shift_toggle_and_clear(KkLinuxSession *sess, KkSnapshot *out, 
         kk_session_clear(sess->session);
         return;
     }
-    flush_residue_and_clear(sess, out);
+    if (kk_session_is_composing(sess->session)) {
+        flush_residue_and_clear(sess, out);
+    } else {
+        kk_session_clear(sess->session);
+    }
 }
 
 static int dismiss_associated_into(KkLinuxSession *sess, KkSnapshot *out) {
@@ -2104,7 +2108,11 @@ void kk_linux_toggle_alphanumeric(KkLinuxSession *sess, KkSnapshot *out) {
     }
     cancel_shift_tap(sess);
     if (out) {
-        flush_residue_and_clear(sess, out);
+        if (kk_session_is_composing(sess->session)) {
+            flush_residue_and_clear(sess, out);
+        } else if (kk_session_is_candidate_visible(sess->session)) {
+            kk_session_clear(sess->session);
+        }
         out->handled = 1;
         out->state_changed = 1;
     }

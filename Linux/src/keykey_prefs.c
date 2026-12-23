@@ -17,7 +17,7 @@
 
 #define MAX_MODS 48
 #define MAX_GENERIC 64
-#define KEYKEY_APP_VERSION "1.0.57"
+#define KEYKEY_APP_VERSION "1.0.58"
 
 typedef struct {
     char name[128];

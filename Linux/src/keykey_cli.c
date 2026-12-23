@@ -607,6 +607,42 @@ int main(int argc, char **argv) {
                 return 1;
             }
         }
+        {
+            char *big = (char *)malloc(4097 * 8 + 8);
+            size_t off = 0;
+            int heads = 0, tails = 0;
+            char err[256] = {0};
+            char *normalized = NULL;
+            if (!big) {
+                fprintf(stderr, "parity-selftest: cannot allocate custom assoc fixture\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            for (int i = 0; i < 4097; i++) {
+                unsigned cp = 0x4E00u + (unsigned)i;
+                big[off++] = (char)(0xE0 | (cp >> 12));
+                big[off++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+                big[off++] = (char)(0x80 | (cp & 0x3F));
+                big[off++] = ' ';
+                big[off++] = (char)0xE5;
+                big[off++] = (char)0x95;
+                big[off++] = (char)0x8A;
+                big[off++] = '\n';
+            }
+            big[off] = 0;
+            if (kk_linux_parse_custom_assoc((unsigned char *)big, off, &normalized, &heads, &tails, err, sizeof(err)) != 0 ||
+                heads != 4097) {
+                fprintf(stderr, "parity-selftest: custom assoc rejected %d heads (%s)\n", heads, err);
+                free(big);
+                free(normalized);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            free(big);
+            free(normalized);
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);
