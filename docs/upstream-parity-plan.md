@@ -88,12 +88,12 @@ Ubuntu: present. `.cin` open-with is registered. Built-in tables have no `內建
 ### Appearance
 Orientation, theme Auto/Light/Dark/Classic, font size 10–32, named color presets plus hex, live candidate preview, floating bar, transparent bar, floating buffer, punctuation follows cursor, 750 ms toast, error sound, live typing sandbox.
 
-Ubuntu: present. Candidate font size is clamped to the Mac `11...32` range. The sandbox is a normal text field, matching the Mac `TextField`. When settings are dirty, the Mac Apply Now bar appears above the sandbox with the orange info icon. When KeyKey is the active IBus input source, typing goes through KeyKey. Apply normalizes candidate colors and removes legacy `BackgroundColor` / `TextColor`, matching Mac. A custom highlight, background, or text hex updates the preset combo to the Mac `自訂 (#RRGGBB)` row.
+Ubuntu: present. Candidate font size is clamped to the Mac `11...32` range. The sandbox is a normal text field, matching the Mac `TextField`. When settings are dirty, the Mac Apply Now bar appears above the sandbox with the orange info icon. When KeyKey is the active IBus input source, typing goes through KeyKey. Apply normalizes candidate colors and removes legacy `BackgroundColor` / `TextColor`, matching Mac. A custom highlight, background, or text hex updates the preset combo to the Mac `自訂 (#RRGGBB)` row. Changing the UI language keeps the sandbox text, matching Mac. Apply while a composition is open refreshes the candidate panel, floating buffer, and inline preedit.
 
 ### Phrases
 Filter, Cantonese/Phonetic reading mode, autofill from lexicon (`@CANTO_SCHEME:scheme:char` in Cantonese mode), add with scheme-prefix normalization, reject retired `粵簡:` / `ca:`, edit selected reading, delete, import, export, exclusions restore.
 
-Ubuntu: present. Reading mode defaults from the primary input method, and the Cantonese label tracks the current romanization scheme. The exclusions sheet shows phrase, reading, and a per-row `恢復` button. Custom associated-phrase import and reset stay staged until Apply or OK; Cancel reloads the file from disk. Phrase add/update failures use the Mac error copy, and editing a reading inserts the new row before deleting the old one.
+Ubuntu: present. Reading mode defaults from the primary input method, and the Cantonese label tracks the current romanization scheme. The exclusions sheet shows phrase, reading, and a per-row `恢復` button. Custom associated-phrase import and reset stay staged until Apply or OK; Cancel reloads the file from disk. Phrase add/update failures use the Mac error copy, and editing a reading inserts the new row before deleting the old one. Changing the UI language keeps the phrase filter, reading mode, and in-progress add fields, matching Mac.
 
 ### Symbols
 Built-in categories, custom category add/delete, item add/delete/reorder, button-grid toggle.
@@ -103,9 +103,9 @@ Ubuntu: present. Custom categories appear above built-in categories, built-in ro
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.52` version. About notices and the View Notices button share one horizontal row, matching Mac, and a release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key.
+Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.53` version. Changing the UI language keeps the current update status, matching Mac. About notices and the View Notices button share one horizontal row, matching Mac, and a release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key.
 
-Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escape cancels, Return confirms OK, `--tab`, `--import-cin`. Save failures show the Mac red banner above the footer. Stepper labels include the live value once, matching Mac, including `候選字體大小： N pt`. Scrolling a Preferences page leaves combo values unchanged, matching Mac pickers.
+Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escape cancels, Return confirms OK, `--tab`, `--import-cin`. A divider sits under the nine-tab strip, matching Mac. Save failures show the Mac red banner above the footer. Stepper labels include the live value once, matching Mac, including `候選字體大小： N pt`. Scrolling a Preferences page leaves combo values unchanged, matching Mac pickers.
 
 ## 5. Install, privacy, packaging
 

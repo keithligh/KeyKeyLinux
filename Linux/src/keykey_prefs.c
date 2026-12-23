@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.52"
+#define KEYKEY_APP_VERSION "1.0.53"
 
 typedef struct {
     char name[128];
@@ -181,6 +181,7 @@ typedef struct {
     GtkWidget *bg_btn;
     GtkWidget *fg_btn;
     GtkWidget *sandbox;
+    char sandbox_keep[256];
     GtkWidget *sandbox_apply_bar;
     GtkWidget *sandbox_apply_icon;
     GtkWidget *sandbox_apply_note;
@@ -266,6 +267,8 @@ static const char *combo_id(GtkWidget *combo);
 static void refresh_preview(PrefsApp *app);
 
 static void refresh_sandbox_apply_bar(PrefsApp *app);
+static void on_sandbox_changed(GtkEditable *editable, gpointer data);
+static void on_sandbox_preedit(GtkEntry *entry, gchar *preedit, gpointer data);
 
 static void mark_dirty(PrefsApp *app) {
     if (!app->suppress) {
@@ -837,6 +840,8 @@ typedef struct {
     int smart_buf, smart_space, smart_esc, smart_shift, smart_cursor, trad_unicode;
     char horiz[16], theme[32], hi[32], bg[32], fg[32];
     int font_size, show_bar, trans_bar, float_buf, follow_cursor, notify, sound;
+    char phrase_mode[32], phrase_filter[160], phrase_text[160], phrase_reading[160];
+    char sandbox[256], update_status[512];
 } LivePrefs;
 
 static void stash_live_prefs(PrefsApp *app, LivePrefs *live) {
@@ -895,6 +900,15 @@ static void stash_live_prefs(PrefsApp *app, LivePrefs *live) {
     live->follow_cursor = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->follow_cursor));
     live->notify = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->notify));
     live->sound = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->sound));
+    if (app->phrase_mode) snprintf(live->phrase_mode, sizeof(live->phrase_mode), "%s", combo_id(app->phrase_mode));
+    if (app->phrase_filter) snprintf(live->phrase_filter, sizeof(live->phrase_filter), "%s", gtk_entry_get_text(GTK_ENTRY(app->phrase_filter)));
+    if (app->phrase_text) snprintf(live->phrase_text, sizeof(live->phrase_text), "%s", gtk_entry_get_text(GTK_ENTRY(app->phrase_text)));
+    if (app->phrase_reading) snprintf(live->phrase_reading, sizeof(live->phrase_reading), "%s", gtk_entry_get_text(GTK_ENTRY(app->phrase_reading)));
+    if (app->sandbox) {
+        const char *typed = gtk_entry_get_text(GTK_ENTRY(app->sandbox));
+        snprintf(live->sandbox, sizeof(live->sandbox), "%s", typed && typed[0] ? typed : app->sandbox_keep);
+    }
+    if (app->update_status) snprintf(live->update_status, sizeof(live->update_status), "%s", gtk_label_get_text(GTK_LABEL(app->update_status)));
     commit_cj_pane(app);
     commit_generic_pane(app);
 }
@@ -969,12 +983,21 @@ static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->follow_cursor), live->follow_cursor);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->notify), live->notify);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sound), live->sound);
+    if (app->phrase_mode && live->phrase_mode[0]) combo_set(app->phrase_mode, live->phrase_mode);
+    if (app->phrase_filter) gtk_entry_set_text(GTK_ENTRY(app->phrase_filter), live->phrase_filter);
+    if (app->phrase_text) gtk_entry_set_text(GTK_ENTRY(app->phrase_text), live->phrase_text);
+    if (app->phrase_reading) gtk_entry_set_text(GTK_ENTRY(app->phrase_reading), live->phrase_reading);
+    if (app->sandbox) {
+        gtk_entry_set_text(GTK_ENTRY(app->sandbox), live->sandbox);
+        snprintf(app->sandbox_keep, sizeof(app->sandbox_keep), "%s", live->sandbox);
+    }
     refresh_phrases(app);
     refresh_snips(app);
     refresh_preview(app);
     refresh_stepper_labels(app);
     refresh_assoc_status(app);
     refresh_phrase_mode_label(app);
+    if (app->update_status) gtk_label_set_text(GTK_LABEL(app->update_status), live->update_status);
     app->dirty = live->dirty;
     if (app->apply_btn) gtk_widget_set_sensitive(app->apply_btn, live->dirty);
     app->suppress = 0;
@@ -3545,6 +3568,8 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     app->sandbox = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->sandbox),
                                    prefs_t(app, "在此處直接切換 KeyKey 測試輸入...", "在此处直接切换 KeyKey 测试输入...", "Type here with KeyKey to test..."));
+    g_signal_connect(app->sandbox, "changed", G_CALLBACK(on_sandbox_changed), app);
+    g_signal_connect(app->sandbox, "preedit-changed", G_CALLBACK(on_sandbox_preedit), app);
     gtk_widget_set_size_request(app->sandbox, -1, 32);
     GtkWidget *sandbox_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     app->sandbox_apply_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
@@ -4378,6 +4403,28 @@ static GtkWidget *build_about(PrefsApp *app) {
     return scrolled(box);
 }
 
+static void remember_sandbox_text(PrefsApp *app, const char *preedit) {
+    if (!app || !app->sandbox) return;
+    const char *typed = gtk_entry_get_text(GTK_ENTRY(app->sandbox));
+    if (typed && typed[0]) {
+        snprintf(app->sandbox_keep, sizeof(app->sandbox_keep), "%s", typed);
+        return;
+    }
+    if (preedit && preedit[0]) {
+        snprintf(app->sandbox_keep, sizeof(app->sandbox_keep), "%s", preedit);
+    }
+}
+
+static void on_sandbox_changed(GtkEditable *editable, gpointer data) {
+    (void)editable;
+    remember_sandbox_text((PrefsApp *)data, NULL);
+}
+
+static void on_sandbox_preedit(GtkEntry *entry, gchar *preedit, gpointer data) {
+    (void)entry;
+    remember_sandbox_text((PrefsApp *)data, preedit);
+}
+
 static void refresh_sandbox_apply_bar(PrefsApp *app) {
     if (!app || !app->sandbox_apply_bar) return;
     if (app->sandbox_apply_note) {
@@ -4534,6 +4581,7 @@ int main(int argc, char **argv) {
     gtk_widget_set_vexpand(app.notebook, TRUE);
     app.tab_bar = build_tab_bar(&app);
     gtk_box_pack_start(GTK_BOX(root), app.tab_bar, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(root), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(root), app.notebook, TRUE, TRUE, 0);
     g_signal_connect(app.notebook, "switch-page", G_CALLBACK(on_notebook_switch), &app);
 

@@ -273,6 +273,15 @@ static void on_pad_reload(GFileMonitor *monitor, GFile *file, GFile *other,
     PadApp *app = (PadApp *)data;
     kk_linux_check_config_reload(&app->sess, 1);
     if (app->ui) kk_ui_refresh_appearance(app->ui);
+    if (app->sess.session &&
+        (kk_session_is_composing(app->sess.session) ||
+         kk_session_is_candidate_visible(app->sess.session))) {
+        KkSnapshot snap;
+        kk_snapshot_init(&snap);
+        kk_linux_snapshot(&app->sess, 1, &snap);
+        apply_snap(app, &snap);
+        kk_snapshot_free(&snap);
+    }
 }
 
 static void on_clear(GtkButton *button, gpointer data) {

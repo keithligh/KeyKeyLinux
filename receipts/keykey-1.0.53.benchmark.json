@@ -1,0 +1,27 @@
+{
+  "plan_id": "KKU-2026-12-24-V1052",
+  "service": "keykey",
+  "baseline_control": {
+    "version": "1.0.32",
+    "smoke_passed": true,
+    "mgoi_commit_ok": true,
+    "deb_bytes": 15600666,
+    "preferences_tabs": 9,
+    "floating_bar": true,
+    "candidate_panel": true,
+    "symbol_panel": true,
+    "punctuation_keyboard": true
+  },
+  "candidate": {
+    "version": "1.0.53",
+    "smoke_passed": true,
+    "mgoi_commit_ok": true,
+    "deb_bytes": 15600666,
+    "deb_sha256": "e7b18110c7fd6ab215dd645218efaed690c19a1705ed1905c8345f56ff85afed",
+    "preferences_tabs": 9,
+    "floating_bar": true,
+    "candidate_panel": true,
+    "symbol_panel": true,
+    "punctuation_keyboard": true
+  }
+}

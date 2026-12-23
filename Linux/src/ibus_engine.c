@@ -348,6 +348,15 @@ static void on_reload_marker(GFileMonitor *monitor, GFile *file, GFile *other,
     if (!engine->ready) return;
     kk_linux_check_config_reload(&engine->sess, 1);
     if (engine->ui) kk_ui_refresh_appearance(engine->ui);
+    if (engine->sess.session &&
+        (kk_session_is_composing(engine->sess.session) ||
+         kk_session_is_candidate_visible(engine->sess.session))) {
+        KkSnapshot snap;
+        kk_snapshot_init(&snap);
+        kk_linux_snapshot(&engine->sess, 1, &snap);
+        apply_snapshot(engine, &snap);
+        kk_snapshot_free(&snap);
+    }
 }
 
 static void keykey_engine_init(KeyKeyEngine *engine) {
