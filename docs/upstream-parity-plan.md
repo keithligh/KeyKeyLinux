@@ -125,7 +125,7 @@ Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--ta
 2. Preferences: Mac One-Key `` ` ``, associated-phrase modes, color presets, Cancel/Apply/OK order, independent Cangjie toggles.
 3. IME chrome: Mac punctuation map, 8-column symbol table, named candidate colors, Mac gear menu.
 4. Packaging: notices, `.cin` open-with.
-5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit. Preferences tab buttons now show icon+label. Custom `.cin` names follow `%tcname` / `%scname` / `%ename`. Remaining work is a full line-by-line re-audit of IME windows and Preferences against KeyKeyMac. Do not call the port fully faithful until that audit finds no remaining user-facing mismatch.
+5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit. This round matched Mac toast placement, tooltip font/wrap, transparent-bar scoping, tooltip dismiss-on-key, and Preferences sandbox pass-through when IBus KeyKey is active. Remaining work is a continued line-by-line re-audit. Do not call the port fully faithful until that audit finds no remaining user-facing mismatch.
 
 ## 7. Verification
 

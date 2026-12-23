@@ -148,6 +148,15 @@ static gboolean on_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
         return FALSE;
     }
 
+    if (event->type == GDK_KEY_PRESS && app->ui &&
+        event->keyval != GDK_KEY_Shift_L && event->keyval != GDK_KEY_Shift_R &&
+        event->keyval != GDK_KEY_Control_L && event->keyval != GDK_KEY_Control_R &&
+        event->keyval != GDK_KEY_Alt_L && event->keyval != GDK_KEY_Alt_R &&
+        event->keyval != GDK_KEY_Super_L && event->keyval != GDK_KEY_Super_R &&
+        event->keyval != GDK_KEY_Caps_Lock) {
+        kk_ui_dismiss_tooltip(app->ui);
+    }
+
     if (event->type == GDK_KEY_PRESS && app->ui && kk_ui_symbols_visible(app->ui)) {
         if (kk_ui_handle_symbol_key(app->ui, event->keyval, event->state)) {
             return TRUE;

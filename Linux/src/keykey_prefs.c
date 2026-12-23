@@ -416,6 +416,9 @@ static void on_color_button(GtkColorButton *btn, gpointer data) {
 static void load_color(PrefsApp *app, GtkWidget *preset, GtkWidget *entry, const char *value) {
     gtk_entry_set_text(GTK_ENTRY(entry), value ? value : "");
     gtk_entry_set_placeholder_text(GTK_ENTRY(entry), prefs_t(app, "預設", "默认", "Auto"));
+    if (value && value[0] && !gtk_combo_box_set_active_id(GTK_COMBO_BOX(preset), value)) {
+        ensure_combo_id(app, preset, value, "color");
+    }
     if (!value || !value[0] || !gtk_combo_box_set_active_id(GTK_COMBO_BOX(preset), value)) {
         gtk_combo_box_set_active(GTK_COMBO_BOX(preset), 0);
     }
@@ -1708,6 +1711,9 @@ static void ensure_combo_id(PrefsApp *app, GtkWidget *combo, const char *id, con
     if (gtk_combo_box_set_active_id(GTK_COMBO_BOX(combo), id)) return;
     char label[220];
     snprintf(label, sizeof(label), "%s: %s", prefs_t(app, "自訂", "自定义", "Custom"), id);
+    if (kind && !strcmp(kind, "color")) {
+        snprintf(label, sizeof(label), "%s (%s)", prefs_t(app, "自訂", "自定义", "Custom"), id);
+    }
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), id, label);
 }
 
@@ -2777,14 +2783,35 @@ static void sandbox_simp(void *user) {
     kk_snapshot_free(&snap);
 }
 
+static int keykey_ibus_active(void) {
+    gchar *out = NULL;
+    gint status = 0;
+    if (!g_spawn_command_line_sync("ibus engine", &out, NULL, &status, NULL) || status != 0 || !out) {
+        g_free(out);
+        return 0;
+    }
+    int active = strstr(out, "keykey") != NULL;
+    g_free(out);
+    return active;
+}
+
 static gboolean on_sandbox_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
     (void)widget;
     PrefsApp *app = (PrefsApp *)data;
     if (event->type != GDK_KEY_PRESS && event->type != GDK_KEY_RELEASE) return FALSE;
+    if (keykey_ibus_active()) {
+        return FALSE;
+    }
     if ((event->state & GDK_CONTROL_MASK) &&
         (event->keyval == GDK_KEY_c || event->keyval == GDK_KEY_v || event->keyval == GDK_KEY_x ||
          event->keyval == GDK_KEY_a || event->keyval == GDK_KEY_z)) {
         return FALSE;
+    }
+    if (event->type == GDK_KEY_PRESS && app->sandbox_ui &&
+        event->keyval != GDK_KEY_Shift_L && event->keyval != GDK_KEY_Shift_R &&
+        event->keyval != GDK_KEY_Control_L && event->keyval != GDK_KEY_Control_R &&
+        event->keyval != GDK_KEY_Alt_L && event->keyval != GDK_KEY_Alt_R) {
+        kk_ui_dismiss_tooltip(app->sandbox_ui);
     }
     if (event->type == GDK_KEY_PRESS && app->sandbox_ui && kk_ui_symbols_visible(app->sandbox_ui)) {
         if (kk_ui_handle_symbol_key(app->sandbox_ui, event->keyval, event->state)) return TRUE;
@@ -2809,7 +2836,15 @@ static gboolean on_sandbox_focus(GtkWidget *widget, GdkEventFocus *event, gpoint
     (void)widget;
     (void)event;
     PrefsApp *app = (PrefsApp *)data;
-    if (app->sandbox_ui) kk_ui_set_focused(app->sandbox_ui, 1);
+    if (app->sandbox_ui) {
+        if (keykey_ibus_active()) {
+            kk_ui_set_focused(app->sandbox_ui, 0);
+            kk_ui_set_bar_visible(app->sandbox_ui, 0);
+            kk_ui_hide_transient(app->sandbox_ui);
+        } else {
+            kk_ui_set_focused(app->sandbox_ui, 1);
+        }
+    }
     return FALSE;
 }
 
@@ -2829,7 +2864,12 @@ static void ensure_sandbox_ui(PrefsApp *app) {
         .user = app
     };
     app->sandbox_ui = kk_ui_create(&app->sess, &cb);
-    kk_ui_set_focused(app->sandbox_ui, 1);
+    if (keykey_ibus_active()) {
+        kk_ui_set_focused(app->sandbox_ui, 0);
+        kk_ui_set_bar_visible(app->sandbox_ui, 0);
+    } else {
+        kk_ui_set_focused(app->sandbox_ui, 1);
+    }
 }
 
 static void on_apply(GtkButton *b, gpointer data) {

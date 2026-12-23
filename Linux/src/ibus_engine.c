@@ -180,6 +180,14 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
     }
     ensure_ui(engine);
     int is_release = (state & IBUS_RELEASE_MASK) ? 1 : 0;
+    int pure_mod = keyval == IBUS_KEY_Shift_L || keyval == IBUS_KEY_Shift_R ||
+                   keyval == IBUS_KEY_Control_L || keyval == IBUS_KEY_Control_R ||
+                   keyval == IBUS_KEY_Alt_L || keyval == IBUS_KEY_Alt_R ||
+                   keyval == IBUS_KEY_Super_L || keyval == IBUS_KEY_Super_R ||
+                   keyval == IBUS_KEY_Caps_Lock;
+    if (!is_release && engine->ui && !pure_mod) {
+        kk_ui_dismiss_tooltip(engine->ui);
+    }
     if (!is_release && engine->ui && kk_ui_symbols_visible(engine->ui)) {
         if (kk_ui_handle_symbol_key(engine->ui, keyval, state)) {
             return TRUE;

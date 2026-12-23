@@ -207,7 +207,6 @@ static Palette resolve_palette(const KkAppearance *a) {
     parse_candidate_color(a->text_color, &p.pill_fg);
     parse_candidate_color(a->highlight_color, &p.hi);
     parse_candidate_color(a->highlight_color, &p.accent);
-    if (a->transparent_status_bar) p.bg.a = 0.80;
     return p;
 }
 
@@ -217,7 +216,9 @@ static void set_rgba(cairo_t *cr, Rgba c) {
 
 static void rounded_rect(cairo_t *cr, double x, double y, double w, double h, double r);
 static void measure_text(const char *text, const char *font, int *w, int *h);
+static void measure_text_wrap(const char *text, const char *font, int max_w, int *w, int *h);
 static void draw_text(cairo_t *cr, const char *text, const char *font, Rgba color, double x, double y);
+static void draw_text_wrap(cairo_t *cr, const char *text, const char *font, Rgba color, double x, double y, int max_w);
 
 void kk_draw_appearance_preview(cairo_t *cr, const KkAppearance *appearance, int width, int height) {
     Palette pal = resolve_palette(appearance);
@@ -380,6 +381,36 @@ static void draw_text(cairo_t *cr, const char *text, const char *font, Rgba colo
     draw_text_ex(cr, text, font, color, x, y, 0);
 }
 
+static void measure_text_wrap(const char *text, const char *font, int max_w, int *w, int *h) {
+    cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 8, 8);
+    cairo_t *cr = cairo_create(surf);
+    PangoLayout *layout = pango_cairo_create_layout(cr);
+    PangoFontDescription *desc = pango_font_description_from_string(font);
+    pango_layout_set_font_description(layout, desc);
+    pango_layout_set_width(layout, max_w * PANGO_SCALE);
+    pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
+    pango_layout_set_text(layout, text ? text : "", -1);
+    pango_layout_get_pixel_size(layout, w, h);
+    g_object_unref(layout);
+    cairo_destroy(cr);
+    cairo_surface_destroy(surf);
+    pango_font_description_free(desc);
+}
+
+static void draw_text_wrap(cairo_t *cr, const char *text, const char *font, Rgba color, double x, double y, int max_w) {
+    PangoLayout *layout = pango_cairo_create_layout(cr);
+    PangoFontDescription *desc = pango_font_description_from_string(font);
+    pango_layout_set_font_description(layout, desc);
+    pango_layout_set_width(layout, max_w * PANGO_SCALE);
+    pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
+    pango_layout_set_text(layout, text ? text : "", -1);
+    set_rgba(cr, color);
+    cairo_move_to(cr, x, y);
+    pango_cairo_show_layout(cr, layout);
+    g_object_unref(layout);
+    pango_font_description_free(desc);
+}
+
 static int hit(Rect r, double x, double y) {
     return r.w > 0 && x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 }
@@ -421,6 +452,20 @@ static void clamp_to_monitor(GtkWidget *win, int *x, int *y) {
     if (*y + wh > geo.y + geo.height - 8) *y = geo.y + geo.height - wh - 8;
     if (*x < geo.x + 8) *x = geo.x + 8;
     if (*y < geo.y + 8) *y = geo.y + 8;
+}
+
+static void place_toast(KkUiHost *ui) {
+    GdkDisplay *display = gdk_display_get_default();
+    GdkMonitor *mon = display ? gdk_display_get_monitor_at_point(display, ui->caret_x, ui->caret_y) : NULL;
+    if (!mon && display) mon = gdk_display_get_primary_monitor(display);
+    GdkRectangle geo = {0, 0, 1280, 800};
+    if (mon) gdk_monitor_get_workarea(mon, &geo);
+    int w = 200, h = 36;
+    gtk_window_get_size(GTK_WINDOW(ui->toast), &w, &h);
+    int x = geo.x + (geo.width - w) / 2;
+    int y = geo.y + geo.height - 110 - h;
+    clamp_to_monitor(ui->toast, &x, &y);
+    gtk_window_move(GTK_WINDOW(ui->toast), x, y);
 }
 
 static void place_near_caret(KkUiHost *ui, GtkWidget *win, int prefer_below) {
@@ -692,6 +737,8 @@ static gboolean on_bar_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     GtkAllocation alloc;
     gtk_widget_get_allocation(ui->bar_area, &alloc);
     rounded_rect(cr, 0.5, 0.5, alloc.width - 1, alloc.height - 1, 9);
+    if (ui->appearance.transparent_status_bar) pal.bg.a = 0.80;
+    else pal.bg.a = 0.96;
     set_rgba(cr, pal.bg);
     cairo_fill_preserve(cr);
     set_rgba(cr, pal.border);
@@ -892,6 +939,7 @@ static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
         measure_text(ui->cand_text[i], font_desc, &cw, &ch);
         Rgba text = (highlighted && ui->cand_locked) ? pal.hi_fg : pal.fg;
         Rgba keyc = (highlighted && ui->cand_locked) ? pal.hi_fg : pal.secondary;
+        if (highlighted && ui->cand_locked) keyc.a = 0.85;
         if (!(highlighted && ui->cand_locked) && !strcmp(key, "·")) {
             keyc.a = 0.6;
         }
@@ -1007,6 +1055,13 @@ static void refresh_buffer(KkUiHost *ui) {
     gtk_widget_queue_draw(ui->buffer_area);
 }
 
+static int tooltip_font_size(KkUiHost *ui) {
+    int font = ui->appearance.candidate_font_size - 1;
+    if (font < 12) font = 12;
+    if (font > 20) font = 20;
+    return font;
+}
+
 static gboolean on_bubble_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     KkUiHost *ui = (KkUiHost *)data;
     Palette pal = resolve_palette(&ui->appearance);
@@ -1017,14 +1072,19 @@ static gboolean on_bubble_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     cairo_fill_preserve(cr);
     set_rgba(cr, pal.border);
     cairo_stroke(cr);
-    const char *text = widget == ui->tooltip_area ? ui->tip_text : ui->toast_text;
-    draw_text(cr, text, "Sans 13", pal.fg, 12, 7);
+    int tooltip = widget == ui->tooltip_area;
+    const char *text = tooltip ? ui->tip_text : ui->toast_text;
+    char font[24];
+    snprintf(font, sizeof(font), "Sans %d", tooltip ? tooltip_font_size(ui) : 14);
+    draw_text_wrap(cr, text, font, pal.fg, 12, 7, tooltip ? 420 : 280);
     return FALSE;
 }
 
-static void size_bubble(GtkWidget *win, GtkWidget *area, const char *text) {
+static void size_bubble_ex(KkUiHost *ui, GtkWidget *win, GtkWidget *area, const char *text, int tooltip) {
     int tw = 0, th = 0;
-    measure_text(text, "Sans 13", &tw, &th);
+    char font[24];
+    snprintf(font, sizeof(font), "Sans %d", tooltip ? tooltip_font_size(ui) : 14);
+    measure_text_wrap(text, font, tooltip ? 420 : 280, &tw, &th);
     int w = tw + 26, h = th + 16;
     if (h < 30) h = 30;
     gtk_widget_set_size_request(area, w, h);
@@ -1055,6 +1115,18 @@ static gboolean on_tooltip_click(GtkWidget *widget, GdkEventButton *event, gpoin
         ui->tooltip_id = 0;
     }
     gtk_widget_hide(ui->tooltip);
+    return TRUE;
+}
+
+static gboolean on_toast_click(GtkWidget *widget, GdkEventButton *event, gpointer data) {
+    (void)widget;
+    (void)event;
+    KkUiHost *ui = (KkUiHost *)data;
+    if (ui->toast_id) {
+        g_source_remove(ui->toast_id);
+        ui->toast_id = 0;
+    }
+    gtk_widget_hide(ui->toast);
     return TRUE;
 }
 
@@ -1357,7 +1429,9 @@ KkUiHost *kk_ui_create(KkLinuxSession *sess, const KkUiCallbacks *cb) {
 
     ui->toast = make_float_window("KeyKey Toast");
     ui->toast_area = gtk_drawing_area_new();
+    gtk_widget_add_events(ui->toast_area, GDK_BUTTON_PRESS_MASK);
     g_signal_connect(ui->toast_area, "draw", G_CALLBACK(on_bubble_draw), ui);
+    g_signal_connect(ui->toast_area, "button-press-event", G_CALLBACK(on_toast_click), ui);
     gtk_container_add(GTK_CONTAINER(ui->toast), ui->toast_area);
 
     if (ui->appearance.floating_bar_pos_x >= 0 && ui->appearance.floating_bar_pos_y >= 0) {
@@ -1369,8 +1443,10 @@ KkUiHost *kk_ui_create(KkLinuxSession *sess, const KkUiCallbacks *cb) {
         if (mon) {
             GdkRectangle geo;
             gdk_monitor_get_workarea(mon, &geo);
-            x = geo.x + geo.width - 420;
-            y = geo.y + geo.height - 72;
+            int bar_w = 280, bar_h = 32;
+            layout_bar(ui, &bar_w, &bar_h);
+            x = geo.x + geo.width - bar_w - 24;
+            y = geo.y + geo.height - 48 - bar_h;
         }
         gtk_window_move(GTK_WINDOW(ui->bar), x, y);
     }
@@ -1408,22 +1484,27 @@ void kk_ui_set_caret(KkUiHost *ui, int x, int y, int w, int h) {
     ui->caret_h = h;
 }
 
-void kk_ui_set_focused(KkUiHost *ui, int focused) {
-    ui->focused = focused;
-    kk_ui_refresh_appearance(ui);
-    if (ui->appearance.show_floating_bar) {
+void kk_ui_set_bar_visible(KkUiHost *ui, int visible) {
+    if (!ui || !ui->bar) return;
+    if (visible && ui->appearance.show_floating_bar) {
         gtk_widget_show_all(ui->bar);
         refresh_bar(ui);
     } else {
         gtk_widget_hide(ui->bar);
     }
+}
+
+void kk_ui_set_focused(KkUiHost *ui, int focused) {
+    ui->focused = focused;
+    kk_ui_refresh_appearance(ui);
+    kk_ui_set_bar_visible(ui, focused && ui->appearance.show_floating_bar);
     if (!focused) kk_ui_hide_transient(ui);
 }
 
 void kk_ui_hide_transient(KkUiHost *ui) {
     gtk_widget_hide(ui->cand);
     gtk_widget_hide(ui->buffer);
-    gtk_widget_hide(ui->tooltip);
+    kk_ui_dismiss_tooltip(ui);
 }
 
 void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
@@ -1452,7 +1533,7 @@ void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
     }
     if (snap->tool_tip_text && snap->tool_tip_text[0]) {
         snprintf(ui->tip_text, sizeof(ui->tip_text), "%s", snap->tool_tip_text);
-        size_bubble(ui->tooltip, ui->tooltip_area, ui->tip_text);
+        size_bubble_ex(ui, ui->tooltip, ui->tooltip_area, ui->tip_text, 1);
         place_near_caret(ui, ui->tooltip, 0);
         gtk_widget_show_all(ui->tooltip);
         if (ui->tooltip_id) g_source_remove(ui->tooltip_id);
@@ -1496,10 +1577,19 @@ void kk_ui_toggle_punctuation(KkUiHost *ui) {
     gtk_widget_show_all(ui->punct);
 }
 
+void kk_ui_dismiss_tooltip(KkUiHost *ui) {
+    if (!ui) return;
+    if (ui->tooltip_id) {
+        g_source_remove(ui->tooltip_id);
+        ui->tooltip_id = 0;
+    }
+    if (ui->tooltip) gtk_widget_hide(ui->tooltip);
+}
+
 void kk_ui_toast(KkUiHost *ui, const char *text) {
     snprintf(ui->toast_text, sizeof(ui->toast_text), "%s", text ? text : "");
-    size_bubble(ui->toast, ui->toast_area, ui->toast_text);
-    place_near_caret(ui, ui->toast, 1);
+    size_bubble_ex(ui, ui->toast, ui->toast_area, ui->toast_text, 0);
+    place_toast(ui);
     gtk_widget_show_all(ui->toast);
     if (ui->toast_id) g_source_remove(ui->toast_id);
     ui->toast_id = g_timeout_add(750, hide_toast, ui);
