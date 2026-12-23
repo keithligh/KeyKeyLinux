@@ -33,6 +33,16 @@ typedef struct {
     double r, g, b, a;
 } Rgba;
 
+static Rgba gtk_theme_accent(Rgba fallback) {
+    GtkWidget *probe = gtk_label_new("");
+    GtkStyleContext *ctx = gtk_widget_get_style_context(probe);
+    GdkRGBA color = {fallback.r, fallback.g, fallback.b, fallback.a};
+    gtk_style_context_lookup_color(ctx, "theme_selected_bg_color", &color);
+    gtk_widget_destroy(probe);
+    if (color.alpha <= 0.01) return fallback;
+    return (Rgba){color.red, color.green, color.blue, 1};
+}
+
 typedef struct {
     Rgba bg, border, fg, secondary, header_bg, header_fg, hi, hi_fg, live, pill, pill_fg, accent;
 } Palette;
@@ -66,6 +76,7 @@ struct KkUiHost {
     guint tooltip_id;
     int caret_x, caret_y, caret_w, caret_h;
     int focused;
+    int im_active;
     int dragging;
     int drag_x, drag_y;
     int bar_moved;
@@ -176,31 +187,33 @@ static Palette resolve_palette(const KkAppearance *a) {
         p.pill_fg = (Rgba){1, 1, 1, 1};
         p.accent = (Rgba){0.98, 0.78, 0.24, 1};
     } else if (dark) {
+        Rgba accent = gtk_theme_accent((Rgba){0.24, 0.43, 0.95, 1});
         p.bg = (Rgba){0.14, 0.14, 0.16, 0.96};
         p.border = (Rgba){0.32, 0.32, 0.32, 0.85};
         p.fg = (Rgba){0.95, 0.95, 0.95, 1};
         p.secondary = (Rgba){0.65, 0.65, 0.65, 1};
         p.header_bg = (Rgba){0.19, 0.19, 0.22, 1};
         p.header_fg = (Rgba){0.52, 0.78, 1.0, 1};
-        p.hi = (Rgba){0.24, 0.43, 0.95, 1};
+        p.hi = accent;
         p.hi_fg = (Rgba){1, 1, 1, 1};
         p.live = (Rgba){0.26, 0.26, 0.26, 0.90};
         p.pill = (Rgba){0.24, 0.24, 0.24, 1};
         p.pill_fg = (Rgba){0.94, 0.94, 0.94, 1};
-        p.accent = p.hi;
+        p.accent = accent;
     } else {
+        Rgba accent = gtk_theme_accent((Rgba){0.20, 0.45, 0.90, 1});
         p.bg = (Rgba){0.98, 0.98, 0.99, 0.97};
         p.border = (Rgba){0.78, 0.78, 0.78, 0.90};
         p.fg = (Rgba){0.10, 0.10, 0.10, 1};
         p.secondary = (Rgba){0.45, 0.45, 0.45, 1};
         p.header_bg = (Rgba){0.93, 0.94, 0.97, 1};
         p.header_fg = (Rgba){0.14, 0.36, 0.72, 1};
-        p.hi = (Rgba){0.20, 0.45, 0.90, 1};
+        p.hi = accent;
         p.hi_fg = (Rgba){1, 1, 1, 1};
         p.live = (Rgba){0.86, 0.90, 0.98, 0.90};
         p.pill = (Rgba){0.92, 0.92, 0.92, 1};
         p.pill_fg = (Rgba){0.14, 0.14, 0.14, 1};
-        p.accent = p.hi;
+        p.accent = accent;
     }
     parse_candidate_color(a->background_color, &p.bg);
     parse_candidate_color(a->text_color, &p.fg);
@@ -468,21 +481,38 @@ static void place_toast(KkUiHost *ui) {
     gtk_window_move(GTK_WINDOW(ui->toast), x, y);
 }
 
-static void place_near_caret(KkUiHost *ui, GtkWidget *win, int prefer_below) {
+static void window_pixel_size(GtkWidget *win, int *ww, int *wh) {
+    *ww = 280;
+    *wh = 180;
+    if (gtk_widget_get_realized(win)) {
+        gtk_window_get_size(GTK_WINDOW(win), ww, wh);
+        return;
+    }
+    GtkRequisition req;
+    gtk_widget_get_preferred_size(win, NULL, &req);
+    if (req.width > 1) *ww = req.width;
+    if (req.height > 1) *wh = req.height;
+}
+
+static void place_near_caret(KkUiHost *ui, GtkWidget *win, int gap) {
+    int ww = 280, wh = 180;
+    window_pixel_size(win, &ww, &wh);
     int x = ui->caret_x;
-    int y = prefer_below ? ui->caret_y + ui->caret_h + 6 : ui->caret_y - 8;
-    if (x <= 0 && y <= 0) {
-        GdkDisplay *display = gdk_display_get_default();
-        GdkMonitor *mon = display ? gdk_display_get_primary_monitor(display) : NULL;
-        if (mon) {
-            GdkRectangle geo;
-            gdk_monitor_get_workarea(mon, &geo);
-            x = geo.x + 24;
-            y = geo.y + geo.height - 220;
-        } else {
-            x = 80;
-            y = 80;
-        }
+    int y = ui->caret_y + ui->caret_h + gap;
+    GdkDisplay *display = gdk_display_get_default();
+    GdkMonitor *mon = display ? gdk_display_get_monitor_at_point(display, ui->caret_x, ui->caret_y) : NULL;
+    if (!mon && display) mon = gdk_display_get_primary_monitor(display);
+    GdkRectangle geo = {0, 0, 1280, 800};
+    if (mon) gdk_monitor_get_workarea(mon, &geo);
+    if (x <= 0 && ui->caret_y <= 0) {
+        x = geo.x + 24;
+        y = geo.y + geo.height - 220;
+    } else {
+        if (x + ww > geo.x + geo.width - 8) x = geo.x + geo.width - ww - 8;
+        if (x < geo.x + 8) x = geo.x + 8;
+        if (y + wh > geo.y + geo.height - 8) y = ui->caret_y - gap - wh;
+        if (y < geo.y + 8) y = geo.y + 8;
+        if (y + wh > geo.y + geo.height - 8) y = geo.y + geo.height - wh - 8;
     }
     clamp_to_monitor(win, &x, &y);
     gtk_window_move(GTK_WINDOW(win), x, y);
@@ -614,7 +644,7 @@ static void popup_gear_menu(KkUiHost *ui) {
             ? ui_t(ui, "切換至中文模式", "切换至中文模式", "Switch to Chinese Mode")
             : ui_t(ui, "切換至英數模式", "切换至英数模式", "Switch to English Mode");
         char alpha_label[80];
-        if (ui->appearance.ignore_shift_toggle) {
+        if (ui->appearance.ignore_shift_toggle || ui->appearance.caps_lock_alphanumeric) {
             snprintf(alpha_label, sizeof(alpha_label), "%s", base);
         } else {
             snprintf(alpha_label, sizeof(alpha_label), "%s (Shift)", base);
@@ -657,7 +687,11 @@ static void popup_gear_menu(KkUiHost *ui) {
         else if (!strcmp(target, "SmartMandarin") || !strcmp(target, "TraditionalMandarin")) target = "Mandarin-bpmf-cin";
         snprintf(key, sizeof(key), "ReverseLookup-%s", target);
         GtkWidget *ri = gtk_check_menu_item_new_with_label(rev_ims[i].localized_name);
-        gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(ri), active_rev && !strcmp(active_rev, key));
+        gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(ri),
+                                       active_rev && active_rev[0] &&
+                                       (!strcmp(active_rev, key) ||
+                                        !strcmp(active_rev, rev_ims[i].identifier) ||
+                                        !strcmp(active_rev, target)));
         g_object_set_data_full(G_OBJECT(ri), "kk-rev", g_strdup(key), g_free);
         g_signal_connect(ri, "activate", G_CALLBACK(on_menu_reverse), ui);
         gtk_menu_shell_append(GTK_MENU_SHELL(rev_menu), ri);
@@ -757,7 +791,7 @@ static gboolean on_bar_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     draw_pill(cr, ui->bar_im, label, 0, pal);
     free(im);
     if (ui->bar_alpha.w) draw_pill(cr, ui->bar_alpha, ui->sess->alphanumeric ? "英" : "中", !ui->sess->alphanumeric, pal);
-    const char *width = !strcmp(ui->appearance.ui_language, "en")
+    const char *width = !strncasecmp(ui->appearance.ui_language, "en", 2)
         ? (ui->sess->full_width ? "F" : "H")
         : (ui->sess->full_width ? "全" : "半");
     draw_pill(cr, ui->bar_width, width, ui->sess->full_width, pal);
@@ -1233,8 +1267,9 @@ static gboolean on_punct_key(GtkWidget *widget, GdkEventKey *event, gpointer dat
 static void ensure_punct(KkUiHost *ui) {
     if (ui->punct) return;
     ui->punct = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_title(GTK_WINDOW(ui->punct), "標點符號鍵盤");
+    gtk_window_set_title(GTK_WINDOW(ui->punct), ui_t(ui, "標點符號鍵盤", "标点符号键盘", "Punctuation Keyboard"));
     gtk_window_set_keep_above(GTK_WINDOW(ui->punct), TRUE);
+    gtk_window_set_accept_focus(GTK_WINDOW(ui->punct), FALSE);
     gtk_window_set_type_hint(GTK_WINDOW(ui->punct), GDK_WINDOW_TYPE_HINT_UTILITY);
     gtk_window_set_default_size(GTK_WINDOW(ui->punct), 576, 184);
     g_signal_connect(ui->punct, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete), NULL);
@@ -1351,10 +1386,10 @@ static gboolean on_symbols_key(GtkWidget *widget, GdkEventKey *event, gpointer d
 static void ensure_symbols(KkUiHost *ui) {
     if (ui->symbols) return;
     ui->symbols = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_title(GTK_WINDOW(ui->symbols), "符號與罐頭訊息表");
+    gtk_window_set_title(GTK_WINDOW(ui->symbols), ui_t(ui, "符號與罐頭訊息表", "符号与罐头讯息表", "Symbols & Snippets"));
     gtk_window_set_default_size(GTK_WINDOW(ui->symbols), 380, 270);
     gtk_window_set_keep_above(GTK_WINDOW(ui->symbols), TRUE);
-    gtk_window_set_accept_focus(GTK_WINDOW(ui->symbols), TRUE);
+    gtk_window_set_accept_focus(GTK_WINDOW(ui->symbols), FALSE);
     gtk_window_set_type_hint(GTK_WINDOW(ui->symbols), GDK_WINDOW_TYPE_HINT_UTILITY);
     g_signal_connect(ui->symbols, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete), NULL);
     g_signal_connect(ui->symbols, "key-press-event", G_CALLBACK(on_symbols_key), ui);
@@ -1497,8 +1532,16 @@ void kk_ui_set_bar_visible(KkUiHost *ui, int visible) {
 void kk_ui_set_focused(KkUiHost *ui, int focused) {
     ui->focused = focused;
     kk_ui_refresh_appearance(ui);
-    kk_ui_set_bar_visible(ui, focused && ui->appearance.show_floating_bar);
+    kk_ui_set_bar_visible(ui, (focused || ui->im_active) && ui->appearance.show_floating_bar);
     if (!focused) kk_ui_hide_transient(ui);
+}
+
+void kk_ui_set_im_active(KkUiHost *ui, int active) {
+    if (!ui) return;
+    ui->im_active = active;
+    kk_ui_refresh_appearance(ui);
+    kk_ui_set_bar_visible(ui, active && ui->appearance.show_floating_bar);
+    if (!active) kk_ui_hide_all(ui);
 }
 
 void kk_ui_hide_transient(KkUiHost *ui) {
@@ -1507,9 +1550,18 @@ void kk_ui_hide_transient(KkUiHost *ui) {
     kk_ui_dismiss_tooltip(ui);
 }
 
+void kk_ui_hide_all(KkUiHost *ui) {
+    if (!ui) return;
+    kk_ui_hide_transient(ui);
+    if (ui->bar) gtk_widget_hide(ui->bar);
+    if (ui->symbols) gtk_widget_hide(ui->symbols);
+    if (ui->punct) gtk_widget_hide(ui->punct);
+    if (ui->toast) gtk_widget_hide(ui->toast);
+}
+
 void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
     refresh_bar(ui);
-    if (ui->focused && ui->appearance.show_floating_bar) {
+    if ((ui->focused || ui->im_active) && ui->appearance.show_floating_bar) {
         gtk_widget_show_all(ui->bar);
         refresh_bar(ui);
     }
@@ -1519,14 +1571,14 @@ void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
         snprintf(ui->buffer_text, sizeof(ui->buffer_text), "%s", snap->composing_text);
         ui->buffer_cursor = snap->cursor_index_utf16;
         refresh_buffer(ui);
-        place_near_caret(ui, ui->buffer, 1);
+        place_near_caret(ui, ui->buffer, 4);
         gtk_widget_show_all(ui->buffer);
     } else {
         gtk_widget_hide(ui->buffer);
     }
     if (snap->candidate_visible && snap->candidate_count > 0) {
         store_candidates(ui, snap);
-        place_near_caret(ui, ui->cand, 1);
+        place_near_caret(ui, ui->cand, 6);
         gtk_widget_show_all(ui->cand);
     } else {
         gtk_widget_hide(ui->cand);
@@ -1534,7 +1586,7 @@ void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
     if (snap->tool_tip_text && snap->tool_tip_text[0]) {
         snprintf(ui->tip_text, sizeof(ui->tip_text), "%s", snap->tool_tip_text);
         size_bubble_ex(ui, ui->tooltip, ui->tooltip_area, ui->tip_text, 1);
-        place_near_caret(ui, ui->tooltip, 0);
+        place_near_caret(ui, ui->tooltip, 10);
         gtk_widget_show_all(ui->tooltip);
         if (ui->tooltip_id) g_source_remove(ui->tooltip_id);
         ui->tooltip_id = g_timeout_add(10000, hide_tooltip, ui);
@@ -1560,10 +1612,8 @@ void kk_ui_toggle_symbols(KkUiHost *ui) {
         return;
     }
     gtk_window_set_title(GTK_WINDOW(ui->symbols), ui_t(ui, "符號與罐頭訊息表", "符号与罐头讯息表", "Symbols & Snippets"));
-    place_near_caret(ui, ui->symbols, 1);
+    place_near_caret(ui, ui->symbols, 10);
     gtk_widget_show_all(ui->symbols);
-    gtk_window_present(GTK_WINDOW(ui->symbols));
-    gtk_widget_grab_focus(ui->symbols);
 }
 
 void kk_ui_toggle_punctuation(KkUiHost *ui) {
@@ -1573,7 +1623,7 @@ void kk_ui_toggle_punctuation(KkUiHost *ui) {
         return;
     }
     gtk_window_set_title(GTK_WINDOW(ui->punct), ui_t(ui, "標點符號鍵盤", "标点符号键盘", "Punctuation Keyboard"));
-    if (ui->appearance.keyboard_follow_cursor) place_near_caret(ui, ui->punct, 1);
+    if (ui->appearance.keyboard_follow_cursor) place_near_caret(ui, ui->punct, 10);
     gtk_widget_show_all(ui->punct);
 }
 

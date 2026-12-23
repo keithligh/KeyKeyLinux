@@ -3,6 +3,7 @@
 #include "keykey_ui.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <gtk/gtk.h>
 #include <cairo.h>
 #include <stdio.h>
@@ -173,6 +174,12 @@ typedef struct {
     GtkTextMark *sandbox_preedit_mark;
     int sandbox_preedit_chars;
     GtkWidget *assoc_status;
+    GtkWidget *assoc_imp;
+    GtkWidget *assoc_rst;
+    GtkWidget *assoc_error;
+    GtkWidget *sx_assoc_imp;
+    GtkWidget *sx_assoc_rst;
+    GtkWidget *sx_assoc_error;
     GtkWidget *download_btn;
     GtkWidget *update_btn;
     GtkWidget *cancel_update_btn;
@@ -191,6 +198,13 @@ typedef struct {
     GtkWidget *snip_name;
     GtkWidget *snip_item;
     GtkWidget *snip_grid;
+    GtkWidget *snip_title;
+    GtkWidget *snip_del_cat;
+    GtkWidget *snip_add_item;
+    GtkWidget *snip_del_item;
+    GtkWidget *snip_up;
+    GtkWidget *snip_down;
+    GtkWidget *snip_edit_row;
     KkUiHost *sandbox_ui;
 } PrefsApp;
 
@@ -203,7 +217,7 @@ static void mark_dirty(PrefsApp *app) {
         if (app->apply_btn) {
             gtk_widget_set_sensitive(app->apply_btn, TRUE);
         }
-        gtk_label_set_text(GTK_LABEL(app->status), prefs_t(app, "設定已修改，按「套用」後生效。", "设置已修改，按「应用」后生效。", "Settings changed. Click Apply to save."));
+        if (app->status) gtk_label_set_text(GTK_LABEL(app->status), "");
     }
 }
 
@@ -268,6 +282,8 @@ static GtkWidget *build_phrases(PrefsApp *app);
 static GtkWidget *build_snippets(PrefsApp *app);
 static GtkWidget *build_about(PrefsApp *app);
 static void load_all(PrefsApp *app);
+static void refresh_snips(PrefsApp *app);
+static void refresh_assoc_status(PrefsApp *app);
 static void load_cj_pane(PrefsApp *app);
 static gboolean on_sandbox_key(GtkWidget *widget, GdkEventKey *event, gpointer data);
 static gboolean on_sandbox_focus(GtkWidget *widget, GdkEventFocus *event, gpointer data);
@@ -332,6 +348,8 @@ static void on_ui_lang_changed(GtkComboBox *box, gpointer data) {
         combo_set(app->ui_lang, app->ui_lang_code);
         gtk_notebook_set_current_page(GTK_NOTEBOOK(app->notebook), cur);
         gtk_widget_show_all(app->notebook);
+        refresh_snips(app);
+        refresh_assoc_status(app);
         app->suppress = 0;
     }
     mark_dirty(app);
@@ -472,6 +490,52 @@ static void xml_escape(const char *in, char *out, size_t out_len) {
 
 static void load_snips(PrefsApp *app) {
     app->snip_count = 0;
+    char path[4200];
+    snprintf(path, sizeof(path), "%s/UserCannedMessages.plist", app->sess.user_dir);
+    FILE *f = fopen(path, "r");
+    if (f) {
+        char line[1024];
+        SnipCat *cur = NULL;
+        int in_messages = 0;
+        while (fgets(line, sizeof(line), f)) {
+            if (strstr(line, "<key>Name</key>")) {
+                if (fgets(line, sizeof(line), f)) {
+                    char *a = strstr(line, "<string>");
+                    char *b = strstr(line, "</string>");
+                    if (a && b && app->snip_count < MAX_SNIP) {
+                        char name[128] = {0};
+                        size_t n = (size_t)(b - (a + 8));
+                        if (n >= sizeof(name)) n = sizeof(name) - 1;
+                        memcpy(name, a + 8, n);
+                        cur = &app->snips[app->snip_count++];
+                        memset(cur, 0, sizeof(*cur));
+                        snprintf(cur->name, sizeof(cur->name), "%s", name);
+                        cur->is_builtin = 0;
+                    }
+                }
+            } else if (cur && strstr(line, "<key>IsSymbolButtonList</key>")) {
+                if (fgets(line, sizeof(line), f)) {
+                    cur->is_button_list = strstr(line, "true") != NULL;
+                }
+            } else if (strstr(line, "<key>Messages</key>")) {
+                in_messages = 1;
+            } else if (in_messages && strstr(line, "</array>")) {
+                in_messages = 0;
+            } else if (cur && in_messages) {
+                char *a = strstr(line, "<string>");
+                char *b = strstr(line, "</string>");
+                if (a && b && cur->count < 64) {
+                    size_t n = (size_t)(b - (a + 8));
+                    if (n >= 255) n = 255;
+                    memcpy(cur->items[cur->count], a + 8, n);
+                    cur->items[cur->count][n] = 0;
+                    cur->count++;
+                }
+            }
+        }
+        fclose(f);
+    }
+
     KkSymbolCategory *cats = NULL;
     int cat_n = 0;
     kk_linux_symbol_categories(&app->sess, &cats, &cat_n);
@@ -486,62 +550,6 @@ static void load_snips(PrefsApp *app) {
         }
     }
     kk_linux_symbol_categories_free(cats, cat_n);
-
-    char path[4200];
-    snprintf(path, sizeof(path), "%s/UserCannedMessages.plist", app->sess.user_dir);
-    FILE *f = fopen(path, "r");
-    if (!f) return;
-    char line[1024];
-    SnipCat *cur = NULL;
-    int in_messages = 0;
-    while (fgets(line, sizeof(line), f)) {
-        if (strstr(line, "<key>Name</key>")) {
-            if (fgets(line, sizeof(line), f)) {
-                char *a = strstr(line, "<string>");
-                char *b = strstr(line, "</string>");
-                if (a && b) {
-                    char name[128] = {0};
-                    size_t n = (size_t)(b - (a + 8));
-                    if (n >= sizeof(name)) n = sizeof(name) - 1;
-                    memcpy(name, a + 8, n);
-                    cur = NULL;
-                    for (int i = 0; i < app->snip_count; i++) {
-                        if (!strcmp(app->snips[i].name, name)) {
-                            cur = &app->snips[i];
-                            break;
-                        }
-                    }
-                    if (!cur && app->snip_count < MAX_SNIP) {
-                        cur = &app->snips[app->snip_count++];
-                        memset(cur, 0, sizeof(*cur));
-                        snprintf(cur->name, sizeof(cur->name), "%s", name);
-                    } else if (cur) {
-                        cur->count = 0;
-                    }
-                    if (cur) cur->is_builtin = 0;
-                }
-            }
-        } else if (cur && strstr(line, "<key>IsSymbolButtonList</key>")) {
-            if (fgets(line, sizeof(line), f)) {
-                cur->is_button_list = strstr(line, "true") != NULL;
-            }
-        } else if (strstr(line, "<key>Messages</key>")) {
-            in_messages = 1;
-        } else if (in_messages && strstr(line, "</array>")) {
-            in_messages = 0;
-        } else if (cur && in_messages) {
-            char *a = strstr(line, "<string>");
-            char *b = strstr(line, "</string>");
-            if (a && b && cur->count < 64) {
-                size_t n = (size_t)(b - (a + 8));
-                if (n >= 255) n = 255;
-                memcpy(cur->items[cur->count], a + 8, n);
-                cur->items[cur->count][n] = 0;
-                cur->count++;
-            }
-        }
-    }
-    fclose(f);
 }
 
 static int save_snips(PrefsApp *app) {
@@ -586,7 +594,12 @@ static void load_generic_pane(PrefsApp *app);
 static void refresh_phrases(PrefsApp *app);
 static void refresh_phrase_actions(PrefsApp *app);
 static void refresh_snips(PrefsApp *app);
+static void refresh_assoc_status(PrefsApp *app);
+static void refresh_assoc_controls(PrefsApp *app);
+static void refresh_snip_item_actions(PrefsApp *app);
+static int selected_snip_item(PrefsApp *app);
 static void on_snip_sel(GtkTreeSelection *sel, gpointer data);
+static void on_snip_item_sel(GtkTreeSelection *sel, gpointer data);
 static void refresh_preview(PrefsApp *app);
 
 static void load_all(PrefsApp *app) {
@@ -750,10 +763,9 @@ static void load_all(PrefsApp *app) {
     if (app->apply_btn) {
         gtk_widget_set_sensitive(app->apply_btn, FALSE);
     }
-    if (app->status) {
-        gtk_label_set_text(GTK_LABEL(app->status), prefs_t(app, "設定與 KeyKeyMac 共用同一套 .plist 與個人詞庫。", "设置与 KeyKeyMac 共用同一套 .plist 与个人词库。", "Settings share the same .plist and user dictionary format as KeyKeyMac."));
-    }
+    if (app->status) gtk_label_set_text(GTK_LABEL(app->status), "");
     if (app->error) gtk_label_set_text(GTK_LABEL(app->error), "");
+    refresh_assoc_controls(app);
 }
 
 static int save_all(PrefsApp *app) {
@@ -909,7 +921,11 @@ static int save_all(PrefsApp *app) {
     kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(sm); kk_linux_plist_close(tm);
     kk_linux_plist_close(cj); kk_linux_plist_close(sx);
     if (!ok) {
-        gtk_label_set_text(GTK_LABEL(app->error), prefs_t(app, "無法儲存設定。", "无法保存设置。", "Unable to save settings."));
+        char msg[320];
+        snprintf(msg, sizeof(msg),
+                 prefs_t(app, "無法儲存設定：%s", "无法保存设置：%s", "Failed to save preferences: %s"),
+                 strerror(errno));
+        gtk_label_set_text(GTK_LABEL(app->error), msg);
         return 0;
     }
     kk_linux_reload(&app->sess);
@@ -918,7 +934,7 @@ static int save_all(PrefsApp *app) {
         gtk_widget_set_sensitive(app->apply_btn, FALSE);
     }
     gtk_label_set_text(GTK_LABEL(app->error), "");
-    gtk_label_set_text(GTK_LABEL(app->status), prefs_t(app, "已套用。輸入法會在下一次按鍵或重新聚焦時讀取新設定。", "已应用。输入法会在下一次按键或重新聚焦时读取新设置。", "Applied. The input method reads the new settings on the next key or focus."));
+    if (app->status) gtk_label_set_text(GTK_LABEL(app->status), "");
     return 1;
 }
 
@@ -1003,6 +1019,7 @@ static void on_general_assoc(GtkToggleButton *btn, gpointer data) {
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_assoc), gtk_toggle_button_get_active(btn));
         app->suppress = 0;
     }
+    refresh_assoc_controls(app);
 }
 
 static void on_sx_assoc(GtkToggleButton *btn, gpointer data) {
@@ -1013,6 +1030,7 @@ static void on_sx_assoc(GtkToggleButton *btn, gpointer data) {
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->assoc), gtk_toggle_button_get_active(btn));
         app->suppress = 0;
     }
+    refresh_assoc_controls(app);
     mark_dirty(app);
 }
 
@@ -1535,6 +1553,28 @@ static void on_phrase_export(GtkButton *b, gpointer data) {
     gtk_widget_destroy(dialog);
 }
 
+static int custom_assoc_can_reset(PrefsApp *app) {
+    char path[4200];
+    snprintf(path, sizeof(path), "%s/CustomAssociatedPhrases.txt", app->sess.user_dir);
+    return access(path, F_OK) == 0;
+}
+
+static void refresh_assoc_controls(PrefsApp *app) {
+    int on = app->assoc && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->assoc));
+    int can_reset = custom_assoc_can_reset(app);
+    if (app->assoc_mode) gtk_widget_set_sensitive(app->assoc_mode, on);
+    if (app->assoc_imp) gtk_widget_set_sensitive(app->assoc_imp, on);
+    if (app->assoc_rst) gtk_widget_set_sensitive(app->assoc_rst, on && can_reset);
+    if (app->sx_assoc_mode) gtk_widget_set_sensitive(app->sx_assoc_mode, on);
+    if (app->sx_assoc_imp) gtk_widget_set_sensitive(app->sx_assoc_imp, on);
+    if (app->sx_assoc_rst) gtk_widget_set_sensitive(app->sx_assoc_rst, on && can_reset);
+}
+
+static void set_assoc_error(PrefsApp *app, const char *text) {
+    if (app->assoc_error) gtk_label_set_text(GTK_LABEL(app->assoc_error), text ? text : "");
+    if (app->sx_assoc_error) gtk_label_set_text(GTK_LABEL(app->sx_assoc_error), text ? text : "");
+}
+
 static void refresh_assoc_status(PrefsApp *app) {
     char path[4200];
     snprintf(path, sizeof(path), "%s/CustomAssociatedPhrases.txt", app->sess.user_dir);
@@ -1545,6 +1585,7 @@ static void refresh_assoc_status(PrefsApp *app) {
         text = prefs_t(app, "未設定（使用內建詞庫）", "未设置（使用内置词库）", "None (built-in lexicon)");
         if (app->assoc_status) gtk_label_set_text(GTK_LABEL(app->assoc_status), text);
         if (app->sx_assoc_status) gtk_label_set_text(GTK_LABEL(app->sx_assoc_status), text);
+        refresh_assoc_controls(app);
         return;
     }
     fseek(f, 0, SEEK_END);
@@ -1567,6 +1608,7 @@ static void refresh_assoc_status(PrefsApp *app) {
     if (app->sx_assoc_status) gtk_label_set_text(GTK_LABEL(app->sx_assoc_status), text);
     free(normalized);
     free(buf);
+    refresh_assoc_controls(app);
 }
 
 static void on_assoc_import(GtkButton *b, gpointer data) {
@@ -1582,13 +1624,17 @@ static void on_assoc_import(GtkButton *b, gpointer data) {
         snprintf(dest, sizeof(dest), "%s/CustomAssociatedPhrases.txt", app->sess.user_dir);
         FILE *in = fopen(path, "rb");
         if (!in) {
-            gtk_label_set_text(GTK_LABEL(app->error), prefs_t(app, "找不到指定的自訂聯想詞檔案。", "找不到指定的自定义联想词文件。", "Selected custom associated-phrase file was not found."));
+            set_assoc_error(app, prefs_t(app, "找不到指定的自訂聯想詞檔案。", "找不到指定的自定义联想词文件。", "Selected custom associated-phrase file was not found."));
         } else {
             fseek(in, 0, SEEK_END);
             long n = ftell(in);
             fseek(in, 0, SEEK_SET);
             if (n > 4 * 1024 * 1024) {
-                gtk_label_set_text(GTK_LABEL(app->error), prefs_t(app, "檔案超過 4 MiB 上限。", "文件超过 4 MiB 上限。", "File exceeds the 4 MiB size limit."));
+                char msg[320];
+                snprintf(msg, sizeof(msg), "%s%s",
+                         prefs_t(app, "無法匯入自訂聯想詞表：", "无法导入自定义联想词表：", "Could not import custom associated-phrase table: "),
+                         prefs_t(app, "檔案超過 4 MiB 上限。", "文件超过 4 MiB 上限。", "File exceeds the 4 MiB size limit."));
+                set_assoc_error(app, msg);
             } else {
                 unsigned char *buf = (unsigned char *)malloc((size_t)n);
                 size_t got = buf ? fread(buf, 1, (size_t)n, in) : 0;
@@ -1600,13 +1646,21 @@ static void on_assoc_import(GtkButton *b, gpointer data) {
                     if (out) {
                         fwrite(normalized, 1, strlen(normalized), out);
                         fclose(out);
-                        gtk_label_set_text(GTK_LABEL(app->status), prefs_t(app, "已匯入自訂聯想詞表。按套用後生效。", "已导入自定义联想词表。按应用后生效。", "Imported custom associated phrases. Click Apply to save."));
+                        set_assoc_error(app, "");
                         mark_dirty(app);
                     } else {
-                        gtk_label_set_text(GTK_LABEL(app->error), prefs_t(app, "無法寫入自訂聯想詞表。", "无法写入自定义联想词表。", "Unable to write the custom associated-phrase table."));
+                        char msg[320];
+                        snprintf(msg, sizeof(msg), "%s%s",
+                                 prefs_t(app, "無法匯入自訂聯想詞表：", "无法导入自定义联想词表：", "Could not import custom associated-phrase table: "),
+                                 prefs_t(app, "無法寫入自訂聯想詞表。", "无法写入自定义联想词表。", "Unable to write the custom associated-phrase table."));
+                        set_assoc_error(app, msg);
                     }
                 } else {
-                    gtk_label_set_text(GTK_LABEL(app->error), err[0] ? err : prefs_t(app, "無法匯入自訂聯想詞表。", "无法导入自定义联想词表。", "Could not import custom associated-phrase table."));
+                    char msg[320];
+                    snprintf(msg, sizeof(msg), "%s%s",
+                             prefs_t(app, "無法匯入自訂聯想詞表：", "无法导入自定义联想词表：", "Could not import custom associated-phrase table: "),
+                             err[0] ? err : prefs_t(app, "無法匯入自訂聯想詞表。", "无法导入自定义联想词表。", "Could not import custom associated-phrase table."));
+                    set_assoc_error(app, msg);
                 }
                 free(normalized);
                 free(buf);
@@ -1624,7 +1678,9 @@ static void on_assoc_reset(GtkButton *b, gpointer data) {
     PrefsApp *app = (PrefsApp *)data;
     char dest[4200];
     snprintf(dest, sizeof(dest), "%s/CustomAssociatedPhrases.txt", app->sess.user_dir);
+    if (!custom_assoc_can_reset(app)) return;
     unlink(dest);
+    set_assoc_error(app, "");
     refresh_assoc_status(app);
     mark_dirty(app);
 }
@@ -1632,6 +1688,9 @@ static void on_assoc_reset(GtkButton *b, gpointer data) {
 static void refresh_snip_items(PrefsApp *app) {
     gtk_list_store_clear(GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(app->snip_items))));
     if (app->snip_sel < 0 || app->snip_sel >= app->snip_count) {
+        if (app->snip_title) gtk_label_set_text(GTK_LABEL(app->snip_title), "");
+        if (app->snip_edit_row) gtk_widget_hide(app->snip_edit_row);
+        refresh_snip_item_actions(app);
         return;
     }
     GtkListStore *items = GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(app->snip_items)));
@@ -1643,8 +1702,27 @@ static void refresh_snip_items(PrefsApp *app) {
     app->suppress = 1;
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->snip_grid), app->snips[app->snip_sel].is_button_list);
     gtk_widget_set_sensitive(app->snip_grid, !app->snips[app->snip_sel].is_builtin);
-    gtk_widget_set_sensitive(app->snip_item, !app->snips[app->snip_sel].is_builtin);
+    if (app->snip_title) gtk_label_set_text(GTK_LABEL(app->snip_title), app->snips[app->snip_sel].name);
+    int custom = !app->snips[app->snip_sel].is_builtin;
+    if (app->snip_edit_row) {
+        if (custom) gtk_widget_show_all(app->snip_edit_row);
+        else gtk_widget_hide(app->snip_edit_row);
+    }
     app->suppress = 0;
+    refresh_snip_item_actions(app);
+}
+
+static void refresh_snip_item_actions(PrefsApp *app) {
+    int custom = app->snip_sel >= 0 && app->snip_sel < app->snip_count && !app->snips[app->snip_sel].is_builtin;
+    int idx = selected_snip_item(app);
+    int count = custom ? app->snips[app->snip_sel].count : 0;
+    if (app->snip_del_cat) {
+        gtk_widget_set_sensitive(app->snip_del_cat, custom);
+    }
+    if (app->snip_add_item) gtk_widget_set_sensitive(app->snip_add_item, custom);
+    if (app->snip_del_item) gtk_widget_set_sensitive(app->snip_del_item, custom && idx >= 0);
+    if (app->snip_up) gtk_widget_set_sensitive(app->snip_up, custom && idx > 0);
+    if (app->snip_down) gtk_widget_set_sensitive(app->snip_down, custom && idx >= 0 && idx + 1 < count);
 }
 
 static void refresh_snips(PrefsApp *app) {
@@ -1655,10 +1733,8 @@ static void refresh_snips(PrefsApp *app) {
     for (int i = 0; i < app->snip_count; i++) {
         GtkTreeIter iter;
         gtk_list_store_append(store, &iter);
-        char label[160];
-        snprintf(label, sizeof(label), "%s%s", app->snips[i].name,
-                 app->snips[i].is_builtin ? prefs_t(app, "（內建）", "（内置）", " (Built-in)") : "");
-        gtk_list_store_set(store, &iter, 0, label, -1);
+        gtk_list_store_set(store, &iter, 0, app->snips[i].name, 1,
+                           app->snips[i].is_builtin ? prefs_t(app, "內建", "内置", "Built-in") : "", -1);
     }
     if (app->snip_sel < 0 || app->snip_sel >= app->snip_count) {
         app->snip_sel = app->snip_count ? 0 : -1;
@@ -1684,14 +1760,30 @@ static void on_snip_sel(GtkTreeSelection *sel, gpointer data) {
     refresh_snip_items(app);
 }
 
+static void on_snip_item_sel(GtkTreeSelection *sel, gpointer data) {
+    (void)sel;
+    refresh_snip_item_actions((PrefsApp *)data);
+}
+
 static void on_snip_add_cat(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
     const char *name = gtk_entry_get_text(GTK_ENTRY(app->snip_name));
     if (!name[0] || app->snip_count >= MAX_SNIP) return;
-    memset(&app->snips[app->snip_count], 0, sizeof(SnipCat));
-    snprintf(app->snips[app->snip_count].name, 128, "%s", name);
-    app->snip_sel = app->snip_count++;
+    int insert = app->snip_count;
+    for (int i = 0; i < app->snip_count; i++) {
+        if (app->snips[i].is_builtin) {
+            insert = i;
+            break;
+        }
+    }
+    for (int i = app->snip_count; i > insert; i--) {
+        app->snips[i] = app->snips[i - 1];
+    }
+    memset(&app->snips[insert], 0, sizeof(SnipCat));
+    snprintf(app->snips[insert].name, 128, "%s", name);
+    app->snip_sel = insert;
+    app->snip_count++;
     gtk_entry_set_text(GTK_ENTRY(app->snip_name), "");
     refresh_snips(app);
     mark_dirty(app);
@@ -1716,7 +1808,8 @@ static void on_snip_del_cat(GtkButton *b, gpointer data) {
         app->snips[i] = app->snips[i + 1];
     }
     app->snip_count--;
-    if (app->snip_sel >= app->snip_count) app->snip_sel = app->snip_count - 1;
+    app->snip_sel = app->snip_sel > 0 ? app->snip_sel - 1 : 0;
+    if (app->snip_count <= 0) app->snip_sel = -1;
     refresh_snips(app);
     mark_dirty(app);
 }
@@ -1882,15 +1975,19 @@ static GtkWidget *build_general(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(mode), mode_grid, FALSE, FALSE, 0);
     GtkWidget *assoc_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_pack_start(GTK_BOX(assoc_row), gtk_label_new(prefs_t(app, "自訂聯想詞表：", "自定义联想词表：", "Custom Phrase Table:")), FALSE, FALSE, 0);
-    GtkWidget *assoc_imp = gtk_button_new_with_label(prefs_t(app, "匯入詞表...", "导入词表...", "Import..."));
-    GtkWidget *assoc_rst = gtk_button_new_with_label(prefs_t(app, "重設", "重置", "Reset"));
+    app->assoc_imp = gtk_button_new_with_label(prefs_t(app, "匯入詞表...", "导入词表...", "Import..."));
+    app->assoc_rst = gtk_button_new_with_label(prefs_t(app, "重設", "重置", "Reset"));
     app->assoc_status = gtk_label_new("");
-    g_signal_connect(assoc_imp, "clicked", G_CALLBACK(on_assoc_import), app);
-    g_signal_connect(assoc_rst, "clicked", G_CALLBACK(on_assoc_reset), app);
-    gtk_box_pack_start(GTK_BOX(assoc_row), assoc_imp, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(assoc_row), assoc_rst, FALSE, FALSE, 0);
+    g_signal_connect(app->assoc_imp, "clicked", G_CALLBACK(on_assoc_import), app);
+    g_signal_connect(app->assoc_rst, "clicked", G_CALLBACK(on_assoc_reset), app);
+    gtk_box_pack_start(GTK_BOX(assoc_row), app->assoc_imp, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(assoc_row), app->assoc_rst, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(assoc_row), app->assoc_status, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(mode), assoc_row, FALSE, FALSE, 0);
+    app->assoc_error = gtk_label_new("");
+    gtk_label_set_line_wrap(GTK_LABEL(app->assoc_error), TRUE);
+    gtk_widget_set_halign(app->assoc_error, GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(mode), app->assoc_error, FALSE, FALSE, 0);
     GtkWidget *rev_grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(rev_grid), 8);
     gtk_grid_set_column_spacing(GTK_GRID(rev_grid), 10);
@@ -2111,15 +2208,19 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(sx), sx_mode_grid, FALSE, FALSE, 0);
     GtkWidget *sx_assoc_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_pack_start(GTK_BOX(sx_assoc_row), gtk_label_new(prefs_t(app, "自訂聯想詞表：", "自定义联想词表：", "Custom Phrase Table:")), FALSE, FALSE, 0);
-    GtkWidget *sx_imp = gtk_button_new_with_label(prefs_t(app, "匯入詞表...", "导入词表...", "Import..."));
-    GtkWidget *sx_rst = gtk_button_new_with_label(prefs_t(app, "重設", "重置", "Reset"));
+    app->sx_assoc_imp = gtk_button_new_with_label(prefs_t(app, "匯入詞表...", "导入词表...", "Import..."));
+    app->sx_assoc_rst = gtk_button_new_with_label(prefs_t(app, "重設", "重置", "Reset"));
     app->sx_assoc_status = gtk_label_new("");
-    g_signal_connect(sx_imp, "clicked", G_CALLBACK(on_assoc_import), app);
-    g_signal_connect(sx_rst, "clicked", G_CALLBACK(on_assoc_reset), app);
-    gtk_box_pack_start(GTK_BOX(sx_assoc_row), sx_imp, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(sx_assoc_row), sx_rst, FALSE, FALSE, 0);
+    g_signal_connect(app->sx_assoc_imp, "clicked", G_CALLBACK(on_assoc_import), app);
+    g_signal_connect(app->sx_assoc_rst, "clicked", G_CALLBACK(on_assoc_reset), app);
+    gtk_box_pack_start(GTK_BOX(sx_assoc_row), app->sx_assoc_imp, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(sx_assoc_row), app->sx_assoc_rst, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(sx_assoc_row), app->sx_assoc_status, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(sx), sx_assoc_row, FALSE, FALSE, 0);
+    app->sx_assoc_error = gtk_label_new("");
+    gtk_label_set_line_wrap(GTK_LABEL(app->sx_assoc_error), TRUE);
+    gtk_widget_set_halign(app->sx_assoc_error, GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(sx), app->sx_assoc_error, FALSE, FALSE, 0);
     app->sx_frame = group_box(prefs_t(app, "速成五代（香港）", "速成五代（香港）", "Quick 5 (HK)"), sx);
     gtk_box_pack_start(GTK_BOX(box), app->sx_frame, FALSE, FALSE, 0);
     return scrolled(box);
@@ -2402,62 +2503,74 @@ static GtkWidget *build_phrases(PrefsApp *app) {
 
 static GtkWidget *build_snippets(PrefsApp *app) {
     GtkWidget *paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
-    GtkWidget *left = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_container_set_border_width(GTK_CONTAINER(left), 8);
-    GtkListStore *store = gtk_list_store_new(1, G_TYPE_STRING);
+    GtkWidget *left = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_container_set_border_width(GTK_CONTAINER(left), 14);
+    GtkWidget *cat_title = gtk_label_new(prefs_t(app, "分類清單", "分类清单", "Categories"));
+    gtk_widget_set_halign(cat_title, GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(left), cat_title, FALSE, FALSE, 0);
+    GtkListStore *store = gtk_list_store_new(2, G_TYPE_STRING, G_TYPE_STRING);
     app->snip_list = gtk_tree_view_new_with_model(GTK_TREE_MODEL(store));
+    gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(app->snip_list), FALSE);
     gtk_tree_view_append_column(GTK_TREE_VIEW(app->snip_list),
-                                gtk_tree_view_column_new_with_attributes(prefs_t(app, "分類清單", "分类清单", "Categories"), gtk_cell_renderer_text_new(), "text", 0, NULL));
+                                gtk_tree_view_column_new_with_attributes("", gtk_cell_renderer_text_new(), "text", 0, NULL));
+    GtkCellRenderer *badge = gtk_cell_renderer_text_new();
+    g_object_set(badge, "foreground", "#888888", "xalign", 1.0, NULL);
+    gtk_tree_view_append_column(GTK_TREE_VIEW(app->snip_list),
+                                gtk_tree_view_column_new_with_attributes("", badge, "text", 1, NULL));
     g_object_unref(store);
     g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_list)), "changed", G_CALLBACK(on_snip_sel), app);
     gtk_box_pack_start(GTK_BOX(left), scrolled(app->snip_list), TRUE, TRUE, 0);
+    GtkWidget *cat_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     app->snip_name = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->snip_name), prefs_t(app, "新增自訂分類...", "新增自定义分类...", "New category..."));
     GtkWidget *addc = gtk_button_new_with_label("+");
-    GtkWidget *delc = gtk_button_new_with_label("-");
+    app->snip_del_cat = gtk_button_new_with_label("-");
     g_signal_connect(addc, "clicked", G_CALLBACK(on_snip_add_cat), app);
-    g_signal_connect(delc, "clicked", G_CALLBACK(on_snip_del_cat), app);
-    gtk_box_pack_start(GTK_BOX(left), app->snip_name, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(left), addc, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(left), delc, FALSE, FALSE, 0);
+    g_signal_connect(app->snip_del_cat, "clicked", G_CALLBACK(on_snip_del_cat), app);
+    gtk_box_pack_start(GTK_BOX(cat_row), app->snip_name, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(cat_row), addc, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(cat_row), app->snip_del_cat, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(left), cat_row, FALSE, FALSE, 0);
+    gtk_widget_set_size_request(left, 230, -1);
 
-    GtkWidget *right = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_container_set_border_width(GTK_CONTAINER(right), 8);
+    GtkWidget *right = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_container_set_border_width(GTK_CONTAINER(right), 14);
+    GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    app->snip_title = gtk_label_new("");
+    gtk_widget_set_halign(app->snip_title, GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(head), app->snip_title, TRUE, TRUE, 0);
     app->snip_grid = check(prefs_t(app, "符號按鈕格線顯示", "符号按钮网格显示", "Symbol Button Grid"), app);
     g_signal_connect(app->snip_grid, "toggled", G_CALLBACK(on_snip_grid), app);
+    gtk_box_pack_end(GTK_BOX(head), app->snip_grid, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(right), head, FALSE, FALSE, 0);
     GtkListStore *items = gtk_list_store_new(1, G_TYPE_STRING);
     app->snip_items = gtk_tree_view_new_with_model(GTK_TREE_MODEL(items));
+    gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(app->snip_items), FALSE);
     gtk_tree_view_append_column(GTK_TREE_VIEW(app->snip_items),
-                                gtk_tree_view_column_new_with_attributes(prefs_t(app, "符號或罐頭訊息", "符号或罐头讯息", "Symbol or snippet"), gtk_cell_renderer_text_new(), "text", 0, NULL));
+                                gtk_tree_view_column_new_with_attributes("", gtk_cell_renderer_text_new(), "text", 0, NULL));
     g_object_unref(items);
+    g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_items)), "changed", G_CALLBACK(on_snip_item_sel), app);
+    gtk_box_pack_start(GTK_BOX(right), scrolled(app->snip_items), TRUE, TRUE, 0);
     app->snip_item = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->snip_item), prefs_t(app, "新增符號或罐頭訊息...", "新增符号或罐头讯息...", "New symbol or snippet..."));
-    GtkWidget *addi = gtk_button_new_with_label(prefs_t(app, "加入", "加入", "Add"));
-    GtkWidget *deli = gtk_button_new_with_label(prefs_t(app, "刪除", "删除", "Delete"));
-    GtkWidget *up = gtk_button_new_with_label("↑");
-    GtkWidget *down = gtk_button_new_with_label("↓");
-    g_signal_connect(addi, "clicked", G_CALLBACK(on_snip_add_item), app);
-    g_signal_connect(deli, "clicked", G_CALLBACK(on_snip_del_item), app);
-    g_signal_connect(up, "clicked", G_CALLBACK(on_snip_up), app);
-    g_signal_connect(down, "clicked", G_CALLBACK(on_snip_down), app);
-    GtkWidget *item_btns = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_box_pack_start(GTK_BOX(item_btns), addi, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(item_btns), deli, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(item_btns), up, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(item_btns), down, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(right), app->snip_grid, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(right), scrolled(app->snip_items), TRUE, TRUE, 0);
-    gtk_box_pack_start(GTK_BOX(right), app->snip_item, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(right), item_btns, FALSE, FALSE, 0);
+    app->snip_add_item = gtk_button_new_with_label(prefs_t(app, "加入", "加入", "Add"));
+    app->snip_del_item = gtk_button_new_with_label(prefs_t(app, "刪除", "删除", "Delete"));
+    app->snip_up = gtk_button_new_with_label("↑");
+    app->snip_down = gtk_button_new_with_label("↓");
+    g_signal_connect(app->snip_add_item, "clicked", G_CALLBACK(on_snip_add_item), app);
+    g_signal_connect(app->snip_del_item, "clicked", G_CALLBACK(on_snip_del_item), app);
+    g_signal_connect(app->snip_up, "clicked", G_CALLBACK(on_snip_up), app);
+    g_signal_connect(app->snip_down, "clicked", G_CALLBACK(on_snip_down), app);
+    app->snip_edit_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_box_pack_start(GTK_BOX(app->snip_edit_row), app->snip_item, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(app->snip_edit_row), app->snip_add_item, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app->snip_edit_row), app->snip_del_item, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app->snip_edit_row), app->snip_up, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app->snip_edit_row), app->snip_down, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(right), app->snip_edit_row, FALSE, FALSE, 0);
     gtk_paned_pack1(GTK_PANED(paned), left, FALSE, FALSE);
     gtk_paned_pack2(GTK_PANED(paned), right, TRUE, FALSE);
     return paned;
-}
-
-static void on_open_pad(GtkButton *b, gpointer data) {
-    (void)b;
-    (void)data;
-    g_spawn_command_line_async("keykey-pad", NULL);
 }
 
 static char *read_text_file(const char *path) {
@@ -2641,7 +2754,7 @@ static void finish_verified_download(PrefsApp *app, const char *sums_path, const
         snprintf(dest, sizeof(dest), "%s", deb_path);
     }
     char msg[640];
-    snprintf(msg, sizeof(msg), prefs_t(app, "已下載並通過 SHA-256 驗證：%s。請雙擊安裝。", "已下载并通过 SHA-256 验证：%s。请双击安装。", "Downloaded and SHA-256 verified: %s. Double-click to install."), dest);
+    snprintf(msg, sizeof(msg), "SHA-256 OK (%.12s...) -> %s", actual, app->asset_name[0] ? app->asset_name : dest);
     gtk_label_set_text(GTK_LABEL(app->update_status), msg);
     gchar *open_cmd = g_strdup_printf("xdg-open '%s'", dest);
     g_spawn_command_line_async(open_cmd, NULL);
@@ -2671,7 +2784,10 @@ static void apply_release_json(PrefsApp *app, const char *out) {
     char msg[200];
     if (app->pkg_url[0] && app->sums_url[0]) {
         snprintf(msg, sizeof(msg), prefs_t(app, "發現新版本：v%s", "发现新版本：v%s", "New version available: v%s"), ver);
-        if (app->download_btn) gtk_widget_set_sensitive(app->download_btn, TRUE);
+        if (app->download_btn) {
+            gtk_widget_set_sensitive(app->download_btn, TRUE);
+            gtk_widget_show(app->download_btn);
+        }
         if (app->notes_btn) {
             if (app->release_url[0]) gtk_link_button_set_uri(GTK_LINK_BUTTON(app->notes_btn), app->release_url);
             gtk_widget_show(app->notes_btn);
@@ -2697,7 +2813,9 @@ static void on_update_child(GPid pid, gint status, gpointer data) {
     int downloading = job->download;
     set_update_idle_controls(app);
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-        set_update_failed(app, downloading ? "download failed" : "HTTP request failed");
+        set_update_failed(app, downloading
+            ? prefs_t(app, "下載失敗。", "下载失败。", "Download failed.")
+            : prefs_t(app, "無法連線 GitHub Releases。", "无法连线 GitHub Releases。", "Unable to reach GitHub Releases."));
         unlink(job->json_path);
         unlink(job->sums_path);
         unlink(job->deb_path);
@@ -2709,7 +2827,7 @@ static void on_update_child(GPid pid, gint status, gpointer data) {
     } else {
         gchar *out = NULL;
         if (!g_file_get_contents(job->json_path, &out, NULL, NULL) || !out) {
-            set_update_failed(app, "Unable to read version information.");
+            set_update_failed(app, prefs_t(app, "未能讀取版本資料。", "未能读取版本资料。", "Unable to read version information."));
         } else {
             apply_release_json(app, out);
             g_free(out);
@@ -2726,7 +2844,7 @@ static void on_cancel_update(GtkButton *b, gpointer data) {
         kill(app->update_pid, SIGTERM);
     }
     set_update_idle_controls(app);
-    gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "輸入法核心程序完全不聯網。", "输入法核心程序完全不联网。", "The input method process stays offline."));
+    gtk_label_set_text(GTK_LABEL(app->update_status), "");
 }
 
 static void on_download_update(GtkButton *b, gpointer data) {
@@ -2765,7 +2883,7 @@ static void on_download_update(GtkButton *b, gpointer data) {
     gchar *argv[] = {"/bin/sh", "-c", cmd, NULL};
     GError *error = NULL;
     if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_SEARCH_PATH, NULL, NULL, &app->update_pid, &error)) {
-        set_update_failed(app, error ? error->message : "download failed");
+        set_update_failed(app, error ? error->message : prefs_t(app, "下載失敗。", "下载失败。", "Download failed."));
         if (error) g_error_free(error);
         set_update_idle_controls(app);
         unlink(job->sums_path);
@@ -2782,7 +2900,10 @@ static void on_check_update(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
     app->pkg_url[0] = app->sums_url[0] = app->asset_name[0] = app->latest_ver[0] = 0;
-    if (app->download_btn) gtk_widget_set_sensitive(app->download_btn, FALSE);
+    if (app->download_btn) {
+        gtk_widget_set_sensitive(app->download_btn, FALSE);
+        gtk_widget_hide(app->download_btn);
+    }
     if (app->notes_btn) gtk_widget_hide(app->notes_btn);
     gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "正在檢查 GitHub Releases...", "正在检查 GitHub Releases...", "Checking GitHub Releases..."));
     UpdateJob *job = g_new0(UpdateJob, 1);
@@ -2790,7 +2911,7 @@ static void on_check_update(GtkButton *b, gpointer data) {
     snprintf(job->json_path, sizeof(job->json_path), "/tmp/keykey-release-XXXXXX");
     int fd = mkstemp(job->json_path);
     if (fd < 0) {
-        set_update_failed(app, "Unable to create a temporary file.");
+        set_update_failed(app, prefs_t(app, "無法建立暫存檔。", "无法建立暂存档。", "Unable to create a temporary file."));
         g_free(job);
         return;
     }
@@ -2806,7 +2927,7 @@ static void on_check_update(GtkButton *b, gpointer data) {
     };
     GError *error = NULL;
     if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_SEARCH_PATH, NULL, NULL, &app->update_pid, &error)) {
-        set_update_failed(app, error ? error->message : "HTTP request failed");
+        set_update_failed(app, error ? error->message : prefs_t(app, "無法連線 GitHub Releases。", "无法连线 GitHub Releases。", "Unable to reach GitHub Releases."));
         if (error) g_error_free(error);
         set_update_idle_controls(app);
         unlink(job->json_path);
@@ -2911,22 +3032,34 @@ static GtkWidget *build_about(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(box), about_head, FALSE, FALSE, 0);
 
     char *dbver = kk_bytes_to_cstr(kk_runtime_database_version(app->sess.runtime));
+    char *sqlite_ver = kk_bytes_to_cstr(kk_sqlite_runtime_version());
     char info[9000];
-    snprintf(info, sizeof(info),
-             prefs_t(app,
-                     "詞庫版本：%s\nmmap：%s\n單字：%llu\n詞組：%llu\n資料目錄：%s\n個人資料：%s\n引擎：純 Rust，全程離線。只有你按下「立即檢查更新」時，偏好設定才會連線。",
-                     "词库版本：%s\nmmap：%s\n单字：%llu\n词组：%llu\n资料目录：%s\n个人资料：%s\n引擎：纯 Rust，全程离线。只有你按下「立即检查更新」时，偏好设置才会连线。",
-                     "Lexicon: %s\nmmap: %s\nUnigrams: %llu\nBigrams: %llu\nData: %s\nUser Data: %s\nEngine: pure Rust, fully offline. Preferences connect only when you click Check for Updates."),
-             dbver && dbver[0] ? dbver : "unknown",
-             kk_runtime_is_mmap_active(app->sess.runtime) ? "active" : "inactive",
-             (unsigned long long)kk_runtime_unigram_count(app->sess.runtime),
-             (unsigned long long)kk_runtime_bigram_count(app->sess.runtime),
-             app->sess.data_dir, app->sess.user_dir);
+    if (app->sess.runtime) {
+        snprintf(info, sizeof(info),
+                 "Lexicon: %s (%s) | Unigrams: %llu | Bigrams: %llu | SQLite: %s",
+                 dbver && dbver[0] ? dbver : "unknown",
+                 kk_runtime_is_mmap_active(app->sess.runtime) ? "Zero-Copy mmap Active" : "Fallback Mode",
+                 (unsigned long long)kk_runtime_unigram_count(app->sess.runtime),
+                 (unsigned long long)kk_runtime_bigram_count(app->sess.runtime),
+                 sqlite_ver && sqlite_ver[0] ? sqlite_ver : "unknown");
+    } else {
+        snprintf(info, sizeof(info), "Lexicon unavailable");
+    }
     free(dbver);
+    free(sqlite_ver);
+    GtkWidget *diag = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     GtkWidget *paths = gtk_label_new(info);
     gtk_label_set_line_wrap(GTK_LABEL(paths), TRUE);
     gtk_widget_set_halign(paths, GTK_ALIGN_START);
-    gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "核心引擎狀態（離線零聯網輸入法）", "核心引擎状态（离线零联网输入法）", "Engine Diagnostics (Offline Privacy-First IME)"), paths), FALSE, FALSE, 0);
+    gtk_label_set_selectable(GTK_LABEL(paths), TRUE);
+    char user_line[4300];
+    snprintf(user_line, sizeof(user_line), "User Data: %s", app->sess.user_dir);
+    GtkWidget *user_paths = gtk_label_new(user_line);
+    gtk_widget_set_halign(user_paths, GTK_ALIGN_START);
+    gtk_label_set_selectable(GTK_LABEL(user_paths), TRUE);
+    gtk_box_pack_start(GTK_BOX(diag), paths, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(diag), user_paths, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "核心引擎狀態（離線零聯網輸入法）", "核心引擎状态（离线零联网输入法）", "Engine Diagnostics (Offline Privacy-First IME)"), diag), FALSE, FALSE, 0);
 
     GtkWidget *upd_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     GtkWidget *upd_note = gtk_label_new(prefs_t(app,
@@ -2943,11 +3076,12 @@ static GtkWidget *build_about(PrefsApp *app) {
     g_signal_connect(app->cancel_update_btn, "clicked", G_CALLBACK(on_cancel_update), app);
     app->download_btn = gtk_button_new_with_label(prefs_t(app, "下載並驗證安裝檔", "下载并验证安装包", "Download & Verify Installer"));
     gtk_widget_set_sensitive(app->download_btn, FALSE);
+    gtk_widget_set_no_show_all(app->download_btn, TRUE);
     g_signal_connect(app->download_btn, "clicked", G_CALLBACK(on_download_update), app);
     app->notes_btn = gtk_link_button_new_with_label("https://github.com/keithligh/KeyKeyUbuntu/releases",
                                                     prefs_t(app, "檢視發佈說明", "查看发布说明", "Release Notes"));
     gtk_widget_set_no_show_all(app->notes_btn, TRUE);
-    app->update_status = gtk_label_new(prefs_t(app, "輸入法核心程序完全不聯網。", "输入法核心程序完全不联网。", "The input method process stays offline."));
+    app->update_status = gtk_label_new("");
     gtk_label_set_line_wrap(GTK_LABEL(app->update_status), TRUE);
     gtk_widget_set_halign(app->update_status, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(upd_box), upd_note, FALSE, FALSE, 0);
@@ -2972,10 +3106,6 @@ static GtkWidget *build_about(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(notice_box), notice_note, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(notice_box), notices, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "開源授權與第三方語料鳴謝 (MIT License)", "开源授权与第三方语料鸣谢 (MIT License)", "Open-Source License & Third-Party Corpus Notices"), notice_box), FALSE, FALSE, 0);
-
-    GtkWidget *pad = gtk_button_new_with_label(prefs_t(app, "開啟打字練習", "开启打字练习", "Open Typing Pad"));
-    g_signal_connect(pad, "clicked", G_CALLBACK(on_open_pad), NULL);
-    gtk_box_pack_start(GTK_BOX(box), pad, FALSE, FALSE, 0);
     return scrolled(box);
 }
 
@@ -3315,6 +3445,15 @@ int main(int argc, char **argv) {
 
     app.error = gtk_label_new("");
     gtk_widget_set_halign(app.error, GTK_ALIGN_START);
+    gtk_widget_set_name(app.error, "kk-save-error");
+    {
+        GtkCssProvider *css = gtk_css_provider_new();
+        gtk_css_provider_load_from_data(css, "#kk-save-error { color: #c0392b; }", -1, NULL);
+        gtk_style_context_add_provider(gtk_widget_get_style_context(app.error),
+                                       GTK_STYLE_PROVIDER(css),
+                                       GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        g_object_unref(css);
+    }
     app.status = gtk_label_new("");
     gtk_widget_set_halign(app.status, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(root), app.error, FALSE, FALSE, 0);
@@ -3351,6 +3490,8 @@ int main(int argc, char **argv) {
         }
     }
     gtk_widget_show_all(app.window);
+    refresh_snips(&app);
+    refresh_assoc_controls(&app);
     if (open_tab) {
         gtk_notebook_set_current_page(GTK_NOTEBOOK(app.notebook), tab_index_for_name(open_tab));
     }

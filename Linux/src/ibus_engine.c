@@ -222,6 +222,24 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
     return handled ? TRUE : FALSE;
 }
 
+static void keykey_engine_enable(IBusEngine *ibus) {
+    KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
+    if (engine->ready) {
+        ensure_ui(engine);
+        if (engine->ui) {
+            kk_ui_refresh_appearance(engine->ui);
+            kk_ui_set_im_active(engine->ui, 1);
+        }
+    }
+}
+
+static void keykey_engine_disable(IBusEngine *ibus) {
+    KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
+    if (engine->ready && engine->ui) {
+        kk_ui_set_im_active(engine->ui, 0);
+    }
+}
+
 static void keykey_engine_focus_in(IBusEngine *ibus) {
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
     if (engine->ready) {
@@ -231,6 +249,7 @@ static void keykey_engine_focus_in(IBusEngine *ibus) {
         g_active = engine;
         if (engine->ui) {
             kk_ui_refresh_appearance(engine->ui);
+            kk_ui_set_im_active(engine->ui, 1);
             kk_ui_set_focused(engine->ui, 1);
         }
     }
@@ -251,7 +270,7 @@ static void keykey_engine_focus_out(IBusEngine *ibus) {
         ibus_engine_hide_preedit_text(ibus);
         ibus_engine_hide_lookup_table(ibus);
         if (engine->ui) {
-            kk_ui_hide_transient(engine->ui);
+            kk_ui_set_focused(engine->ui, 0);
             kk_ui_refresh_appearance(engine->ui);
         }
         if (g_active == engine) {
@@ -343,6 +362,8 @@ static void keykey_engine_class_init(KeyKeyEngineClass *klass) {
     IBusEngineClass *engine_class = IBUS_ENGINE_CLASS(klass);
     GObjectClass *object_class = G_OBJECT_CLASS(klass);
     engine_class->process_key_event = keykey_engine_process_key_event;
+    engine_class->enable = keykey_engine_enable;
+    engine_class->disable = keykey_engine_disable;
     engine_class->focus_in = keykey_engine_focus_in;
     engine_class->focus_out = keykey_engine_focus_out;
     engine_class->reset = keykey_engine_reset;
