@@ -6,10 +6,8 @@
     <sub>The classic KeyKey typing soul, ported to Ubuntu. Cantonese-first Traditional Chinese IME.</sub>
   </p>
   <p>
-    姊妹專案：
+    上游專案：
     <a href="https://github.com/keithligh/KeyKeyMac">KeyKeyMac</a>
-    ·
-    <a href="https://github.com/keithligh/KeyKeyWin">KeyKeyWin</a>
     ·
     <a href="README.en.md">English</a>
   </p>
@@ -17,11 +15,11 @@
 
 ## 這是什麼
 
-KeyKey for Ubuntu 共用 KeyKeyMac / KeyKeyWin 的純 Rust 語言引擎與 `KeyKeyLexicon.klm` 詞庫，並以 Ubuntu 內建的 **IBus + GTK 3** 做成原生桌面輸入法。打字全程離線。
+KeyKey for Ubuntu 共用 KeyKeyMac 的純 Rust 語言引擎與 `KeyKeyLexicon.klm` 詞庫，並以 Ubuntu 內建的 **IBus + GTK 3** 做成原生桌面輸入法。打字全程離線。
 
 預設輸入法是 **智慧粵語（新耶魯）**。可隨時切換鬆馳粵拼、新耶魯單字碼表、速成／倉頡、五筆畫與注音。
 
-使用者體驗以 KeyKeyMac 與 KeyKeyWin 為準：打字時會出現**浮動狀態列**、直式或橫式候選窗、符號表與標點鍵盤。偏好設定有**九個分頁**：一般、粵語、注音、倉頡/速成、通用、外觀、詞庫、符號、關於。
+使用者體驗以 KeyKeyMac 為準：打字時會出現**浮動狀態列**、直式或橫式候選窗、符號表與標點鍵盤。偏好設定有**九個分頁**：一般、粵語、注音、倉頡/速成、通用、外觀、詞庫、符號、關於。
 
 ## 安裝（Ubuntu 桌面用家）
 
@@ -75,7 +73,7 @@ sudo apt install ./dist/keykey_1.0.30_amd64.deb
 | `Ctrl+Alt+,` | 標點鍵盤 |
 | `Ctrl+Alt+.` | 符號表 |
 
-個人詞庫與 `.plist` 設定放在 `~/.local/share/KeyKey`，格式與 Windows / macOS 版相容。
+個人詞庫與 `.plist` 設定放在 `~/.local/share/KeyKey`，格式與 KeyKeyMac 相容。
 
 ## 解除安裝
 

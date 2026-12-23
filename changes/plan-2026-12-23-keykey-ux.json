@@ -8,7 +8,7 @@
     "filename": "keykey_1.0.30_amd64.deb"
   },
   "ux": {
-    "ssot": "KeyKeyMac+KeyKeyWin",
+    "ssot": "KeyKeyMac",
     "preferences_tabs": 9,
     "floating_bar": true,
     "candidate_panel": true,
@@ -20,6 +20,6 @@
     "smoke_required": true,
     "human_release_approval_required": true
   },
-  "results_summary": "Faithful Ubuntu UX port against KeyKeyMac and KeyKeyWin. Release stays closed until a human approves it.",
+  "results_summary": "Faithful Ubuntu UX port against KeyKeyMac. Release stays closed until a human approves it.",
   "decision": "Awaiting explicit human approval before a user-facing GitHub Release."
 }

@@ -31,7 +31,7 @@ echo "$UX" | grep -q "floating_bar=1" || fail "floating bar missing from UX cont
 echo "$UX" | grep -q "candidate_panel=1" || fail "candidate panel missing from UX contract"
 echo "$UX" | grep -q "symbol_panel=1" || fail "symbol panel missing from UX contract"
 echo "$UX" | grep -q "punctuation_keyboard=1" || fail "punctuation keyboard missing from UX contract"
-echo "$UX" | grep -q "ssot=KeyKeyMac+KeyKeyWin" || fail "UX SSOT is not KeyKeyMac+KeyKeyWin"
+echo "$UX" | grep -q "ssot=KeyKeyMac" || fail "UX SSOT is not KeyKeyMac"
 
 assoc_ok="$(mktemp /tmp/keykey-assoc-ok-XXXX)"
 assoc_bad="$(mktemp /tmp/keykey-assoc-bad-XXXX)"

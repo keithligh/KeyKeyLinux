@@ -1,4 +1,4 @@
-/* Custom associated-phrase table parser matching KeyKeyWin PlistStore. */
+/* Custom associated-phrase table parser matching KeyKeyMac PlistStore. */
 #include "keykey_linux.h"
 
 #include <ctype.h>

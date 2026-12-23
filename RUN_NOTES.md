@@ -8,9 +8,9 @@
 - **Assurance receipt:** Advisory hash-bound receipt stored beside the benchmark report (`advisory_only: true`).
 - **Decision:** Not approved for a user-facing GitHub Release until a human sets release authorization.
 
-## KKU-2026-12-23-UX — Faithful KeyKeyMac / KeyKeyWin user experience
+## KKU-2026-12-23-UX — Faithful KeyKeyMac user experience
 
-- **Hypothesis:** The Ubuntu port is only faithful when the floating bar, candidate panel, symbol table, punctuation keyboard, and nine preference tabs match the upstream desktop apps.
-- **Preflight:** Prospective UX fields in `asga.policy.json` refuse a plan that omits those surfaces.
+- **Hypothesis:** The Ubuntu port is only faithful when the floating bar, candidate panel, symbol table, punctuation keyboard, and nine preference tabs match KeyKeyMac.
+- **Preflight:** Prospective UX fields in `asga.policy.json` refuse a plan that omits those surfaces or names any SSOT other than KeyKeyMac.
 - **Smoke:** Existing Cantonese / RelaxHK / NewYale / Cangjie commits, plus `keykey-preferences --dump-ux`.
 - **Decision:** Still awaiting explicit human release approval.

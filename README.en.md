@@ -2,15 +2,15 @@
 
 The classic KeyKey typing feel, ported to Ubuntu. This is a Cantonese-first Traditional Chinese IME: continuous Smart Cantonese, Quick / Cangjie (5th and 3rd generation), Five-Stroke, Smart / Traditional Phonetic, and custom `.cin` tables.
 
-Sister projects: [KeyKeyMac](https://github.com/keithligh/KeyKeyMac) · [KeyKeyWin](https://github.com/keithligh/KeyKeyWin) · [繁體中文](README.md)
+Upstream project: [KeyKeyMac](https://github.com/keithligh/KeyKeyMac) · [繁體中文](README.md)
 
 ## What this is
 
-KeyKey for Ubuntu reuses the same pure-Rust linguistic engine and `KeyKeyLexicon.klm` lexicon as KeyKeyMac and KeyKeyWin, with a native Ubuntu frontend on **IBus + GTK 3**. Typing stays fully offline.
+KeyKey for Ubuntu reuses the same pure-Rust linguistic engine and `KeyKeyLexicon.klm` lexicon as KeyKeyMac, with a native Ubuntu frontend on **IBus + GTK 3**. Typing stays fully offline.
 
 The default method is **Smart Cantonese (New Yale)**. You can switch to RelaxHK Jyutping, the New Yale character table, Quick/Cangjie, Five-Stroke, and Phonetic.
 
-The user experience follows KeyKeyMac and KeyKeyWin: a floating status bar, vertical or horizontal candidate window, symbol table, and punctuation keyboard. Preferences have nine tabs: General, Cantonese, Phonetic, Cangjie/Quick, Generic, Appearance, Phrases, Snippets, and About.
+The user experience follows KeyKeyMac: a floating status bar, vertical or horizontal candidate window, symbol table, and punctuation keyboard. Preferences have nine tabs: General, Cantonese, Phonetic, Cangjie/Quick, Generic, Appearance, Phrases, Snippets, and About.
 
 ## Install on Ubuntu Desktop
 
@@ -55,7 +55,7 @@ sudo apt install ./dist/keykey_1.0.30_amd64.deb
 
 Useful shortcuts: `Ctrl+\` cycles methods, `1–9, 0` selects candidates, Space commits the first Smart Cantonese candidate, `Shift+Space` toggles full-width.
 
-User data lives in `~/.local/share/KeyKey` and stays compatible with the Windows / macOS `.plist` and SQLite formats.
+User data lives in `~/.local/share/KeyKey` and stays compatible with the KeyKeyMac `.plist` and SQLite formats.
 
 ## Uninstall
 

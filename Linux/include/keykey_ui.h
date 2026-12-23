@@ -1,4 +1,4 @@
-/* KeyKey GTK chrome matching KeyKeyMac / KeyKeyWin. MIT License. */
+/* KeyKey GTK chrome matching KeyKeyMac. MIT License. */
 #ifndef KEYKEY_UI_H
 #define KEYKEY_UI_H
 

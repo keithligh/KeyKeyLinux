@@ -2,8 +2,8 @@
  * keykey_engine_ffi.h
  *
  * C99 / Objective-C / Swift Bridging-Header for EngineRust (libkeykey_engine.a)
- * Derived 1:1 from KeyKeyWin v1.0.16 EngineRust/src/ffi.rs & KeyKeyEngine.h.
- * KeyKeyWin created by Keith Li. MIT License.
+ * Derived 1:1 from KeyKeyMac EngineRust/src/ffi.rs.
+ * KeyKeyMac created by Keith Li. MIT License.
  *
  * Memory rule: Every KkBytes returned by any kk_* function MUST be freed with
  * kk_bytes_free(buf). All string inputs are UTF-8 byte slices (ptr + byte_len);

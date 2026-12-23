@@ -1,4 +1,4 @@
-/* KeyKey Preferences: nine tabs matching KeyKeyMac / KeyKeyWin. */
+/* KeyKey Preferences: nine tabs matching KeyKeyMac. */
 #include "keykey_linux.h"
 
 #include <dirent.h>
@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/utsname.h>
 #include <unistd.h>
 
@@ -118,11 +119,13 @@ typedef struct {
     GtkWidget *horiz;
     GtkWidget *theme;
     GtkWidget *font_size;
+    GtkWidget *hi_preset;
+    GtkWidget *bg_preset;
+    GtkWidget *fg_preset;
     GtkWidget *hi_color;
     GtkWidget *bg_color;
     GtkWidget *fg_color;
     GtkWidget *show_bar;
-    GtkWidget *mini_bar;
     GtkWidget *trans_bar;
     GtkWidget *float_buf;
     GtkWidget *follow_cursor;
@@ -154,13 +157,15 @@ typedef struct {
     GtkWidget *snip_grid;
 } PrefsApp;
 
+static const char *prefs_t(PrefsApp *app, const char *hk, const char *cn, const char *en);
+
 static void mark_dirty(PrefsApp *app) {
     if (!app->suppress) {
         app->dirty = 1;
         if (app->apply_btn) {
             gtk_widget_set_sensitive(app->apply_btn, TRUE);
         }
-        gtk_label_set_text(GTK_LABEL(app->status), "設定已修改，按「套用」後生效。");
+        gtk_label_set_text(GTK_LABEL(app->status), prefs_t(app, "設定已修改，按「套用」後生效。", "设置已修改，按「应用」后生效。", "Settings changed. Click Apply to save."));
     }
 }
 
@@ -174,16 +179,6 @@ static const char *prefs_t(PrefsApp *app, const char *hk, const char *cn, const 
 static void on_any_changed(GtkWidget *w, gpointer data) {
     (void)w;
     mark_dirty((PrefsApp *)data);
-}
-
-static void on_exclusive_pair(GtkToggleButton *btn, gpointer data) {
-    PrefsApp *app = (PrefsApp *)data;
-    if (app->suppress) return;
-    GtkWidget *other = (GtkWidget *)g_object_get_data(G_OBJECT(btn), "kk-exclusive");
-    if (gtk_toggle_button_get_active(btn) && other) {
-        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(other), FALSE);
-    }
-    mark_dirty(app);
 }
 
 static GtkWidget *labeled_row(GtkWidget *grid, int row, const char *label, GtkWidget *ctrl) {
@@ -242,7 +237,7 @@ static void on_ui_lang_changed(GtkComboBox *box, gpointer data) {
     snprintf(app->ui_lang_code, sizeof(app->ui_lang_code), "%s", combo_id(app->ui_lang));
     gtk_window_set_title(GTK_WINDOW(app->window), prefs_t(app, "KeyKey 偏好設定", "KeyKey 偏好设置", "KeyKey Preferences"));
     const char *tabs[][3] = {
-        {"一般", "常规", "General"}, {"粵語", "粤语", "Cantonese"}, {"注音", "注音", "Phonetic"},
+        {"一般", "一般", "General"}, {"粵語", "粤语", "Cantonese"}, {"注音", "注音", "Phonetic"},
         {"倉頡/速成", "仓颉/速成", "Cangjie"}, {"通用", "通用", "Generic"}, {"外觀", "外观", "Appearance"},
         {"詞庫", "词库", "Phrases"}, {"符號", "符号", "Snippets"}, {"關於", "关于", "About"}
     };
@@ -260,7 +255,7 @@ static void on_ui_lang_changed(GtkComboBox *box, gpointer data) {
         while (gtk_notebook_get_n_pages(GTK_NOTEBOOK(app->notebook)) > 0) {
             gtk_notebook_remove_page(GTK_NOTEBOOK(app->notebook), 0);
         }
-        gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_general(app), gtk_label_new(prefs_t(app, "一般", "常规", "General")));
+        gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_general(app), gtk_label_new(prefs_t(app, "一般", "一般", "General")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_cantonese(app), gtk_label_new(prefs_t(app, "粵語", "粤语", "Cantonese")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_phonetic(app), gtk_label_new(prefs_t(app, "注音", "注音", "Phonetic")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_cangjie(app), gtk_label_new(prefs_t(app, "倉頡/速成", "仓颉/速成", "Cangjie")));
@@ -280,8 +275,8 @@ static void on_ui_lang_changed(GtkComboBox *box, gpointer data) {
     mark_dirty(app);
 }
 
-static void fill_shortcut_combo(GtkWidget *combo) {
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "", "停用（預設）");
+static void fill_shortcut_combo(PrefsApp *app, GtkWidget *combo) {
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "", prefs_t(app, "停用（預設）", "停用（默认）", "Disabled (Default)"));
     for (char c = 'A'; c <= 'Z'; c++) {
         char id[2] = {c, 0};
         char label[24];
@@ -296,18 +291,18 @@ static void fill_reverse_combo(PrefsApp *app) {
     char keep_copy[128];
     snprintf(keep_copy, sizeof(keep_copy), "%s", keep);
     gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(app->reverse));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "", prefs_t(app, "停用字根反查", "停用字根反查", "Disable reverse lookup"));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Generic-NewYale-cin", "反查新耶魯");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Cantonese-Yale", "反查粵語耶魯拼音");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Cantonese-SidneyLau", "反查劉錫祥拼音");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Cantonese-EduHK", "反查教育學院拼音");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Generic-Relaxhk-cin", "反查鬆馳粵拼");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Generic-cj-cin", "反查倉頡三代");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Generic-cj5-hk-cin", "反查倉頡五代（香港）");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Generic-stroke5-cin", "反查五筆畫");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Mandarin-bpmf-cin", "反查注音讀音");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Mandarin-bpmf-cin-HanyuPinyin", "反查漢語拼音");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Cantonese-Jyutping", "反查粵語粵拼");
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "", prefs_t(app, "停用字根反查", "停用字根反查", "Disabled"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Generic-NewYale-cin", prefs_t(app, "反查新耶魯 (NewYale)", "反查新耶鲁 (NewYale)", "Reverse Lookup: NewYale Cantonese"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Cantonese-Yale", prefs_t(app, "反查粵語耶魯拼音 (Yale)", "反查粤语耶鲁拼音 (Yale)", "Reverse Lookup: Cantonese Yale"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Cantonese-SidneyLau", prefs_t(app, "反查劉錫祥拼音 (Sidney Lau)", "反查刘锡祥拼音 (Sidney Lau)", "Reverse Lookup: Sidney Lau"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Cantonese-EduHK", prefs_t(app, "反查教育學院拼音 (EduHK)", "反查教育学院拼音 (EduHK)", "Reverse Lookup: EduHK / ILE"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Generic-Relaxhk-cin", prefs_t(app, "反查鬆馳粵拼 (RelaxHK)", "反查松驰粤拼 (RelaxHK)", "Reverse Lookup: RelaxHK Cantonese"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Generic-cj-cin", prefs_t(app, "反查倉頡三代", "反查仓颉三代", "Reverse Lookup: Cangjie 3"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Generic-cj5-hk-cin", prefs_t(app, "反查倉頡五代（香港）", "反查仓颉五代（香港）", "Reverse Lookup: Cangjie 5 (HK)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Generic-stroke5-cin", prefs_t(app, "反查五筆畫", "反查五笔画", "Reverse Lookup: 5-Stroke"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Mandarin-bpmf-cin", prefs_t(app, "反查注音讀音", "反查注音读音", "Reverse Lookup: Bopomofo"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Mandarin-bpmf-cin-HanyuPinyin", prefs_t(app, "反查漢語拼音", "反查汉语拼音", "Reverse Lookup: Hanyu Pinyin"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Cantonese-Jyutping", prefs_t(app, "反查粵語粵拼 (Jyutping)", "反查粤语粤拼 (Jyutping)", "Reverse Lookup: Cantonese Jyutping"));
     for (int i = 0; i < app->generic_count; i++) {
         if (app->generic_builtin[i]) continue;
         char key[160];
@@ -319,16 +314,47 @@ static void fill_reverse_combo(PrefsApp *app) {
     combo_set(app->reverse, keep_copy);
 }
 
-static void fill_punct_combo(GtkWidget *combo) {
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "", "預設標點");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "Punctuations-cj-halfwidth-cin", "半形標點");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "Punctuations-fullwidth-cin", "全形標點");
+static void fill_punct_combo(PrefsApp *app, GtkWidget *combo) {
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "", prefs_t(app, "全形中文標點（預設）", "全角中文标点（默认）", "Full-Width Chinese Punctuation (Default)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "Punctuations-cj-mixedwidth-cin", prefs_t(app, "混合標點（常用中文 + 半形符號）", "混合标点（常用中文 + 半角符号）", "Mixed-Width Punctuation"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "Punctuations-cj-halfwidth-cin", prefs_t(app, "半形英文標點", "半角英文标点", "Half-Width ASCII Punctuation"));
 }
 
-static void fill_charset_combo(GtkWidget *combo) {
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "", "全部 Unicode");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "BIG5-HKSCS", "Big5-HKSCS");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "BIG-5", "Big5");
+static void fill_color_combo(PrefsApp *app, GtkWidget *combo) {
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "", prefs_t(app, "跟隨主題預設", "跟随主题默认", "Theme Default"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "Purple", prefs_t(app, "紫色 (Purple)", "紫色 (Purple)", "Purple"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "Blue", prefs_t(app, "藍色 (Blue)", "蓝色 (Blue)", "Blue"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "Green", prefs_t(app, "綠色 (Green)", "绿色 (Green)", "Green"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "Red", prefs_t(app, "紅色 (Red)", "红色 (Red)", "Red"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "Orange", prefs_t(app, "橙色 (Orange)", "橙色 (Orange)", "Orange"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "Yellow", prefs_t(app, "黃色 (Yellow)", "黄色 (Yellow)", "Yellow"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "Black", prefs_t(app, "黑色 (Black)", "黑色 (Black)", "Black"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "DarkGray", prefs_t(app, "深灰 (DarkGray)", "深灰 (DarkGray)", "Dark Gray"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "LightGray", prefs_t(app, "淺灰 (LightGray)", "浅灰 (LightGray)", "Light Gray"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "White", prefs_t(app, "白色 (White)", "白色 (White)", "White"));
+}
+
+static void on_color_preset(GtkComboBox *box, gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    if (app->suppress) return;
+    GtkWidget *entry = (GtkWidget *)g_object_get_data(G_OBJECT(box), "kk-entry");
+    const char *id = gtk_combo_box_get_active_id(box);
+    if (entry && id) gtk_entry_set_text(GTK_ENTRY(entry), id);
+    mark_dirty(app);
+}
+
+static void load_color(GtkWidget *preset, GtkWidget *entry, const char *value) {
+    gtk_entry_set_text(GTK_ENTRY(entry), value ? value : "");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(entry), "預設");
+    if (!value || !value[0] || !gtk_combo_box_set_active_id(GTK_COMBO_BOX(preset), value)) {
+        gtk_combo_box_set_active(GTK_COMBO_BOX(preset), 0);
+    }
+}
+
+static void fill_charset_combo(PrefsApp *app, GtkWidget *combo) {
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "BIG5-HKSCS", prefs_t(app, "常用字集（Big5 + 香港 HKSCS，隱藏生僻字，預設）", "常用字符集（Big5 + 香港 HKSCS，隐藏生僻字，默认）", "Big5 + Hong Kong HKSCS (Hide Rare Ext-A/B+, Default)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "", prefs_t(app, "全部 Unicode 字元", "全部 Unicode 字符", "All Unicode Characters"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "BIG-5", prefs_t(app, "僅傳統 Big5 字集", "仅传统 Big5 字符集", "Traditional Big5 Only"));
 }
 
 static int array_contains(char **vals, int n, const char *want) {
@@ -516,7 +542,7 @@ static void load_all(PrefsApp *app) {
     kk_linux_string_list_free(around, around_n);
 
     char *assoc_mode = kk_linux_plist_get(g, "AssociatedPhraseMode", "Cantonese");
-    combo_set(app->assoc_mode, assoc_mode);
+    combo_set(app->assoc_mode, assoc_mode && !strcasecmp(assoc_mode, "Written") ? "Written" : "Cantonese");
     free(assoc_mode);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->ignore_shift),
                                  kk_linux_plist_get_bool(g, "IgnoreShiftAsAlphanumericModeToggleKey", 1));
@@ -531,7 +557,7 @@ static void load_all(PrefsApp *app) {
     combo_set(app->repeat_key, rk);
     free(rk);
     char *ok = kk_linux_plist_get(g, "OneKeyTriggerKey", "");
-    combo_set(app->one_key, ok);
+    combo_set(app->one_key, ok && !strcmp(ok, "`") ? "`" : "");
     free(ok);
 
     char *scheme = kk_linux_plist_get(c, "RomanizationScheme", "NewYale");
@@ -541,7 +567,7 @@ static void load_all(PrefsApp *app) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_init_abbr), kk_linux_plist_get_bool(c, "EnablePhonologicalAbbreviations", 0));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_mixed_abbr), kk_linux_plist_get_bool(c, "EnableMixedPhonologicalAbbreviations", 0));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_tones), kk_linux_plist_get_bool(c, "AllowNumericToneInput", 0));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_space), kk_linux_plist_get_bool(c, "UseSpaceAsFirstCandidateSelectionKey", 1));
+    combo_set(app->canto_space, kk_linux_plist_get_bool(c, "UseSpaceAsFirstCandidateSelectionKey", 1) ? "1" : "0");
     char *csel = kk_linux_plist_get(c, "CandidateSelectionKeys", "1234567890");
     gtk_entry_set_text(GTK_ENTRY(app->canto_sel), csel);
     free(csel);
@@ -573,28 +599,22 @@ static void load_all(PrefsApp *app) {
     free(enc);
 
     char *style = kk_linux_plist_get(g, "OneDimensionalCandidatePanelStyle", "vertical");
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->horiz), !strcmp(style, "horizontal"));
+    combo_set(app->horiz, !strcmp(style, "horizontal") ? "horizontal" : "vertical");
     free(style);
     char *theme = kk_linux_plist_get(g, "Win11ThemeMode", "Auto");
     combo_set(app->theme, theme);
     free(theme);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->font_size), kk_linux_plist_get_int(g, "CandidateListFontSize", 14));
     char *hi = kk_linux_plist_get(g, "HighlightColor", "");
-    gtk_entry_set_text(GTK_ENTRY(app->hi_color), hi);
-    gtk_entry_set_placeholder_text(GTK_ENTRY(app->hi_color), "預設");
+    load_color(app->hi_preset, app->hi_color, hi);
     free(hi);
     char *bg = kk_linux_plist_get(g, "CandidateWindowBackgroundColor", "");
-    gtk_entry_set_text(GTK_ENTRY(app->bg_color), bg);
-    gtk_entry_set_placeholder_text(GTK_ENTRY(app->bg_color), "預設");
+    load_color(app->bg_preset, app->bg_color, bg);
     free(bg);
     char *fg = kk_linux_plist_get(g, "CandidateWindowTextColor", "");
-    gtk_entry_set_text(GTK_ENTRY(app->fg_color), fg);
-    gtk_entry_set_placeholder_text(GTK_ENTRY(app->fg_color), "預設");
+    load_color(app->fg_preset, app->fg_color, fg);
     free(fg);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->show_bar), kk_linux_plist_get_bool(g, "ShouldShowFloatingBar", 1));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->mini_bar),
-                                 kk_linux_plist_get_bool(g, "FloatingBarMiniMode",
-                                                         kk_linux_plist_get_bool(g, "ShouldUseMiniMode", 0)));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->trans_bar), kk_linux_plist_get_bool(g, "ShouldUseTransparentStatusBar", 0));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->float_buf), kk_linux_plist_get_bool(g, "ShouldUseFloatingInputBuffer", 0));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->follow_cursor), kk_linux_plist_get_bool(g, "ShouldKeyboardFollowCursor", 1));
@@ -619,7 +639,7 @@ static void load_all(PrefsApp *app) {
     if (app->apply_btn) {
         gtk_widget_set_sensitive(app->apply_btn, FALSE);
     }
-    gtk_label_set_text(GTK_LABEL(app->status), "設定與 Windows / macOS 版共用同一套 .plist 與個人詞庫。");
+    gtk_label_set_text(GTK_LABEL(app->status), prefs_t(app, "設定與 KeyKeyMac 共用同一套 .plist 與個人詞庫。", "设置与 KeyKeyMac 共用同一套 .plist 与个人词库。", "Settings share the same .plist and user dictionary format as KeyKeyMac."));
     gtk_label_set_text(GTK_LABEL(app->error), "");
 }
 
@@ -685,8 +705,7 @@ static int save_all(PrefsApp *app) {
     kk_linux_plist_set_array(g, "ActivatedAroundFilters", around_keep, an);
     kk_linux_string_list_free(olda, oldan);
 
-    kk_linux_plist_set(g, "OneDimensionalCandidatePanelStyle",
-                       gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->horiz)) ? "horizontal" : "vertical");
+    kk_linux_plist_set(g, "OneDimensionalCandidatePanelStyle", combo_id(app->horiz));
     kk_linux_plist_set(g, "Win11ThemeMode", combo_id(app->theme));
     char num[16];
     snprintf(num, sizeof(num), "%d", gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->font_size)));
@@ -695,7 +714,6 @@ static int save_all(PrefsApp *app) {
     kk_linux_plist_set(g, "CandidateWindowBackgroundColor", gtk_entry_get_text(GTK_ENTRY(app->bg_color)));
     kk_linux_plist_set(g, "CandidateWindowTextColor", gtk_entry_get_text(GTK_ENTRY(app->fg_color)));
     kk_linux_plist_set_bool(g, "ShouldShowFloatingBar", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->show_bar)));
-    kk_linux_plist_set_bool(g, "FloatingBarMiniMode", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->mini_bar)));
     kk_linux_plist_set_bool(g, "ShouldUseTransparentStatusBar", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->trans_bar)));
     kk_linux_plist_set_bool(g, "ShouldUseFloatingInputBuffer", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->float_buf)));
     kk_linux_plist_set_bool(g, "ShouldKeyboardFollowCursor", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->follow_cursor)));
@@ -707,7 +725,7 @@ static int save_all(PrefsApp *app) {
     kk_linux_plist_set_bool(c, "EnablePhonologicalAbbreviations", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_init_abbr)));
     kk_linux_plist_set_bool(c, "EnableMixedPhonologicalAbbreviations", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_mixed_abbr)));
     kk_linux_plist_set(c, "CandidateSelectionKeys", gtk_entry_get_text(GTK_ENTRY(app->canto_sel)));
-    kk_linux_plist_set_bool(c, "UseSpaceAsFirstCandidateSelectionKey", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_space)));
+    kk_linux_plist_set_bool(c, "UseSpaceAsFirstCandidateSelectionKey", !strcmp(combo_id(app->canto_space), "1"));
     snprintf(num, sizeof(num), "%d", gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->canto_buf)));
     kk_linux_plist_set(c, "ComposingTextBufferSize", num);
     kk_linux_plist_set(c, "UseOverrideTable", combo_id(app->canto_punct));
@@ -787,7 +805,7 @@ static int save_all(PrefsApp *app) {
         gtk_widget_set_sensitive(app->apply_btn, FALSE);
     }
     gtk_label_set_text(GTK_LABEL(app->error), "");
-    gtk_label_set_text(GTK_LABEL(app->status), "已套用。輸入法會在下一次按鍵或重新聚焦時讀取新設定。");
+    gtk_label_set_text(GTK_LABEL(app->status), prefs_t(app, "已套用。輸入法會在下一次按鍵或重新聚焦時讀取新設定。", "已应用。输入法会在下一次按键或重新聚焦时读取新设置。", "Applied. The input method reads the new settings on the next key or focus."));
     return 1;
 }
 
@@ -939,16 +957,16 @@ static void on_remove_cin(GtkButton *button, gpointer data) {
 }
 
 static void refresh_preview(PrefsApp *app) {
-    int horiz = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->horiz));
+    int horiz = !strcmp(combo_id(app->horiz), "horizontal");
     int size = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->font_size));
     char markup[1024];
     if (horiz) {
         snprintf(markup, sizeof(markup),
-                 "<span size='%d'>mgoi</span>\n<span size='%d'><b>1 唔該</b>   2 唔該晒   3 唔該你</span>",
+                 "<span size='%d'>m goi sai</span>\n<span size='%d'><b>1 唔該晒</b>   2 唔該   3 唔好意思</span>",
                  (size - 1) * 1024, size * 1024);
     } else {
         snprintf(markup, sizeof(markup),
-                 "<span size='%d'>mgoi</span>\n<span size='%d'><b>1 唔該</b>\n2 唔該晒\n3 唔該你</span>",
+                 "<span size='%d'>m goi sai</span>\n<span size='%d'><b>1 唔該晒</b>\n2 唔該\n3 唔好意思</span>",
                  (size - 1) * 1024, size * 1024);
     }
     gtk_label_set_markup(GTK_LABEL(app->preview), markup);
@@ -1492,22 +1510,20 @@ static GtkWidget *build_general(PrefsApp *app) {
     labeled_row(grid, 2, prefs_t(app, "介面語言", "界面语言", "UI Language"), app->ui_lang);
     g_signal_connect(app->ui_lang, "changed", G_CALLBACK(on_ui_lang_changed), app);
     app->assoc_mode = combo(app);
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->assoc_mode), "Cantonese", "粵語");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->assoc_mode), "Mandarin", "國語");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->assoc_mode), "Written", "書面語");
-    labeled_row(grid, 3, prefs_t(app, "聯想詞庫模式", "联想词库模式", "Associated Phrase Mode"), app->assoc_mode);
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->assoc_mode), "Cantonese", prefs_t(app, "廣東話口語優先（預設）", "广东话口语优先（默认）", "Cantonese Everyday (Default)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->assoc_mode), "Written", prefs_t(app, "傳統書面語", "传统书面语", "Traditional Written Chinese"));
+    labeled_row(grid, 3, prefs_t(app, "聯想詞庫模式", "联想词库模式", "Assoc. Phrase Mode"), app->assoc_mode);
     app->reverse = combo(app);
     fill_reverse_combo(app);
     labeled_row(grid, 4, prefs_t(app, "反查編碼", "反查编码", "Reverse Lookup"), app->reverse);
-    app->simp_key = combo(app); fill_shortcut_combo(app->simp_key);
+    app->simp_key = combo(app); fill_shortcut_combo(app, app->simp_key);
     labeled_row(grid, 5, prefs_t(app, "繁簡切換鍵", "繁简切换键", "Traditional/Simplified Toggle"), app->simp_key);
-    app->repeat_key = combo(app); fill_shortcut_combo(app->repeat_key);
+    app->repeat_key = combo(app); fill_shortcut_combo(app, app->repeat_key);
     labeled_row(grid, 6, prefs_t(app, "重複上次輸入", "重复上次输入", "Repeat Last Commit"), app->repeat_key);
     app->one_key = combo(app);
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->one_key), "", "停用（預設）");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->one_key), "`", "` 一點通（按兩次輸出 `）");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->one_key), "~", "~ 一點通");
-    labeled_row(grid, 7, prefs_t(app, "一點通觸發鍵", "一点通触发键", "One-Key Trigger"), app->one_key);
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->one_key), "", prefs_t(app, "停用（預設）", "停用（默认）", "Disabled (Default)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->one_key), "`", "` (Backtick)");
+    labeled_row(grid, 7, prefs_t(app, "一點通符號觸發鍵 (OneKey)", "一点通符号触发键 (OneKey)", "OneKey Trigger Key"), app->one_key);
     gtk_box_pack_start(GTK_BOX(box), grid, FALSE, FALSE, 0);
     app->simplified = check(prefs_t(app, "簡體中文輸出 (OpenCC)", "简体中文输出 (OpenCC)", "Simplified Chinese Output (OpenCC)"), app);
     app->assoc = check(prefs_t(app, "啟用聯想詞 (Shift + 1..9)", "启用联想词 (Shift + 1..9)", "Enable Associated Phrases (Shift + 1-9)"), app);
@@ -1530,9 +1546,9 @@ static GtkWidget *build_general(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(box), app->caps_lock, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->ctrl_backslash, FALSE, FALSE, 0);
     GtkWidget *note = gtk_label_new(prefs_t(app,
-        "註：「反查」於送出中文字後自動顯示字根／讀音提示；「一點通」按 ` 後可輸入 c倉頡／速成碼、y粵拼／耶魯、b注音、u萬國碼或 =算式。",
-        "注：「反查」于送出中文字后自动显示字根／读音提示；「一点通」按 ` 后可输入 c仓颉／速成码、y粤拼／耶鲁、b注音、u万国码或 =算式。",
-        "Reverse Lookup shows readings after a commit. One-Key ` then c/y/b/u/= opens Cangjie, Cantonese, Bopomofo, Unicode, or the evaluator."));
+        "註：「反查」於送出中文字後自動顯示字根／讀音提示；「一點通」按 ` 後可輸入 c倉頡／速成碼（支援 * / ? 萬用字元）、y粵拼／耶魯、b注音、u萬國碼或 =算式。",
+        "注：“反查”于送出中文字后自动显示字根／读音提示；“一点通”按 ` 后可输入 c仓颉／速成码（支持 * / ? 通配符）、y粤拼／耶鲁、b注音、u万国码或 =算式。",
+        "Tip: Reverse Lookup shows code/reading tooltips after committing; OneKey (`) supports c<Cangjie/Quick, * ? wildcards>, y<Jyutping/Yale>, b<Bopomofo>, u<Unicode>, and =<math>."));
     gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
     gtk_box_pack_start(GTK_BOX(box), note, FALSE, FALSE, 0);
     return scrolled(box);
@@ -1545,25 +1561,27 @@ static GtkWidget *build_cantonese(PrefsApp *app) {
     gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
     gtk_grid_set_column_spacing(GTK_GRID(grid), 10);
     app->canto_scheme = combo(app);
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->canto_scheme), "NewYale", "新耶魯（推薦，兼容香港日常拼法）");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->canto_scheme), "Yale", "耶魯拼音 (Yale)");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->canto_scheme), "SidneyLau", "劉錫祥拼音 (Sidney Lau)");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->canto_scheme), "EduHK", "教院拼音 (EduHK)");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->canto_scheme), "Jyutping", "粵拼 (LSHK Jyutping)");
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->canto_scheme), "NewYale", prefs_t(app, "新耶魯（推薦，兼容香港日常拼法）", "新耶鲁（推荐，兼容香港日常拼法）", "NewYale (Default, Multi-Habit HK)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->canto_scheme), "Yale", prefs_t(app, "耶魯拼音 (Yale)", "耶鲁拼音 (Yale)", "Yale Romanization"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->canto_scheme), "SidneyLau", prefs_t(app, "劉錫祥拼音 (Sidney Lau)", "刘锡祥拼音 (Sidney Lau)", "Sidney Lau"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->canto_scheme), "EduHK", prefs_t(app, "教院拼音 (EduHK)", "教院拼音 (EduHK)", "EduHK (ILE)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->canto_scheme), "Jyutping", prefs_t(app, "粵拼 (LSHK Jyutping)", "粤拼 (LSHK Jyutping)", "LSHK Jyutping"));
     labeled_row(grid, 0, prefs_t(app, "拼音方案", "拼音方案", "Romanization Scheme"), app->canto_scheme);
     app->canto_sel = entry(app);
     labeled_row(grid, 1, prefs_t(app, "選字鍵", "选字键", "Selection Keys"), app->canto_sel);
     app->canto_buf = gtk_spin_button_new_with_range(5, 30, 1);
     g_signal_connect(app->canto_buf, "value-changed", G_CALLBACK(on_any_changed), app);
     labeled_row(grid, 2, prefs_t(app, "組字緩衝區長度", "组字缓冲区长度", "Buffer Length"), app->canto_buf);
-    app->canto_punct = combo(app); fill_punct_combo(app->canto_punct);
+    app->canto_punct = combo(app); fill_punct_combo(app, app->canto_punct);
     labeled_row(grid, 3, prefs_t(app, "標點符號寬度", "标点符号宽度", "Punctuation Style"), app->canto_punct);
     gtk_box_pack_start(GTK_BOX(box), grid, FALSE, FALSE, 0);
     app->canto_fuzzy = check(prefs_t(app, "額外寬鬆懶音容錯 (n/l, ng/零聲母, gw/g)", "额外宽松懒音容错 (n/l, ng/零声母, gw/g)", "Extra Fuzzy Lazy-Sound Tolerance"), app);
-    app->canto_init_abbr = check(prefs_t(app, "聲母縮寫", "声母缩写", "Initial Abbreviations"), app);
-    app->canto_mixed_abbr = check(prefs_t(app, "混合聲韻縮寫", "混合声韵缩写", "Mixed Abbreviations"), app);
+    app->canto_init_abbr = check(prefs_t(app, "首字母簡拼（如 mgs → 唔該晒、tst → 尖沙咀、dlc → 凍檸茶）", "首字母简拼（如 mgs → 唔该晒、tst → 尖沙咀、dlc → 冻柠茶）", "Initial abbreviations (e.g. mgs → 唔該晒, tst → 尖沙咀, dlc → 凍檸茶)"), app);
+    app->canto_mixed_abbr = check(prefs_t(app, "首字母混拼（如 dunglc → 凍檸茶、gwongdw → 廣東話）", "首字母混拼（如 dunglc → 冻柠茶、gwongdw → 广东话）", "Mixed abbreviations (e.g. dunglc → 凍檸茶, gwongdw → 廣東話)"), app);
     app->canto_tones = check(prefs_t(app, "允許數字 1–6 輸入聲調", "允许数字 1–6 输入声调", "Allow Numeric Tone Input (1-6)"), app);
-    app->canto_space = check(prefs_t(app, "空白鍵送出高亮 / 第一個候選字", "空格键送出高亮 / 第一个候选字", "Space sends highlighted / first candidate"), app);
+    app->canto_space = combo(app);
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->canto_space), "1", prefs_t(app, "送出高亮 / 第一個候選字（推薦）", "送出高亮 / 第一个候选字（推荐）", "Commit Highlighted / #1 Candidate (Default)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->canto_space), "0", prefs_t(app, "往下翻頁（候選詞下一頁）", "往下翻页（候选词下一页）", "Next Candidate Page"));
     app->canto_dyn = check(prefs_t(app, "動態學習詞頻與常用字排序", "动态学习词频与常用字排序", "Use Dynamic Frequency Learning"), app);
     app->canto_esc = check(prefs_t(app, "按 Esc 清除整個組字區", "按 Esc 清除整个组字区", "Clear Composing Text with Esc"), app);
     app->canto_shift = check(prefs_t(app, "按住 Shift 直接輸入大寫英文字母", "按住 Shift 直接输入大写英文字母", "Shift Always Commits Uppercase Letters"), app);
@@ -1572,7 +1590,10 @@ static GtkWidget *build_cantonese(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(box), app->canto_init_abbr, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->canto_mixed_abbr, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->canto_tones, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(box), app->canto_space, FALSE, FALSE, 0);
+    GtkWidget *space_grid = gtk_grid_new();
+    gtk_grid_set_column_spacing(GTK_GRID(space_grid), 10);
+    labeled_row(space_grid, 0, prefs_t(app, "空白鍵行為", "空格键行为", "Space Key Behavior"), app->canto_space);
+    gtk_box_pack_start(GTK_BOX(box), space_grid, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->canto_dyn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->canto_esc, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->canto_shift, FALSE, FALSE, 0);
@@ -1580,12 +1601,12 @@ static GtkWidget *build_cantonese(PrefsApp *app) {
     return scrolled(box);
 }
 
-static void fill_bpmf(GtkWidget *combo) {
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "Standard", "標準注音鍵盤 (大千)");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "ETen", "倚天鍵盤");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "Hsu", "許氏鍵盤");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "ETen26", "倚天 26 鍵");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "HanyuPinyin", "漢語拼音");
+static void fill_bpmf(PrefsApp *app, GtkWidget *combo) {
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "Standard", prefs_t(app, "標準注音鍵盤 (大千)", "标准注音键盘 (大千)", "Standard (DaChien)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "ETen", prefs_t(app, "倚天鍵盤", "倚天键盘", "ETen"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "Hsu", prefs_t(app, "許氏鍵盤", "许氏键盘", "Hsu"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "ETen26", prefs_t(app, "倚天 26 鍵", "倚天 26 键", "ETen 26-Key"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "HanyuPinyin", prefs_t(app, "漢語拼音", "汉语拼音", "Hanyu Pinyin"));
 }
 
 static GtkWidget *build_phonetic(PrefsApp *app) {
@@ -1594,8 +1615,8 @@ static GtkWidget *build_phonetic(PrefsApp *app) {
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
     gtk_grid_set_column_spacing(GTK_GRID(grid), 10);
-    app->smart_layout = combo(app); fill_bpmf(app->smart_layout);
-    app->trad_layout = combo(app); fill_bpmf(app->trad_layout);
+    app->smart_layout = combo(app); fill_bpmf(app, app->smart_layout);
+    app->trad_layout = combo(app); fill_bpmf(app, app->trad_layout);
     labeled_row(grid, 0, prefs_t(app, "智慧注音鍵盤", "智慧注音键盘", "Smart Phonetic Layout"), app->smart_layout);
     labeled_row(grid, 1, prefs_t(app, "傳統注音鍵盤", "传统注音键盘", "Traditional Phonetic Layout"), app->trad_layout);
     app->smart_sel = entry(app);
@@ -1623,8 +1644,8 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_container_set_border_width(GTK_CONTAINER(box), 12);
     app->cj_gen = gtk_combo_box_text_new();
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->cj_gen), "第三代（經典標準）");
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->cj_gen), "第五代（香港標準）");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->cj_gen), prefs_t(app, "第三代（經典標準）", "第三代（经典标准）", "3rd Generation (Classic)"));
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->cj_gen), prefs_t(app, "第五代（香港標準）", "第五代（香港标准）", "5th Generation (Hong Kong)"));
     gtk_combo_box_set_active(GTK_COMBO_BOX(app->cj_gen), 1);
     g_signal_connect(app->cj_gen, "changed", G_CALLBACK(on_cj_gen), app);
     gtk_box_pack_start(GTK_BOX(box), app->cj_gen, FALSE, FALSE, 0);
@@ -1635,17 +1656,12 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     app->cj_clear = check(prefs_t(app, "組字錯誤時清除字根", "组字错误时清除字根", "Clear Reading Buffer on Error"), app);
     app->cj_wild = check(prefs_t(app, "啟用萬用字元查詢 (? 與 *)", "启用通配符查询 (? 与 *)", "Enable Wildcard Matching (? and *)"), app);
     app->cj_shift = check(prefs_t(app, "Shift 直接輸入大寫字母", "Shift 直接输入大写字母", "Shift Always Commits Uppercase"), app);
-    app->cj_punct = combo(app); fill_punct_combo(app->cj_punct);
-    app->cj_charset = combo(app); fill_charset_combo(app->cj_charset);
+    app->cj_punct = combo(app); fill_punct_combo(app, app->cj_punct);
+    app->cj_charset = combo(app); fill_charset_combo(app, app->cj_charset);
     gtk_box_pack_start(GTK_BOX(box), app->cj_max, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->cj_dyn, FALSE, FALSE, 0);
-    g_object_set_data(G_OBJECT(app->cj_auto), "kk-exclusive", app->cj_clear);
-    g_object_set_data(G_OBJECT(app->cj_clear), "kk-exclusive", app->cj_auto);
-    g_signal_connect(app->cj_auto, "toggled", G_CALLBACK(on_exclusive_pair), app);
-    g_signal_connect(app->cj_clear, "toggled", G_CALLBACK(on_exclusive_pair), app);
     gtk_box_pack_start(GTK_BOX(box), app->cj_auto, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->cj_clear, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(box), gtk_label_new(prefs_t(app, "註：「組字錯誤時清除字根」與「打字時同時組字」不可同時勾選。", "注：「组字错误时清除字根」与「打字时同时组字」不可同时勾选。", "Clear on error and Auto compose cannot be enabled together.")), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->cj_wild, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->cj_shift, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->cj_punct, FALSE, FALSE, 0);
@@ -1656,21 +1672,12 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     app->sx_auto = check(prefs_t(app, "邊打邊組字", "边打边组字", "Compose While Typing"), app);
     app->sx_clear = check(prefs_t(app, "組字錯誤時清除字根", "组字错误时清除字根", "Clear Reading Buffer on Error"), app);
     app->sx_shift = check(prefs_t(app, "Shift 直接輸入大寫字母", "Shift 直接输入大写字母", "Shift Always Commits Uppercase"), app);
-    app->sx_punct = combo(app); fill_punct_combo(app->sx_punct);
-    app->sx_charset = combo(app); fill_charset_combo(app->sx_charset);
+    app->sx_punct = combo(app); fill_punct_combo(app, app->sx_punct);
+    app->sx_charset = combo(app); fill_charset_combo(app, app->sx_charset);
     gtk_box_pack_start(GTK_BOX(box), app->sx_dyn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->sx_space, FALSE, FALSE, 0);
-    g_object_set_data(G_OBJECT(app->gen_auto), "kk-exclusive", app->gen_clear);
-    g_object_set_data(G_OBJECT(app->gen_clear), "kk-exclusive", app->gen_auto);
-    g_signal_connect(app->gen_auto, "toggled", G_CALLBACK(on_exclusive_pair), app);
-    g_signal_connect(app->gen_clear, "toggled", G_CALLBACK(on_exclusive_pair), app);
-    g_object_set_data(G_OBJECT(app->sx_auto), "kk-exclusive", app->sx_clear);
-    g_object_set_data(G_OBJECT(app->sx_clear), "kk-exclusive", app->sx_auto);
-    g_signal_connect(app->sx_auto, "toggled", G_CALLBACK(on_exclusive_pair), app);
-    g_signal_connect(app->sx_clear, "toggled", G_CALLBACK(on_exclusive_pair), app);
     gtk_box_pack_start(GTK_BOX(box), app->sx_auto, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->sx_clear, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(box), gtk_label_new(prefs_t(app, "註：「組字錯誤時清除字根」與「打字時同時組字」不可同時勾選。", "注：「组字错误时清除字根」与「打字时同时组字」不可同时勾选。", "Clear on error and Auto compose cannot be enabled together.")), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->sx_shift, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->sx_punct, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->sx_charset, FALSE, FALSE, 0);
@@ -1698,17 +1705,20 @@ static GtkWidget *build_generic(PrefsApp *app) {
     app->gen_title = gtk_label_new("");
     gtk_box_pack_start(GTK_BOX(right), app->gen_title, FALSE, FALSE, 0);
     app->stroke_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-    GtkWidget *stroke_note = gtk_label_new("內建香港五筆畫表格，支援 hspnz、wsadz、jklui，以及 UIOJKL 與數字小鍵盤單手模式。");
+    GtkWidget *stroke_note = gtk_label_new(prefs_t(app,
+        "內建香港五筆畫表格，支援標準 hspnz、粵語順手 wsadz，以及右側字母鍵 jklui（預設）或六碼／T5 uiojkl 模式與數字小鍵盤單手模式。",
+        "内置香港五笔画码表，支持标准 hspnz、粤语顺手 wsadz，以及右侧字母键 jklui（默认）或六码／T5 uiojkl 模式与数字小键盘单手模式。",
+        "Built-in Hong Kong 5-Stroke table supporting hspnz, Cantonese wsadz, right-hand jklui (default) or G6/T5 uiojkl mode, plus G6 one-handed Numpad mode below."));
     gtk_label_set_line_wrap(GTK_LABEL(stroke_note), TRUE);
-    app->gen_uiojkl = check("右側字母鍵改用 UIOJKL 模式", app);
-    app->gen_numpad = check("啟用 G6 數字鍵盤單手操作 (NumPad 78945)", app);
+    app->gen_uiojkl = check(prefs_t(app, "右側字母鍵改用 UIOJKL 模式（六碼／T5 筆畫）", "右侧字母键改用 UIOJKL 模式（六码／T5 笔画）", "Use UIOJKL right-hand layout (G6 / T5 style)"), app);
+    app->gen_numpad = check(prefs_t(app, "啟用 G6 數字鍵盤單手操作 (NumPad 78945)", "启用 G6 数字键盘单手操作 (NumPad 78945)", "Enable G6 One-Handed Numpad Stroke Keys (NumPad 78945)"), app);
     gtk_box_pack_start(GTK_BOX(app->stroke_box), stroke_note, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app->stroke_box), app->gen_uiojkl, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app->stroke_box), app->gen_numpad, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(right), app->stroke_box, FALSE, FALSE, 0);
     app->gen_max = gtk_spin_button_new_with_range(1, 64, 1);
     g_signal_connect(app->gen_max, "value-changed", G_CALLBACK(on_any_changed), app);
-    app->gen_punct = combo(app); fill_punct_combo(app->gen_punct);
+    app->gen_punct = combo(app); fill_punct_combo(app, app->gen_punct);
     GtkWidget *grid = gtk_grid_new();
     labeled_row(grid, 0, prefs_t(app, "最大字根長度", "最大字根长度", "Maximum Radical Length"), app->gen_max);
     labeled_row(grid, 1, prefs_t(app, "標點符號寬度", "标点符号宽度", "Punctuation Style"), app->gen_punct);
@@ -1738,41 +1748,62 @@ static GtkWidget *build_generic(PrefsApp *app) {
 static GtkWidget *build_appearance(PrefsApp *app) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_container_set_border_width(GTK_CONTAINER(box), 12);
-    app->horiz = check(prefs_t(app, "橫式候選窗（未勾選則為經典直式）", "横式候选窗（未勾选则为经典直式）", "Horizontal candidate panel"), app);
-    g_signal_connect(app->horiz, "toggled", G_CALLBACK(on_preview_changed), app);
+    app->horiz = combo(app);
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->horiz), "vertical", prefs_t(app, "直式候選窗 (經典 KeyKey)", "竖式候选窗 (经典 KeyKey)", "Vertical (Classic KeyKey)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->horiz), "horizontal", prefs_t(app, "橫式候選窗", "横式候选窗", "Horizontal"));
+    g_signal_connect(app->horiz, "changed", G_CALLBACK(on_preview_changed), app);
     app->theme = combo(app);
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Auto", "跟隨系統主題");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Light", "淺色主題");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Dark", "深色主題");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Classic", "經典 KeyKey 紫黑主題");
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Auto", prefs_t(app, "跟隨系統主題", "跟随系统主题", "Follow System Theme"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Light", prefs_t(app, "淺色主題 (Light)", "浅色主题 (Light)", "Light"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Dark", prefs_t(app, "深色主題 (Dark)", "深色主题 (Dark)", "Dark"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Classic", prefs_t(app, "經典 KeyKey 紫黑主題", "经典 KeyKey 紫黑主题", "Classic KeyKey Purple Dark"));
     app->font_size = gtk_spin_button_new_with_range(10, 32, 1);
     g_signal_connect(app->font_size, "value-changed", G_CALLBACK(on_preview_changed), app);
+    app->hi_preset = combo(app); fill_color_combo(app, app->hi_preset);
+    app->bg_preset = combo(app); fill_color_combo(app, app->bg_preset);
+    app->fg_preset = combo(app); fill_color_combo(app, app->fg_preset);
     app->hi_color = entry(app);
     app->bg_color = entry(app);
     app->fg_color = entry(app);
+    g_object_set_data(G_OBJECT(app->hi_preset), "kk-entry", app->hi_color);
+    g_object_set_data(G_OBJECT(app->bg_preset), "kk-entry", app->bg_color);
+    g_object_set_data(G_OBJECT(app->fg_preset), "kk-entry", app->fg_color);
+    g_signal_connect(app->hi_preset, "changed", G_CALLBACK(on_color_preset), app);
+    g_signal_connect(app->bg_preset, "changed", G_CALLBACK(on_color_preset), app);
+    g_signal_connect(app->fg_preset, "changed", G_CALLBACK(on_color_preset), app);
+    GtkWidget *hi_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *bg_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *fg_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_pack_start(GTK_BOX(hi_row), app->hi_preset, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(hi_row), app->hi_color, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(bg_row), app->bg_preset, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(bg_row), app->bg_color, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(fg_row), app->fg_preset, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(fg_row), app->fg_color, FALSE, FALSE, 0);
+    gtk_widget_set_size_request(app->hi_color, 96, -1);
+    gtk_widget_set_size_request(app->bg_color, 96, -1);
+    gtk_widget_set_size_request(app->fg_color, 96, -1);
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
     gtk_grid_set_column_spacing(GTK_GRID(grid), 10);
-    labeled_row(grid, 0, prefs_t(app, "佈景主題", "主题模式", "Theme Mode"), app->theme);
-    labeled_row(grid, 1, prefs_t(app, "候選字體大小", "候选字体大小", "Candidate Font Size"), app->font_size);
-    labeled_row(grid, 2, prefs_t(app, "選取反白色彩 (#RRGGBB)", "选取反白色彩 (#RRGGBB)", "Highlight Color (#RRGGBB)"), app->hi_color);
-    labeled_row(grid, 3, prefs_t(app, "候選窗背景色彩", "候选窗背景色彩", "Candidate Background"), app->bg_color);
-    labeled_row(grid, 4, prefs_t(app, "候選字文字色彩", "候选字文字色彩", "Candidate Text Color"), app->fg_color);
-    gtk_box_pack_start(GTK_BOX(box), app->horiz, FALSE, FALSE, 0);
+    labeled_row(grid, 0, prefs_t(app, "排列方向", "排列方向", "Orientation"), app->horiz);
+    labeled_row(grid, 1, prefs_t(app, "佈景主題", "主题模式", "Theme Mode"), app->theme);
+    labeled_row(grid, 2, prefs_t(app, "候選字體大小", "候选字体大小", "Candidate Font Size"), app->font_size);
+    labeled_row(grid, 3, prefs_t(app, "選取反白色彩", "选中高亮色彩", "Text Highlight"), hi_row);
+    labeled_row(grid, 4, prefs_t(app, "候選窗背景色彩", "候选窗背景色彩", "Background"), bg_row);
+    labeled_row(grid, 5, prefs_t(app, "候選字文字色彩", "候选字文字色彩", "Text Color"), fg_row);
     gtk_box_pack_start(GTK_BOX(box), grid, FALSE, FALSE, 0);
     app->preview = gtk_label_new("");
     gtk_widget_set_halign(app->preview, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(box), gtk_label_new(prefs_t(app, "即時預覽", "实时预览", "Live Preview")), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->preview, FALSE, FALSE, 0);
     app->show_bar = check(prefs_t(app, "顯示浮動狀態列", "显示浮动状态栏", "Show Floating Status Bar"), app);
-    app->mini_bar = check(prefs_t(app, "浮動狀態列迷你模式", "浮动状态栏迷你模式", "Floating Bar Mini Mode"), app);
     app->trans_bar = check(prefs_t(app, "半透明浮動狀態列", "半透明浮动状态栏", "Transparent Floating Status Bar"), app);
     app->float_buf = check(prefs_t(app, "使用浮動組字視窗（取代行內底線組字）", "使用浮动组字窗口（取代行内下划线组字）", "Use Floating Input Buffer Window"), app);
     app->follow_cursor = check(prefs_t(app, "標點符號鍵盤跟隨游標位置", "标点符号键盘跟随光标位置", "Punctuation Keyboard Follows Cursor"), app);
     app->notify = check(prefs_t(app, "切換模式時顯示短暫提示視窗 (750 ms)", "切换模式时显示短暂提示窗口 (750 ms)", "Show Brief Mode-Switch Toast (750 ms)"), app);
     app->sound = check(prefs_t(app, "輸入錯誤時播放提示音", "输入错误时播放提示音", "Play Sound on Typing Error"), app);
     gtk_box_pack_start(GTK_BOX(box), app->show_bar, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(box), app->mini_bar, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->trans_bar, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->float_buf, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), app->follow_cursor, FALSE, FALSE, 0);
@@ -1788,12 +1819,12 @@ static GtkWidget *build_appearance(PrefsApp *app) {
 static GtkWidget *build_phrases(PrefsApp *app) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_container_set_border_width(GTK_CONTAINER(box), 12);
-    GtkWidget *note = gtk_label_new(prefs_t(app, "適用於「智慧粵語」及「智慧注音」整句詞庫。讀音可寫 粵:mgoi 或注音。", "适用于「智慧粤语」及「智慧注音」整句词库。读音可写 粤:mgoi 或注音。", "Used by Smart Cantonese and Smart Phonetic. Readings may use 粵:mgoi or Bopomofo."));
+    GtkWidget *note = gtk_label_new(prefs_t(app, "適用於「智慧粵語」及「智慧注音」整句詞庫（單字碼表如新耶魯、鬆馳粵拼、倉頡、速成及五筆畫於開啟常用度排序時會自動記憶字序）。", "适用于“智慧粤语”及“智慧注音”整句词库（单字码表如新耶鲁、松驰粤拼、仓颉、速成及五笔画于开启常用度排序时会自动记忆字序）。", "Applies to Smart Cantonese & Smart Phonetic phrase decoding (.cin tables such as NewYale, RelaxHK, Cangjie, Quick & 5-Stroke learn character order when dynamic frequency is enabled)."));
     gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
     gtk_box_pack_start(GTK_BOX(box), note, FALSE, FALSE, 0);
     app->phrase_mode = gtk_combo_box_text_new();
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->phrase_mode), "Cantonese", "粵語");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->phrase_mode), "Phonetic", "注音");
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->phrase_mode), "Cantonese", prefs_t(app, "粵語", "粤语", "Cantonese"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->phrase_mode), "Phonetic", prefs_t(app, "注音", "注音", "Phonetic"));
     gtk_combo_box_set_active(GTK_COMBO_BOX(app->phrase_mode), 0);
     g_signal_connect(app->phrase_mode, "changed", G_CALLBACK(on_phrase_mode_changed), app);
     gtk_box_pack_start(GTK_BOX(box), app->phrase_mode, FALSE, FALSE, 0);
@@ -2211,7 +2242,7 @@ static int dump_ux(void) {
     printf("candidate_panel=1\n");
     printf("symbol_panel=1\n");
     printf("punctuation_keyboard=1\n");
-    printf("ssot=KeyKeyMac+KeyKeyWin\n");
+    printf("ssot=KeyKeyMac\n");
     return 0;
 }
 
@@ -2253,7 +2284,7 @@ int main(int argc, char **argv) {
 
     app.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(app.window), prefs_t(&app, "KeyKey 偏好設定", "KeyKey 偏好设置", "KeyKey Preferences"));
-    gtk_window_set_default_size(GTK_WINDOW(app.window), 920, 720);
+    gtk_window_set_default_size(GTK_WINDOW(app.window), 820, 620);
     g_signal_connect(app.window, "destroy", G_CALLBACK(gtk_main_quit), NULL);
 
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
@@ -2293,8 +2324,8 @@ int main(int argc, char **argv) {
     g_signal_connect(cancel, "clicked", G_CALLBACK(on_cancel), &app);
     g_signal_connect(apply, "clicked", G_CALLBACK(on_apply), &app);
     gtk_box_pack_end(GTK_BOX(buttons), ok, FALSE, FALSE, 0);
-    gtk_box_pack_end(GTK_BOX(buttons), cancel, FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(buttons), apply, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(buttons), cancel, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(root), buttons, FALSE, FALSE, 0);
 
     load_all(&app);
