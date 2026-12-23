@@ -74,6 +74,8 @@ struct KkUiHost {
     guint toast_id;
     guint tooltip_id;
     int caret_x, caret_y, caret_w, caret_h;
+    int last_caret_x, last_caret_y, last_caret_w, last_caret_h;
+    int have_last_caret;
     int focused;
     int im_active;
     int dragging;
@@ -467,9 +469,16 @@ static void place_near_caret(KkUiHost *ui, GtkWidget *win, int gap) {
     if (!mon && display) mon = gdk_display_get_primary_monitor(display);
     GdkRectangle geo = {0, 0, 1280, 800};
     if (mon) gdk_monitor_get_workarea(mon, &geo);
-    if (!ui->focused || (x <= 0 && ui->caret_y <= 0)) {
+    if (!ui->focused) {
         x = 320;
         y = 260;
+        if (x + ww > geo.x + geo.width - 8) x = geo.x + geo.width - ww - 8;
+        if (x < geo.x + 8) x = geo.x + 8;
+        if (y + wh > geo.y + geo.height - 8) y = geo.y + geo.height - wh - 8;
+        if (y < geo.y + 8) y = geo.y + 8;
+    } else if (x <= 0 && ui->caret_y <= 0) {
+        x = ui->have_last_caret ? ui->last_caret_x : 300;
+        y = (ui->have_last_caret ? ui->last_caret_y : 400) + (ui->have_last_caret ? ui->last_caret_h : 18) + gap;
         if (x + ww > geo.x + geo.width - 8) x = geo.x + geo.width - ww - 8;
         if (x < geo.x + 8) x = geo.x + 8;
         if (y + wh > geo.y + geo.height - 8) y = geo.y + geo.height - wh - 8;
@@ -1345,6 +1354,7 @@ static void ensure_punct(KkUiHost *ui) {
     gtk_window_set_accept_focus(GTK_WINDOW(ui->punct), FALSE);
     gtk_window_set_type_hint(GTK_WINDOW(ui->punct), GDK_WINDOW_TYPE_HINT_UTILITY);
     gtk_window_set_default_size(GTK_WINDOW(ui->punct), 576, 184);
+    gtk_window_set_resizable(GTK_WINDOW(ui->punct), FALSE);
     gtk_window_move(GTK_WINDOW(ui->punct), 200, 200);
     g_signal_connect(ui->punct, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete), NULL);
     g_signal_connect(ui->punct, "key-press-event", G_CALLBACK(on_punct_key), ui);
@@ -1460,6 +1470,7 @@ static void ensure_symbols(KkUiHost *ui) {
     ui->symbols = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(ui->symbols), ui_t(ui, "符號與罐頭訊息表", "符号与罐头讯息表", "Symbols & Snippets"));
     gtk_window_set_default_size(GTK_WINDOW(ui->symbols), 380, 270);
+    gtk_window_set_resizable(GTK_WINDOW(ui->symbols), FALSE);
     gtk_window_set_keep_above(GTK_WINDOW(ui->symbols), TRUE);
     gtk_window_set_accept_focus(GTK_WINDOW(ui->symbols), FALSE);
     gtk_window_set_type_hint(GTK_WINDOW(ui->symbols), GDK_WINDOW_TYPE_HINT_UTILITY);
@@ -1477,6 +1488,7 @@ static void ensure_symbols(KkUiHost *ui) {
     g_signal_connect(ui->symbol_area, "button-press-event", G_CALLBACK(on_symbol_press), ui);
     GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_shadow_type(GTK_SCROLLED_WINDOW(scroll), GTK_SHADOW_IN);
     gtk_widget_set_size_request(scroll, 360, 216);
     gtk_container_add(GTK_CONTAINER(scroll), ui->symbol_area);
     gtk_box_pack_start(GTK_BOX(root), scroll, TRUE, TRUE, 0);
@@ -1602,6 +1614,13 @@ void kk_ui_set_caret(KkUiHost *ui, int x, int y, int w, int h) {
     ui->caret_y = y;
     ui->caret_w = w;
     ui->caret_h = h;
+    if (x > 0 || y > 0 || w > 0 || h > 0) {
+        ui->last_caret_x = x;
+        ui->last_caret_y = y;
+        ui->last_caret_w = w;
+        ui->last_caret_h = h;
+        ui->have_last_caret = 1;
+    }
 }
 
 void kk_ui_set_bar_visible(KkUiHost *ui, int visible) {

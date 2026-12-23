@@ -224,6 +224,22 @@ int main(int argc, char **argv) {
             kk_linux_session_close(&sess);
             return 1;
         }
+        kk_linux_toggle_full_width_toast(&sess, &snap);
+        if (!snap.composing_text || !snap.composing_text[0]) {
+            fprintf(stderr, "parity-selftest: width toggle cleared composing snapshot\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_toggle_sc_toast(&sess, &snap);
+        if (!snap.composing_text || !snap.composing_text[0]) {
+            fprintf(stderr, "parity-selftest: simplified toggle cleared composing snapshot\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        sess.full_width = 0;
+        if (kk_linux_is_sc(&sess)) kk_linux_toggle_sc(&sess);
         kk_linux_handle_key_ex(&sess, '.', 60, 12, 0, &snap);
         if (!snap.open_symbol_window || !snap.composing_text || !snap.composing_text[0]) {
             fprintf(stderr, "parity-selftest: Ctrl+Alt+. cleared composing snapshot\n");

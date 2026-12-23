@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.35"
+#define KEYKEY_APP_VERSION "1.0.36"
 
 typedef struct {
     char name[128];
@@ -2248,7 +2248,7 @@ static void on_excl_restore(GtkButton *b, gpointer data) {
 static void on_phrase_import(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
-    GtkWidget *dialog = gtk_file_chooser_dialog_new(prefs_t(app, "匯入詞庫", "导入词库", "Import"), GTK_WINDOW(app->window),
+    GtkWidget *dialog = gtk_file_chooser_dialog_new(prefs_t(app, "匯入詞庫...", "导入词库...", "Import..."), GTK_WINDOW(app->window),
                                                     GTK_FILE_CHOOSER_ACTION_OPEN,
                                                     prefs_t(app, "取消", "取消", "Cancel"), GTK_RESPONSE_CANCEL,
                                                     prefs_t(app, "匯入", "导入", "Import"), GTK_RESPONSE_ACCEPT, NULL);
@@ -3507,6 +3507,7 @@ typedef struct {
     char json_path[64];
     char sums_path[64];
     char deb_path[64];
+    char code_path[64];
 } UpdateJob;
 
 static void set_update_idle_controls(PrefsApp *app) {
@@ -3657,18 +3658,39 @@ static void on_update_child(GPid pid, gint status, gpointer data) {
         unlink(job->json_path);
         unlink(job->sums_path);
         unlink(job->deb_path);
+        if (job->code_path[0]) unlink(job->code_path);
         g_free(job);
         return;
     }
     int downloading = job->download;
     set_update_idle_controls(app);
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-        set_update_failed(app, downloading
-            ? "Installer download failed or exceeded size cap."
-            : "Unable to reach GitHub Releases.");
+        if (downloading) {
+            set_update_failed(app, WIFEXITED(status) && WEXITSTATUS(status) == 22
+                ? "Failed to fetch SHA256SUMS.txt."
+                : "Installer download failed or exceeded size cap.");
+        } else {
+            char code[16] = {0};
+            FILE *cf = job->code_path[0] ? fopen(job->code_path, "r") : NULL;
+            if (cf) {
+                if (fgets(code, sizeof(code), cf)) {
+                    size_t n = strlen(code);
+                    while (n > 0 && (code[n - 1] == '\n' || code[n - 1] == '\r')) code[--n] = 0;
+                }
+                fclose(cf);
+            }
+            if (code[0] && strcmp(code, "000") != 0 && strcmp(code, "200") != 0) {
+                char http[32];
+                snprintf(http, sizeof(http), "HTTP %s", code);
+                set_update_failed(app, http);
+            } else {
+                set_update_failed(app, "Unable to reach GitHub Releases.");
+            }
+        }
         unlink(job->json_path);
         unlink(job->sums_path);
         unlink(job->deb_path);
+        if (job->code_path[0]) unlink(job->code_path);
         g_free(job);
         return;
     }
@@ -3676,13 +3698,27 @@ static void on_update_child(GPid pid, gint status, gpointer data) {
         finish_verified_download(app, job->sums_path, job->deb_path);
     } else {
         gchar *out = NULL;
-        if (!g_file_get_contents(job->json_path, &out, NULL, NULL) || !out) {
+        char code[16] = {0};
+        FILE *cf = job->code_path[0] ? fopen(job->code_path, "r") : NULL;
+        if (cf) {
+            if (fgets(code, sizeof(code), cf)) {
+                size_t n = strlen(code);
+                while (n > 0 && (code[n - 1] == '\n' || code[n - 1] == '\r')) code[--n] = 0;
+            }
+            fclose(cf);
+        }
+        if (code[0] && strcmp(code, "200") != 0) {
+            char http[32];
+            snprintf(http, sizeof(http), "HTTP %s", code);
+            set_update_failed(app, http);
+        } else if (!g_file_get_contents(job->json_path, &out, NULL, NULL) || !out) {
             set_update_failed(app, "Invalid release metadata.");
         } else {
             apply_release_json(app, out);
             g_free(out);
         }
         unlink(job->json_path);
+        if (job->code_path[0]) unlink(job->code_path);
     }
     g_free(job);
 }
@@ -3727,8 +3763,8 @@ static void on_download_update(GtkButton *b, gpointer data) {
     gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "正在下載並驗證 SHA-256...", "正在下载并验证 SHA-256...", "Downloading and verifying SHA-256..."));
     set_update_busy_controls(app, 1);
     gchar *cmd = g_strdup_printf(
-        "curl -fsSL --proto '=https' --max-redirs 5 -o '%s' '%s' && "
-        "curl -fsSL --proto '=https' --max-redirs 5 -o '%s' '%s'",
+        "curl -fsSL --proto '=https' --max-redirs 5 -o '%s' '%s' || exit 22; "
+        "curl -fsSL --proto '=https' --max-redirs 5 -o '%s' '%s' || exit 23",
         job->sums_path, app->sums_url, job->deb_path, app->pkg_url);
     gchar *argv[] = {"/bin/sh", "-c", cmd, NULL};
     GError *error = NULL;
@@ -3759,31 +3795,39 @@ static void on_check_update(GtkButton *b, gpointer data) {
     UpdateJob *job = g_new0(UpdateJob, 1);
     job->app = app;
     snprintf(job->json_path, sizeof(job->json_path), "/tmp/keykey-release-XXXXXX");
+    snprintf(job->code_path, sizeof(job->code_path), "/tmp/keykey-http-XXXXXX");
     int fd = mkstemp(job->json_path);
-    if (fd < 0) {
+    int code_fd = mkstemp(job->code_path);
+    if (fd < 0 || code_fd < 0) {
         set_update_failed(app, prefs_t(app, "無法建立暫存檔。", "无法建立暂存档。", "Unable to create a temporary file."));
+        if (fd >= 0) close(fd);
+        if (code_fd >= 0) close(code_fd);
         g_free(job);
         return;
     }
     close(fd);
+    close(code_fd);
     set_update_busy_controls(app, 0);
-    gchar *argv[] = {
-        "curl", "-fsSL", "--proto", "=https", "--max-redirs", "5",
-        "-H", "Accept: application/vnd.github+json",
-        "-H", "User-Agent: KeyKeyUbuntu/" KEYKEY_APP_VERSION,
-        "-o", job->json_path,
-        "https://api.github.com/repos/keithligh/KeyKeyUbuntu/releases/latest",
-        NULL
-    };
+    gchar *cmd = g_strdup_printf(
+        "curl -sSL --proto '=https' --max-redirs 5 "
+        "-H 'Accept: application/vnd.github+json' "
+        "-H 'User-Agent: KeyKeyUbuntu/%s' "
+        "-o '%s' -w '%%{http_code}' "
+        "'https://api.github.com/repos/keithligh/KeyKeyUbuntu/releases/latest' > '%s'",
+        KEYKEY_APP_VERSION, job->json_path, job->code_path);
+    gchar *argv[] = {"/bin/sh", "-c", cmd, NULL};
     GError *error = NULL;
     if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_SEARCH_PATH, NULL, NULL, &app->update_pid, &error)) {
         set_update_failed(app, error ? error->message : prefs_t(app, "無法連線 GitHub Releases。", "无法连线 GitHub Releases。", "Unable to reach GitHub Releases."));
         if (error) g_error_free(error);
         set_update_idle_controls(app);
         unlink(job->json_path);
+        unlink(job->code_path);
+        g_free(cmd);
         g_free(job);
         return;
     }
+    g_free(cmd);
     g_child_watch_add(app->update_pid, on_update_child, job);
 }
 

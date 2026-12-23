@@ -1605,6 +1605,7 @@ void kk_linux_toggle_full_width_toast(KkLinuxSession *sess, KkSnapshot *out) {
         kk_snapshot_free(out);
         kk_snapshot_init(out);
         dismiss_associated_into(sess, out);
+        kk_linux_snapshot(sess, 1, out);
     }
     sess->full_width = !sess->full_width;
     if (out) {
@@ -1619,6 +1620,7 @@ void kk_linux_toggle_sc_toast(KkLinuxSession *sess, KkSnapshot *out) {
     if (out) {
         kk_snapshot_free(out);
         kk_snapshot_init(out);
+        kk_linux_snapshot(sess, 1, out);
     }
     kk_linux_toggle_sc(sess);
     if (out) {

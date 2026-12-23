@@ -109,7 +109,7 @@ static void update_caret(PadApp *app) {
     }
     GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->text_view));
     GtkTextIter iter;
-    gtk_text_buffer_get_end_iter(buf, &iter);
+    gtk_text_buffer_get_iter_at_mark(buf, &iter, gtk_text_buffer_get_insert(buf));
     GdkRectangle loc;
     gtk_text_view_get_iter_location(GTK_TEXT_VIEW(app->text_view), &iter, &loc);
     gint wx = 0, wy = 0;
