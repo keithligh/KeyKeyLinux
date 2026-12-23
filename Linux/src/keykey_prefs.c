@@ -676,7 +676,6 @@ static void select_generic_from_cin_path(PrefsApp *app, const char *path);
 static void set_update_status(PrefsApp *app, const char *text, const char *color);
 static gboolean on_sandbox_key(GtkWidget *widget, GdkEventKey *event, gpointer data);
 static gboolean on_sandbox_focus(GtkWidget *widget, GdkEventFocus *event, gpointer data);
-static void ensure_sandbox_ui(PrefsApp *app);
 static gboolean on_about_emblem(GtkWidget *widget, cairo_t *cr, gpointer data);
 static void on_tab_clicked(GtkButton *btn, gpointer data);
 static void on_notebook_switch(GtkNotebook *nb, GtkWidget *page, guint index, gpointer data);
@@ -3230,9 +3229,8 @@ static GtkWidget *build_appearance(PrefsApp *app) {
         app->sandbox_preedit_mark = gtk_text_buffer_create_mark(buf, "kk-sandbox-preedit", &end, TRUE);
         gtk_text_buffer_set_text(buf, prefs_t(app, "在此處直接切換 KeyKey 測試輸入...", "在此处直接切换 KeyKey 测试输入...", "Type here with KeyKey to test..."), -1);
     }
-    gtk_widget_add_events(app->sandbox, GDK_KEY_PRESS_MASK | GDK_KEY_RELEASE_MASK | GDK_FOCUS_CHANGE_MASK);
+    gtk_widget_add_events(app->sandbox, GDK_KEY_PRESS_MASK | GDK_FOCUS_CHANGE_MASK);
     g_signal_connect(app->sandbox, "key-press-event", G_CALLBACK(on_sandbox_key), app);
-    g_signal_connect(app->sandbox, "key-release-event", G_CALLBACK(on_sandbox_key), app);
     g_signal_connect(app->sandbox, "focus-in-event", G_CALLBACK(on_sandbox_focus), app);
     GtkWidget *sandbox_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
     gtk_box_pack_start(GTK_BOX(sandbox_box), app->sandbox, FALSE, FALSE, 0);
@@ -3257,7 +3255,7 @@ static GtkWidget *build_phrases(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(filter_row), app->phrase_filter, TRUE, TRUE, 0);
     app->phrase_count = gtk_label_new("");
     gtk_box_pack_start(GTK_BOX(filter_row), app->phrase_count, FALSE, FALSE, 0);
-    app->excl_btn = gtk_button_new_with_label(prefs_t(app, "管理已排除詞彙", "管理已排除词汇", "Exclusions"));
+    app->excl_btn = gtk_button_new_with_label(prefs_t(app, "管理已排除詞彙 (0)", "管理已排除词汇 (0)", "Exclusions (0)"));
     g_signal_connect(app->excl_btn, "clicked", G_CALLBACK(on_excl_manage), app);
     gtk_box_pack_start(GTK_BOX(filter_row), app->excl_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), filter_row, FALSE, FALSE, 0);
@@ -3967,206 +3965,11 @@ static void sandbox_clear_placeholder(PrefsApp *app) {
     g_free(text);
 }
 
-static void sandbox_insert(PrefsApp *app, const char *text) {
-    if (!text || !text[0] || !app->sandbox) return;
-    sandbox_clear_placeholder(app);
-    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->sandbox));
-    GtkTextIter end;
-    gtk_text_buffer_get_end_iter(buf, &end);
-    gtk_text_buffer_insert(buf, &end, text, -1);
-}
-
-static void sandbox_clear_preedit(PrefsApp *app) {
-    if (!app->sandbox || !app->sandbox_preedit_mark || app->sandbox_preedit_chars <= 0) return;
-    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->sandbox));
-    GtkTextIter start, end;
-    gtk_text_buffer_get_iter_at_mark(buf, &start, app->sandbox_preedit_mark);
-    end = start;
-    gtk_text_iter_forward_chars(&end, app->sandbox_preedit_chars);
-    gtk_text_buffer_delete(buf, &start, &end);
-    app->sandbox_preedit_chars = 0;
-}
-
-static void sandbox_apply_snap(PrefsApp *app, KkSnapshot *snap) {
-    sandbox_clear_preedit(app);
-    if (snap->committed_text && snap->committed_text[0]) {
-        sandbox_insert(app, snap->committed_text);
-    }
-    KkAppearance appearance;
-    kk_linux_get_appearance(&app->sess, &appearance);
-    if (!appearance.use_floating_input_buffer && snap->composing_text && snap->composing_text[0]) {
-        sandbox_clear_placeholder(app);
-        GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->sandbox));
-        GtkTextIter end;
-        gtk_text_buffer_get_end_iter(buf, &end);
-        gtk_text_buffer_move_mark(buf, app->sandbox_preedit_mark, &end);
-        GtkTextTag *single = gtk_text_tag_table_lookup(gtk_text_buffer_get_tag_table(buf), "kk-preedit");
-        gtk_text_buffer_insert_with_tags(buf, &end, snap->composing_text, -1, single, NULL);
-        app->sandbox_preedit_chars = (int)g_utf8_strlen(snap->composing_text, -1);
-    }
-    if (app->sandbox_ui) {
-        gint ox = 0, oy = 0, sx = 0, sy = 0;
-        GdkWindow *gdk_win = app->sandbox ? gtk_widget_get_window(app->sandbox) : NULL;
-        if (gdk_win) {
-            gdk_window_get_origin(gdk_win, &ox, &oy);
-            GtkAllocation alloc;
-            gtk_widget_get_allocation(app->sandbox, &alloc);
-            sx = alloc.width > 40 ? 24 : 8;
-            sy = alloc.height;
-        } else {
-            gtk_window_get_position(GTK_WINDOW(app->window), &ox, &oy);
-            sy = 520;
-        }
-        kk_ui_set_caret(app->sandbox_ui, ox + sx, oy + sy, 12, 22);
-        kk_ui_apply_snapshot(app->sandbox_ui, snap);
-    }
-}
-
-static void sandbox_select(void *user, uint32_t idx) {
-    PrefsApp *app = (PrefsApp *)user;
-    KkSnapshot snap;
-    kk_snapshot_init(&snap);
-    kk_linux_select_candidate(&app->sess, idx, &snap);
-    sandbox_apply_snap(app, &snap);
-    kk_snapshot_free(&snap);
-}
-static void sandbox_page(void *user, int next) {
-    PrefsApp *app = (PrefsApp *)user;
-    KkSnapshot snap;
-    kk_snapshot_init(&snap);
-    kk_linux_change_page(&app->sess, next, &snap);
-    sandbox_apply_snap(app, &snap);
-    kk_snapshot_free(&snap);
-}
-static void sandbox_commit(void *user, const char *text) {
-    PrefsApp *app = (PrefsApp *)user;
-    KkSnapshot snap;
-    kk_snapshot_init(&snap);
-    kk_linux_commit_text(&app->sess, text, &snap);
-    sandbox_apply_snap(app, &snap);
-    kk_snapshot_free(&snap);
-}
-static void sandbox_cycle(void *user) {
-    PrefsApp *app = (PrefsApp *)user;
-    KkSnapshot snap;
-    kk_snapshot_init(&snap);
-    kk_linux_cycle_im_toast(&app->sess, &snap);
-    sandbox_apply_snap(app, &snap);
-    kk_snapshot_free(&snap);
-}
-static void sandbox_select_im(void *user, const char *identifier) {
-    PrefsApp *app = (PrefsApp *)user;
-    KkSnapshot snap;
-    kk_snapshot_init(&snap);
-    kk_linux_select_im(&app->sess, identifier, &snap);
-    sandbox_apply_snap(app, &snap);
-    kk_snapshot_free(&snap);
-}
-static void sandbox_alpha(void *user) {
-    PrefsApp *app = (PrefsApp *)user;
-    KkSnapshot snap;
-    kk_snapshot_init(&snap);
-    kk_linux_toggle_alphanumeric(&app->sess, &snap);
-    sandbox_apply_snap(app, &snap);
-    kk_snapshot_free(&snap);
-}
-static void sandbox_width(void *user) {
-    PrefsApp *app = (PrefsApp *)user;
-    KkSnapshot snap;
-    kk_snapshot_init(&snap);
-    kk_linux_toggle_full_width_toast(&app->sess, &snap);
-    sandbox_apply_snap(app, &snap);
-    kk_snapshot_free(&snap);
-}
-static void sandbox_simp(void *user) {
-    PrefsApp *app = (PrefsApp *)user;
-    KkSnapshot snap;
-    kk_snapshot_init(&snap);
-    kk_linux_toggle_sc_toast(&app->sess, &snap);
-    sandbox_apply_snap(app, &snap);
-    kk_snapshot_free(&snap);
-}
-
-static int keykey_ibus_active(void) {
-    static gint64 last_check_us;
-    static int cached;
-    gint64 now = g_get_monotonic_time();
-    if (last_check_us && now - last_check_us < 250000) return cached;
-    last_check_us = now;
-    gchar *out = NULL;
-    gint status = 0;
-    if (!g_spawn_command_line_sync("ibus engine", &out, NULL, &status, NULL) || status != 0 || !out) {
-        g_free(out);
-        cached = 0;
-        return 0;
-    }
-    cached = strstr(out, "keykey") != NULL;
-    g_free(out);
-    return cached;
-}
-
-static void sandbox_sync_im_mode(PrefsApp *app) {
-    if (!app->sandbox_ui) return;
-    if (keykey_ibus_active()) {
-        kk_ui_set_focused(app->sandbox_ui, 0);
-        kk_ui_set_bar_visible(app->sandbox_ui, 0);
-        kk_ui_hide_transient(app->sandbox_ui);
-    } else {
-        kk_ui_set_focused(app->sandbox_ui, 1);
-    }
-}
-
 static gboolean on_sandbox_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
     (void)widget;
     PrefsApp *app = (PrefsApp *)data;
-    if (event->type != GDK_KEY_PRESS && event->type != GDK_KEY_RELEASE) return FALSE;
-    sandbox_sync_im_mode(app);
-    if (keykey_ibus_active()) {
-        return FALSE;
-    }
     if (event->type == GDK_KEY_PRESS) sandbox_clear_placeholder(app);
-    if ((event->state & GDK_CONTROL_MASK) &&
-        (event->keyval == GDK_KEY_c || event->keyval == GDK_KEY_v || event->keyval == GDK_KEY_x ||
-         event->keyval == GDK_KEY_a || event->keyval == GDK_KEY_z)) {
-        return FALSE;
-    }
-    if (event->type == GDK_KEY_PRESS && app->sandbox_ui &&
-        event->keyval != GDK_KEY_Shift_L && event->keyval != GDK_KEY_Shift_R &&
-        event->keyval != GDK_KEY_Control_L && event->keyval != GDK_KEY_Control_R &&
-        event->keyval != GDK_KEY_Alt_L && event->keyval != GDK_KEY_Alt_R) {
-        kk_ui_dismiss_tooltip(app->sandbox_ui);
-    }
-    if (event->type == GDK_KEY_PRESS && app->sandbox_ui && kk_ui_symbols_visible(app->sandbox_ui)) {
-        if (kk_ui_handle_symbol_key(app->sandbox_ui, event->keyval, event->state)) return TRUE;
-    }
-    if (event->type == GDK_KEY_PRESS && app->sandbox_ui && kk_ui_punctuation_visible(app->sandbox_ui)) {
-        const char *glyph = kk_ui_punctuation_for_key(app->sandbox_ui, event->keyval);
-        if (glyph) {
-            sandbox_insert(app, glyph);
-            return TRUE;
-        }
-    }
-    KkSnapshot snap;
-    kk_snapshot_init(&snap);
-    kk_linux_handle_key_ex(&app->sess, event->keyval, event->hardware_keycode, event->state, event->type == GDK_KEY_RELEASE, &snap);
-    int pure_mod = event->keyval == GDK_KEY_Shift_L || event->keyval == GDK_KEY_Shift_R ||
-                   event->keyval == GDK_KEY_Control_L || event->keyval == GDK_KEY_Control_R ||
-                   event->keyval == GDK_KEY_Alt_L || event->keyval == GDK_KEY_Alt_R ||
-                   event->keyval == GDK_KEY_Super_L || event->keyval == GDK_KEY_Super_R ||
-                   event->keyval == GDK_KEY_Caps_Lock;
-    if (pure_mod && snap.handled && app->sandbox_ui) {
-        kk_ui_dismiss_tooltip(app->sandbox_ui);
-    }
-    if (snap.handled || snap.state_changed ||
-        (snap.committed_text && snap.committed_text[0]) ||
-        (snap.tool_tip_text && snap.tool_tip_text[0]) ||
-        (snap.status_toast && snap.status_toast[0]) ||
-        snap.beep || snap.open_symbol_window || snap.open_punctuation_keyboard) {
-        sandbox_apply_snap(app, &snap);
-    }
-    int handled = snap.handled;
-    kk_snapshot_free(&snap);
-    return handled ? TRUE : FALSE;
+    return FALSE;
 }
 
 static gboolean on_sandbox_focus(GtkWidget *widget, GdkEventFocus *event, gpointer data) {
@@ -4174,27 +3977,7 @@ static gboolean on_sandbox_focus(GtkWidget *widget, GdkEventFocus *event, gpoint
     (void)event;
     PrefsApp *app = (PrefsApp *)data;
     sandbox_clear_placeholder(app);
-    sandbox_sync_im_mode(app);
     return FALSE;
-}
-
-static void ensure_sandbox_ui(PrefsApp *app) {
-    if (app->sandbox_ui) return;
-    KkUiCallbacks cb = {
-        .cycle_im = sandbox_cycle,
-        .select_im = sandbox_select_im,
-        .toggle_alpha = sandbox_alpha,
-        .toggle_width = sandbox_width,
-        .toggle_simplified = sandbox_simp,
-        .select_candidate = sandbox_select,
-        .change_page = sandbox_page,
-        .commit_text = sandbox_commit,
-        .open_prefs = NULL,
-        .open_pad = NULL,
-        .user = app
-    };
-    app->sandbox_ui = kk_ui_create(&app->sess, &cb);
-    sandbox_sync_im_mode(app);
 }
 
 static void on_apply(GtkButton *b, gpointer data) {
@@ -4358,13 +4141,11 @@ int main(int argc, char **argv) {
         gtk_notebook_set_current_page(GTK_NOTEBOOK(app.notebook), tab_index_for_name(open_tab));
     }
     on_notebook_switch(GTK_NOTEBOOK(app.notebook), NULL, (guint)gtk_notebook_get_current_page(GTK_NOTEBOOK(app.notebook)), &app);
-    ensure_sandbox_ui(&app);
     if (check_update) {
         on_check_update(NULL, &app);
     }
     sync_generic_stroke_visibility(&app);
     gtk_main();
-    if (app.sandbox_ui) kk_ui_destroy(app.sandbox_ui);
     free(app.custom_assoc_text);
     kk_linux_session_close(&app.sess);
     return 0;

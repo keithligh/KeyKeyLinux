@@ -88,7 +88,7 @@ Ubuntu: present. `.cin` open-with is registered. Built-in tables have no `內建
 ### Appearance
 Orientation, theme Auto/Light/Dark/Classic, font size 10–32, named color presets plus hex, live candidate preview, floating bar, transparent bar, floating buffer, punctuation follows cursor, 750 ms toast, error sound, live typing sandbox.
 
-Ubuntu: present. When KeyKey is the active IBus input source, the sandbox types through KeyKey. Otherwise it uses the same KeyKey session as the pad, so `mgoi` can be tested inside Preferences. Composing text is underlined, and Space commits `唔該`.
+Ubuntu: present. The sandbox is a normal text field, matching the Mac `TextField`. When KeyKey is the active IBus input source, typing goes through KeyKey.
 
 ### Phrases
 Filter, Cantonese/Phonetic reading mode, autofill from lexicon (`@CANTO_SCHEME:scheme:char` in Cantonese mode), add with scheme-prefix normalization, reject retired `粵簡:` / `ca:`, edit selected reading, delete, import, export, exclusions restore.
@@ -125,7 +125,7 @@ Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--ta
 2. Preferences: Mac One-Key `` ` ``, associated-phrase modes, color presets, Cancel/Apply/OK order, independent Cangjie toggles.
 3. IME chrome: Mac punctuation map, 8-column symbol table, named candidate colors, Mac gear menu.
 4. Packaging: notices, `.cin` open-with.
-5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit. This round matched Mac associated-phrase dismiss, Shift-tap flush, Cangjie/Generic unstaged edits, phrase update order, floating-buffer candidate anchoring, and Preferences language-switch state. Remaining work is a continued line-by-line re-audit. Do not call the port fully faithful until that audit finds no remaining user-facing mismatch.
+5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit. This round matched Mac Preferences sandbox typing through the active KeyKey IBus engine, runtime input-method names, and the exclusions button count. Remaining work is a continued line-by-line re-audit. Do not call the port fully faithful until that audit finds no remaining user-facing mismatch.
 
 ## 7. Verification
 

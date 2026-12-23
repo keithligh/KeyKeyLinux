@@ -7,7 +7,11 @@ CLI="$ROOT_DIR/build/keykey-cli"
 
 fail() { echo "SMOKE FAIL: $*" >&2; exit 1; }
 
-"$CLI" --list-ims | grep -q "SmartCantonese" || fail "SmartCantonese missing"
+ims="$("$CLI" --list-ims)"
+echo "$ims" | grep -q $'SmartCantonese\t智慧粵語' || fail "SmartCantonese zh-HK name mismatch: $ims"
+echo "$ims" | grep -q $'SmartMandarin\t好打注音' || fail "SmartMandarin runtime name mismatch: $ims"
+echo "$ims" | grep -q $'Generic-Relaxhk-cin\t鬆馳粵拼' || fail "RelaxHK zh-HK name mismatch: $ims"
+echo "$ims" | grep -q $'Generic-NewYale-cin\t新耶魯' || fail "NewYale zh-HK name mismatch: $ims"
 
 out="$("$CLI" --keys "mgoi ")"
 echo "$out" | grep -q "committed=唔該" || fail "mgoi did not commit 唔該: $out"
