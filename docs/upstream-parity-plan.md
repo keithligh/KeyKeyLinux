@@ -88,7 +88,7 @@ Ubuntu: present. `.cin` open-with is registered.
 ### Appearance
 Orientation, theme Auto/Light/Dark/Classic, font size 10–32, named color presets plus hex, live candidate preview, floating bar, transparent bar, floating buffer, punctuation follows cursor, 750 ms toast, error sound, live typing sandbox.
 
-Ubuntu: present. The sandbox is a plain text field; it uses KeyKey only after KeyKey is the active input source.
+Ubuntu: present. The sandbox types through the same KeyKey session as the pad, so `mgoi` can be tested inside Preferences.
 
 ### Phrases
 Filter, Cantonese/Phonetic reading mode, autofill from lexicon (`@CANTO_SCHEME:scheme:char` in Cantonese mode), add with scheme-prefix normalization, reject retired `粵簡:` / `ca:`, edit selected reading, delete, import, export, exclusions restore.
@@ -125,7 +125,7 @@ Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--ta
 2. Preferences: Mac One-Key `` ` ``, associated-phrase modes, color presets, Cancel/Apply/OK order, independent Cangjie toggles.
 3. IME chrome: Mac punctuation map, 8-column symbol table, named candidate colors, Mac gear menu.
 4. Packaging: notices, `.cin` open-with.
-5. Remaining honest gaps: enabled input-method names still follow the engine locale; the appearance sandbox uses KeyKey only after KeyKey is the active input source; Cairo chrome is a Linux drawing of the Mac panels, not AppKit. Do not call the port fully faithful until those remaining gaps are closed.
+5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit; some secondary Preferences chrome still differs from SwiftUI layout; the floating-bar emblem is a drawn `K` rather than the Mac app emblem. Do not call the port fully faithful until those remaining gaps are closed.
 
 ## 7. Verification
 

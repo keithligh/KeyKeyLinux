@@ -240,16 +240,26 @@ static void measure_text(const char *text, const char *font, int *w, int *h) {
     pango_font_description_free(desc);
 }
 
-static void draw_text(cairo_t *cr, const char *text, const char *font, Rgba color, double x, double y) {
+static void draw_text_ex(cairo_t *cr, const char *text, const char *font, Rgba color, double x, double y, int underline) {
     PangoLayout *layout = pango_cairo_create_layout(cr);
     PangoFontDescription *desc = pango_font_description_from_string(font);
     pango_layout_set_font_description(layout, desc);
+    if (underline) {
+        PangoAttrList *attrs = pango_attr_list_new();
+        pango_attr_list_insert(attrs, pango_attr_underline_new(PANGO_UNDERLINE_SINGLE));
+        pango_layout_set_attributes(layout, attrs);
+        pango_attr_list_unref(attrs);
+    }
     pango_layout_set_text(layout, text ? text : "", -1);
     set_rgba(cr, color);
     cairo_move_to(cr, x, y);
     pango_cairo_show_layout(cr, layout);
     g_object_unref(layout);
     pango_font_description_free(desc);
+}
+
+static void draw_text(cairo_t *cr, const char *text, const char *font, Rgba color, double x, double y) {
+    draw_text_ex(cr, text, font, color, x, y, 0);
 }
 
 static int hit(Rect r, double x, double y) {
@@ -379,8 +389,7 @@ static void on_kbd(GtkMenuItem *item, gpointer data) {
 
 static void on_menu_prefs(GtkMenuItem *item, gpointer data) {
     KkUiHost *ui = (KkUiHost *)data;
-    const char *label = gtk_menu_item_get_label(item);
-    if (label && strstr(label, "更新")) {
+    if (g_object_get_data(G_OBJECT(item), "kk-updates")) {
         g_spawn_command_line_async("keykey-preferences --tab update", NULL);
         return;
     }
@@ -411,6 +420,15 @@ static void on_menu_im(GtkMenuItem *item, gpointer data) {
     }
 }
 
+static const char *ui_t(KkUiHost *ui, const char *hk, const char *cn, const char *en) {
+    const char *lang = ui && ui->appearance.ui_language[0] ? ui->appearance.ui_language : "zh-HK";
+    if (!strncasecmp(lang, "en", 2)) return en;
+    if (strstr(lang, "CN") || strstr(lang, "cn") || strstr(lang, "Hans") || strstr(lang, "SG") || strstr(lang, "sg")) {
+        return cn;
+    }
+    return hk;
+}
+
 static void popup_gear_menu(KkUiHost *ui) {
     GtkWidget *menu = gtk_menu_new();
     KkImInfo ims[32];
@@ -426,15 +444,27 @@ static void popup_gear_menu(KkUiHost *ui) {
     free(primary);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
     if (!ui->appearance.caps_lock_alphanumeric) {
-        GtkWidget *alpha = gtk_menu_item_new_with_label(ui->sess->alphanumeric ? "切換至中文模式" : "切換至英文模式");
+        const char *base = ui->sess->alphanumeric
+            ? ui_t(ui, "切換至中文模式", "切换至中文模式", "Switch to Chinese Mode")
+            : ui_t(ui, "切換至英數模式", "切换至英数模式", "Switch to English Mode");
+        char alpha_label[80];
+        if (ui->appearance.ignore_shift_toggle) {
+            snprintf(alpha_label, sizeof(alpha_label), "%s", base);
+        } else {
+            snprintf(alpha_label, sizeof(alpha_label), "%s (Shift)", base);
+        }
+        GtkWidget *alpha = gtk_menu_item_new_with_label(alpha_label);
         g_signal_connect(alpha, "activate", G_CALLBACK(on_alpha), ui);
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), alpha);
     }
-    GtkWidget *width = gtk_menu_item_new_with_label(ui->sess->full_width ? "切換至半形模式 (Shift+Space)" : "切換至全形模式 (Shift+Space)");
-    GtkWidget *simp = gtk_check_menu_item_new_with_label("簡體中文輸出");
+    GtkWidget *width = gtk_menu_item_new_with_label(
+        ui->sess->full_width
+            ? ui_t(ui, "切換至半形模式 (Shift+Space)", "切换至半角模式 (Shift+Space)", "Switch to Half-Width (Shift+Space)")
+            : ui_t(ui, "切換至全形模式 (Shift+Space)", "切换至全角模式 (Shift+Space)", "Switch to Full-Width (Shift+Space)"));
+    GtkWidget *simp = gtk_check_menu_item_new_with_label(ui_t(ui, "簡體中文輸出", "简体中文输出", "Simplified Chinese Output"));
     gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(simp), kk_linux_is_sc(ui->sess));
-    GtkWidget *sym = gtk_menu_item_new_with_label("符號與罐頭訊息表 (Ctrl+Alt+.)");
-    GtkWidget *kbd = gtk_menu_item_new_with_label("標點符號鍵盤 (Ctrl+Alt+,)");
+    GtkWidget *sym = gtk_menu_item_new_with_label(ui_t(ui, "符號與罐頭訊息表 (Ctrl+Alt+.)", "符号与罐头讯息表 (Ctrl+Alt+.)", "Symbols & Snippets (Ctrl+Alt+.)"));
+    GtkWidget *kbd = gtk_menu_item_new_with_label(ui_t(ui, "標點符號鍵盤 (Ctrl+Alt+,)", "标点符号键盘 (Ctrl+Alt+,)", "Punctuation Keyboard (Ctrl+Alt+,)"));
     g_signal_connect(width, "activate", G_CALLBACK(on_width), ui);
     g_signal_connect(simp, "activate", G_CALLBACK(on_simp), ui);
     g_signal_connect(sym, "activate", G_CALLBACK(on_sym), ui);
@@ -444,10 +474,10 @@ static void popup_gear_menu(KkUiHost *ui) {
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), sym);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), kbd);
-    GtkWidget *rev_parent = gtk_menu_item_new_with_label("反查編碼");
+    GtkWidget *rev_parent = gtk_menu_item_new_with_label(ui_t(ui, "反查編碼", "反查编码", "Reverse Lookup"));
     GtkWidget *rev_menu = gtk_menu_new();
     char *active_rev = kk_linux_active_reverse_lookup(ui->sess);
-    GtkWidget *off = gtk_check_menu_item_new_with_label("關閉反查");
+    GtkWidget *off = gtk_check_menu_item_new_with_label(ui_t(ui, "關閉反查", "关闭反查", "Off"));
     gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(off), !active_rev || !active_rev[0]);
     g_object_set_data_full(G_OBJECT(off), "kk-rev", g_strdup(""), g_free);
     g_signal_connect(off, "activate", G_CALLBACK(on_menu_reverse), ui);
@@ -460,10 +490,18 @@ static void popup_gear_menu(KkUiHost *ui) {
         "ReverseLookup-Mandarin-bpmf-cin", "ReverseLookup-Mandarin-bpmf-cin-HanyuPinyin",
         "ReverseLookup-Cantonese-Jyutping", NULL
     };
-    static const char *rev_labels[] = {
-        "反查新耶魯", "反查粵語耶魯拼音", "反查劉錫祥拼音", "反查教育學院拼音",
-        "反查鬆馳粵拼", "反查倉頡三代", "反查倉頡五代（香港）", "反查五筆畫",
-        "反查注音讀音", "反查漢語拼音", "反查粵語粵拼"
+    const char *rev_labels[] = {
+        ui_t(ui, "反查新耶魯 (NewYale)", "反查新耶鲁 (NewYale)", "Reverse Lookup: NewYale Cantonese"),
+        ui_t(ui, "反查粵語耶魯拼音 (Yale)", "反查粤语耶鲁拼音 (Yale)", "Reverse Lookup: Cantonese Yale"),
+        ui_t(ui, "反查劉錫祥拼音 (Sidney Lau)", "反查刘锡祥拼音 (Sidney Lau)", "Reverse Lookup: Sidney Lau"),
+        ui_t(ui, "反查教育學院拼音 (EduHK)", "反查教育学院拼音 (EduHK)", "Reverse Lookup: EduHK / ILE"),
+        ui_t(ui, "反查鬆馳粵拼 (RelaxHK)", "反查松驰粤拼 (RelaxHK)", "Reverse Lookup: RelaxHK Cantonese"),
+        ui_t(ui, "反查倉頡三代", "反查仓颉三代", "Reverse Lookup: Cangjie 3"),
+        ui_t(ui, "反查倉頡五代（香港）", "反查仓颉五代（香港）", "Reverse Lookup: Cangjie 5 (HK)"),
+        ui_t(ui, "反查五筆畫", "反查五笔画", "Reverse Lookup: 5-Stroke"),
+        ui_t(ui, "反查注音讀音", "反查注音读音", "Reverse Lookup: Bopomofo"),
+        ui_t(ui, "反查漢語拼音", "反查汉语拼音", "Reverse Lookup: Hanyu Pinyin"),
+        ui_t(ui, "反查粵語粵拼 (Jyutping)", "反查粤语粤拼 (Jyutping)", "Reverse Lookup: Cantonese Jyutping")
     };
     for (int i = 0; rev_ids[i]; i++) {
         GtkWidget *ri = gtk_check_menu_item_new_with_label(rev_labels[i]);
@@ -496,15 +534,16 @@ static void popup_gear_menu(KkUiHost *ui) {
     free(active_rev);
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(rev_parent), rev_menu);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), rev_parent);
-    GtkWidget *float_item = gtk_check_menu_item_new_with_label("顯示浮動狀態列");
+    GtkWidget *float_item = gtk_check_menu_item_new_with_label(ui_t(ui, "顯示浮動狀態列", "显示浮动状态栏", "Show Floating Status Bar"));
     gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(float_item), ui->appearance.show_floating_bar);
     g_signal_connect(float_item, "activate", G_CALLBACK(on_menu_float), ui);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), float_item);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
-    GtkWidget *updates = gtk_menu_item_new_with_label("檢查更新…");
+    GtkWidget *updates = gtk_menu_item_new_with_label(ui_t(ui, "檢查更新...", "检查更新...", "Check for Updates..."));
+    g_object_set_data(G_OBJECT(updates), "kk-updates", GINT_TO_POINTER(1));
     g_signal_connect(updates, "activate", G_CALLBACK(on_menu_prefs), ui);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), updates);
-    GtkWidget *prefs = gtk_menu_item_new_with_label("偏好設定…");
+    GtkWidget *prefs = gtk_menu_item_new_with_label(ui_t(ui, "偏好設定...", "偏好设置...", "Preferences..."));
     g_signal_connect(prefs, "activate", G_CALLBACK(on_menu_prefs), ui);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), prefs);
     gtk_widget_show_all(menu);
@@ -839,7 +878,12 @@ static gboolean on_buffer_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     cairo_fill_preserve(cr);
     set_rgba(cr, pal.border);
     cairo_stroke(cr);
-    draw_text(cr, ui->buffer_text, "Sans 15", pal.fg, 10, 6);
+    int font = ui->appearance.candidate_font_size;
+    if (font < 13) font = 13;
+    if (font > 28) font = 28;
+    char font_desc[32];
+    snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
+    draw_text_ex(cr, ui->buffer_text, font_desc, pal.fg, 10, 6, 1);
     const char *p = ui->buffer_text;
     uint32_t left = ui->buffer_cursor;
     while (*p && left > 0) {
@@ -852,7 +896,7 @@ static gboolean on_buffer_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     memcpy(prefix, ui->buffer_text, n);
     prefix[n] = 0;
     int pw = 0, ph = 0;
-    measure_text(prefix, "Sans 15", &pw, &ph);
+    measure_text(prefix, font_desc, &pw, &ph);
     set_rgba(cr, pal.accent);
     cairo_rectangle(cr, 10 + pw, 5, 1.5, alloc.height - 10);
     cairo_fill(cr);
@@ -862,10 +906,16 @@ static gboolean on_buffer_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
 
 static void refresh_buffer(KkUiHost *ui) {
     int tw = 0, th = 0;
-    measure_text(ui->buffer_text, "Sans 15", &tw, &th);
+    int font = ui->appearance.candidate_font_size;
+    if (font < 13) font = 13;
+    if (font > 28) font = 28;
+    char font_desc[32];
+    snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
+    measure_text(ui->buffer_text, font_desc, &tw, &th);
     int w = tw + 24;
-    int h = th + 14;
-    if (w < 48) w = 48;
+    int h = th + 12;
+    if (w < 60) w = 60;
+    if (h < 30) h = 30;
     gtk_widget_set_size_request(ui->buffer_area, w, h);
     gtk_window_resize(GTK_WINDOW(ui->buffer), w, h);
     gtk_widget_queue_draw(ui->buffer_area);

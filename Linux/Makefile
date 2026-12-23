@@ -41,8 +41,8 @@ $(BUILD)/keykey-cli: src/keykey_cli.c $(BUILD)/kk_core.o $(BUILD)/custom_assoc.o
 $(BUILD)/keykey-pad: src/keykey_pad.c $(BUILD)/kk_core.o $(BUILD)/keykey_ui.o $(BUILD)/linux_text.o $(ENGINE_LIB)
 	$(CC) $(CFLAGS) $(GTK_CFLAGS) src/keykey_pad.c $(BUILD)/kk_core.o $(BUILD)/keykey_ui.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) $(GTK_LIBS) -o $@
 
-$(BUILD)/keykey-preferences: src/keykey_prefs.c $(BUILD)/kk_core.o $(BUILD)/custom_assoc.o $(BUILD)/linux_text.o $(ENGINE_LIB)
-	$(CC) $(CFLAGS) $(GTK_CFLAGS) src/keykey_prefs.c $(BUILD)/kk_core.o $(BUILD)/custom_assoc.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) $(GTK_LIBS) -o $@
+$(BUILD)/keykey-preferences: src/keykey_prefs.c $(BUILD)/kk_core.o $(BUILD)/custom_assoc.o $(BUILD)/keykey_ui.o $(BUILD)/linux_text.o $(ENGINE_LIB)
+	$(CC) $(CFLAGS) $(GTK_CFLAGS) src/keykey_prefs.c $(BUILD)/kk_core.o $(BUILD)/custom_assoc.o $(BUILD)/keykey_ui.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) $(GTK_LIBS) -o $@
 
 $(BUILD)/keykey-setup: src/keykey_setup.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB)
 	$(CC) $(CFLAGS) $(GTK_CFLAGS) src/keykey_setup.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) $(GTK_LIBS) -o $@

@@ -350,6 +350,7 @@ int kk_linux_session_open(KkLinuxSession *sess, const char *data_dir, const char
     }
     sess->session = kk_session_create();
     kk_session_activate(sess->session, sess->runtime);
+    kk_runtime_check_reload(sess->runtime, 1, 1);
     KkAppearance appearance;
     if (kk_linux_get_appearance(sess, &appearance) == 0 &&
         !strcmp(appearance.initial_input_mode, "English")) {
@@ -662,6 +663,44 @@ void kk_linux_handle_key(KkLinuxSession *sess,
     }
 }
 
+static const char *pick_ui_lang(const char *lang, const char *hk, const char *cn, const char *en) {
+    if (lang && !strncasecmp(lang, "en", 2)) return en;
+    if (lang && (strstr(lang, "CN") || strstr(lang, "cn") || strstr(lang, "Hans") ||
+                 strstr(lang, "SG") || strstr(lang, "sg"))) {
+        return cn;
+    }
+    return hk;
+}
+
+void kk_linux_localize_im_name(const char *identifier, const char *fallback, const char *ui_lang,
+                               char *out, size_t out_len) {
+    const char *name = NULL;
+    if (identifier) {
+        if (!strcmp(identifier, "SmartCantonese")) {
+            name = pick_ui_lang(ui_lang, "智慧粵語", "智慧粤语", "Smart Cantonese");
+        } else if (!strcmp(identifier, "Generic-Relaxhk-cin")) {
+            name = pick_ui_lang(ui_lang, "鬆馳粵拼", "松驰粤拼", "RelaxHK Cantonese (鬆馳粵拼)");
+        } else if (!strcmp(identifier, "Generic-NewYale-cin")) {
+            name = pick_ui_lang(ui_lang, "新耶魯", "新耶鲁", "NewYale Cantonese (新耶魯)");
+        } else if (!strcmp(identifier, "Generic-simplex-cin")) {
+            name = pick_ui_lang(ui_lang, "速成三代", "速成三代", "Quick 3");
+        } else if (!strcmp(identifier, "Generic-cj-cin")) {
+            name = pick_ui_lang(ui_lang, "倉頡三代", "仓颉三代", "Cangjie 3");
+        } else if (!strcmp(identifier, "Generic-simplex5-hk-cin")) {
+            name = pick_ui_lang(ui_lang, "速成五代（香港）", "速成五代（香港）", "Quick 5 (HK)");
+        } else if (!strcmp(identifier, "Generic-cj5-hk-cin")) {
+            name = pick_ui_lang(ui_lang, "倉頡五代（香港）", "仓颉五代（香港）", "Cangjie 5 (HK)");
+        } else if (!strcmp(identifier, "Generic-stroke5-cin")) {
+            name = pick_ui_lang(ui_lang, "五筆畫", "五笔画", "5-Stroke");
+        } else if (!strcmp(identifier, "SmartMandarin")) {
+            name = pick_ui_lang(ui_lang, "好打注音", "好打注音", "Smart Phonetic");
+        } else if (!strcmp(identifier, "TraditionalMandarin")) {
+            name = pick_ui_lang(ui_lang, "傳統注音", "传统注音", "Traditional Phonetic");
+        }
+    }
+    snprintf(out, out_len, "%s", name ? name : (fallback && fallback[0] ? fallback : (identifier ? identifier : "")));
+}
+
 int kk_linux_list_ims(KkLinuxSession *sess, KkImInfo *out, int max_out, int include_suppressed) {
     KkBytes bytes = kk_runtime_available_ims(sess->runtime);
     if (!bytes.ptr || bytes.len < 4) {
@@ -678,8 +717,11 @@ int kk_linux_list_ims(KkLinuxSession *sess, KkImInfo *out, int max_out, int incl
         uint8_t suppressed = 0;
         wire_u8(&w, &suppressed);
         if (include_suppressed || !suppressed) {
+            KkAppearance appearance;
+            kk_linux_get_appearance(sess, &appearance);
             snprintf(out[n].identifier, sizeof(out[n].identifier), "%s", id);
-            snprintf(out[n].localized_name, sizeof(out[n].localized_name), "%s", name);
+            kk_linux_localize_im_name(id, name, appearance.ui_language,
+                                      out[n].localized_name, sizeof(out[n].localized_name));
             out[n].suppressed = suppressed != 0;
             n++;
         }
@@ -699,7 +741,15 @@ int kk_linux_set_primary_im(KkLinuxSession *sess, const char *identifier) {
 }
 
 char *kk_linux_primary_im_localized(KkLinuxSession *sess) {
-    return kk_bytes_to_cstr(kk_runtime_primary_im_localized(sess->runtime));
+    char *engine_name = kk_bytes_to_cstr(kk_runtime_primary_im_localized(sess->runtime));
+    char *id = kk_bytes_to_cstr(kk_runtime_primary_im(sess->runtime));
+    KkAppearance appearance;
+    kk_linux_get_appearance(sess, &appearance);
+    char localized[128];
+    kk_linux_localize_im_name(id, engine_name, appearance.ui_language, localized, sizeof(localized));
+    free(engine_name);
+    free(id);
+    return strdup(localized);
 }
 
 int kk_linux_cycle_im(KkLinuxSession *sess) {
