@@ -15,9 +15,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define MAX_MODS 48
-#define MAX_GENERIC 64
-#define KEYKEY_APP_VERSION "1.0.58"
+#define KEYKEY_APP_VERSION "1.0.59"
 
 typedef struct {
     char name[128];
@@ -41,9 +39,9 @@ typedef struct {
     int dirty;
     int suppress;
 
-    KkImInfo mods[MAX_MODS];
+    KkImInfo *mods;
     int mod_count;
-    GtkWidget *mod_checks[MAX_MODS];
+    GtkWidget **mod_checks;
     GtkWidget *primary;
     GtkWidget *initial_mode;
     GtkWidget *ui_lang;
@@ -122,10 +120,11 @@ typedef struct {
     GtkWidget *sx_punct;
     GtkWidget *sx_charset;
 
-    char generic_ids[MAX_GENERIC][128];
-    char generic_names[MAX_GENERIC][128];
-    int generic_builtin[MAX_GENERIC];
+    char (*generic_ids)[128];
+    char (*generic_names)[128];
+    int *generic_builtin;
     int generic_count;
+    int generic_cap;
     int generic_sel;
     GtkWidget *generic_list;
     GtkWidget *generic_rm;
@@ -261,8 +260,9 @@ typedef struct {
     int space_first;
 } CinDraft;
 
-static GenericDraft g_generic_drafts[MAX_GENERIC];
+static GenericDraft *g_generic_drafts;
 static int g_generic_draft_count;
+static int g_generic_draft_cap;
 static CinDraft g_cj_drafts[4];
 
 static const char *prefs_t(PrefsApp *app, const char *hk, const char *cn, const char *en);
@@ -310,8 +310,10 @@ static const char *prefs_t(PrefsApp *app, const char *hk, const char *cn, const 
 }
 
 static void clear_cin_drafts(void) {
-    memset(g_generic_drafts, 0, sizeof(g_generic_drafts));
+    free(g_generic_drafts);
+    g_generic_drafts = NULL;
     g_generic_draft_count = 0;
+    g_generic_draft_cap = 0;
     memset(g_cj_drafts, 0, sizeof(g_cj_drafts));
 }
 
@@ -325,7 +327,14 @@ static GenericDraft *generic_draft_for(const char *id, int create) {
     for (int i = 0; i < g_generic_draft_count; i++) {
         if (!strcmp(g_generic_drafts[i].id, id)) return &g_generic_drafts[i];
     }
-    if (!create || g_generic_draft_count >= MAX_GENERIC) return NULL;
+    if (!create) return NULL;
+    if (g_generic_draft_count >= g_generic_draft_cap) {
+        int next = g_generic_draft_cap ? g_generic_draft_cap * 2 : 16;
+        GenericDraft *grown = (GenericDraft *)realloc(g_generic_drafts, (size_t)next * sizeof(GenericDraft));
+        if (!grown) return NULL;
+        g_generic_drafts = grown;
+        g_generic_draft_cap = next;
+    }
     GenericDraft *d = &g_generic_drafts[g_generic_draft_count++];
     memset(d, 0, sizeof(*d));
     snprintf(d->id, sizeof(d->id), "%s", id);
@@ -659,6 +668,45 @@ static const char *prefs_builtin_cin_name(PrefsApp *app, const char *id) {
     return NULL;
 }
 
+static int refresh_mod_list(PrefsApp *app) {
+    KkImInfo *ims = NULL;
+    int n = kk_linux_list_ims_all(&app->sess, 1, &ims);
+    free(app->mods);
+    app->mods = ims;
+    app->mod_count = n;
+    return n;
+}
+
+static int reload_mods(PrefsApp *app) {
+    int n = refresh_mod_list(app);
+    GtkWidget **checks = (GtkWidget **)realloc(app->mod_checks, (size_t)(n > 0 ? n : 1) * sizeof(GtkWidget *));
+    if (checks) {
+        app->mod_checks = checks;
+        for (int i = 0; i < n; i++) app->mod_checks[i] = NULL;
+    }
+    return n;
+}
+
+static int ensure_generic_cap(PrefsApp *app, int need) {
+    if (need <= app->generic_cap) return 1;
+    int next = app->generic_cap ? app->generic_cap * 2 : 16;
+    while (next < need) next *= 2;
+    char (*ids)[128] = (char (*)[128])realloc(app->generic_ids, (size_t)next * sizeof(*ids));
+    char (*names)[128] = (char (*)[128])realloc(app->generic_names, (size_t)next * sizeof(*names));
+    int *builtin = (int *)realloc(app->generic_builtin, (size_t)next * sizeof(int));
+    if (!ids || !names || !builtin) {
+        if (ids) app->generic_ids = ids;
+        if (names) app->generic_names = names;
+        if (builtin) app->generic_builtin = builtin;
+        return 0;
+    }
+    app->generic_ids = ids;
+    app->generic_names = names;
+    app->generic_builtin = builtin;
+    app->generic_cap = next;
+    return 1;
+}
+
 static void prefs_localize_mod_names(PrefsApp *app) {
     for (int i = 0; i < app->mod_count; i++) {
         char localized[128];
@@ -838,7 +886,7 @@ typedef struct {
     int dirty;
     int generic_sel;
     int cj_gen;
-    int mod_on[MAX_MODS];
+    int *mod_on;
     char primary[128];
     char initial_mode[32];
     int simplified, assoc, bpmf, shift_toggle, commit_raw_ascii, caps_lock, ctrl_backslash;
@@ -864,8 +912,11 @@ static void stash_live_prefs(PrefsApp *app, LivePrefs *live) {
     live->dirty = app->dirty;
     live->generic_sel = app->generic_sel;
     live->cj_gen = gtk_combo_box_get_active(GTK_COMBO_BOX(app->cj_gen));
+    live->mod_on = (int *)calloc((size_t)(app->mod_count > 0 ? app->mod_count : 1), sizeof(int));
     for (int i = 0; i < app->mod_count; i++) {
-        live->mod_on[i] = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->mod_checks[i]));
+        if (live->mod_on && app->mod_checks && app->mod_checks[i]) {
+            live->mod_on[i] = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->mod_checks[i]));
+        }
     }
     snprintf(live->primary, sizeof(live->primary), "%s", combo_id(app->primary));
     snprintf(live->initial_mode, sizeof(live->initial_mode), "%s", combo_id(app->initial_mode));
@@ -946,10 +997,11 @@ static void stash_live_prefs(PrefsApp *app, LivePrefs *live) {
 
 static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
     app->suppress = 1;
-    app->mod_count = kk_linux_list_ims(&app->sess, app->mods, MAX_MODS, 1);
     prefs_localize_mod_names(app);
     for (int i = 0; i < app->mod_count; i++) {
-        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->mod_checks[i]), live->mod_on[i]);
+        if (app->mod_checks[i] && live->mod_on) {
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->mod_checks[i]), live->mod_on[i]);
+        }
     }
     refresh_primary_combo(app);
     combo_set(app->primary, live->primary);
@@ -1087,6 +1139,8 @@ static void on_ui_lang_changed(GtkComboBox *box, gpointer data) {
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_snippets(app), gtk_label_new(prefs_t(app, "符號", "符号", "Snippets")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_about(app), gtk_label_new(prefs_t(app, "關於", "关于", "About")));
         restore_live_prefs(app, &live);
+        free(live.mod_on);
+        live.mod_on = NULL;
         app->suppress = 1;
         combo_set(app->ui_lang, app->ui_lang_code);
         gtk_notebook_set_current_page(GTK_NOTEBOOK(app->notebook), cur);
@@ -1495,14 +1549,16 @@ static void load_all(PrefsApp *app) {
     KkPlist *sm = kk_linux_plist_open(&app->sess, "SmartMandarin");
     KkPlist *tm = kk_linux_plist_open(&app->sess, "TraditionalMandarin");
 
-    app->mod_count = kk_linux_list_ims(&app->sess, app->mods, MAX_MODS, 1);
+    refresh_mod_list(app);
     prefs_localize_mod_names(app);
     char **sup = NULL;
     int sup_n = 0;
     kk_linux_plist_get_array(g, "ModulesSuppressedFromUI", &sup, &sup_n);
     for (int i = 0; i < app->mod_count; i++) {
         int enabled = !array_contains(sup, sup_n, app->mods[i].identifier);
-        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->mod_checks[i]), enabled);
+        if (app->mod_checks && app->mod_checks[i]) {
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->mod_checks[i]), enabled);
+        }
     }
     kk_linux_string_list_free(sup, sup_n);
 
@@ -1718,7 +1774,7 @@ static int save_all(PrefsApp *app) {
     kk_linux_plist_set(g, "RepeatLastCommitTextKey", combo_id(app->repeat_key));
     kk_linux_plist_set(g, "AssociatedPhraseMode", combo_id(app->assoc_mode));
 
-    char *sup_store[MAX_MODS];
+    char **sup_store = (char **)calloc((size_t)(app->mod_count > 0 ? app->mod_count : 1), sizeof(char *));
     int sup_n = 0;
     int enabled_n = 0;
     for (int i = 0; i < app->mod_count; i++) {
@@ -1726,10 +1782,12 @@ static int save_all(PrefsApp *app) {
         else sup_store[sup_n++] = app->mods[i].identifier;
     }
     if (enabled_n < 1) {
+        free(sup_store);
         kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(sm); kk_linux_plist_close(tm);
         return 0;
     }
     kk_linux_plist_set_array(g, "ModulesSuppressedFromUI", sup_store, sup_n);
+    free(sup_store);
 
     char *filters[8];
     int fn = 0;
@@ -2070,10 +2128,11 @@ static int is_builtin_generic(const char *id) {
 
 static void refresh_generic_list(PrefsApp *app) {
     app->generic_count = 0;
-    KkImInfo ims[MAX_MODS];
-    int n = kk_linux_list_ims(&app->sess, ims, MAX_MODS, 1);
-    for (int i = 0; i < n && app->generic_count < MAX_GENERIC; i++) {
+    KkImInfo *ims = NULL;
+    int n = kk_linux_list_ims_all(&app->sess, 1, &ims);
+    for (int i = 0; i < n; i++) {
         if (strncmp(ims[i].identifier, "Generic-", 8) != 0) continue;
+        if (!ensure_generic_cap(app, app->generic_count + 1)) break;
         snprintf(app->generic_ids[app->generic_count], 128, "%s", ims[i].identifier);
         {
             const char *cin_name = prefs_builtin_cin_name(app, ims[i].identifier);
@@ -2087,6 +2146,7 @@ static void refresh_generic_list(PrefsApp *app) {
         app->generic_builtin[app->generic_count] = is_builtin_generic(ims[i].identifier);
         app->generic_count++;
     }
+    kk_linux_ims_free(ims);
     gtk_list_store_clear(GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(app->generic_list))));
     GtkListStore *store = GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(app->generic_list)));
     for (int i = 0; i < app->generic_count; i++) {
@@ -3183,7 +3243,7 @@ static GtkWidget *build_general(PrefsApp *app) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
     gtk_container_set_border_width(GTK_CONTAINER(box), 12);
     GtkWidget *mods = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-    app->mod_count = kk_linux_list_ims(&app->sess, app->mods, MAX_MODS, 1);
+    reload_mods(app);
     prefs_localize_mod_names(app);
     app->primary = combo(app);
     for (int i = 0; i < app->mod_count; i++) {
@@ -4893,6 +4953,13 @@ int main(int argc, char **argv) {
     gtk_main();
     free(app.custom_assoc_text);
     snip_clear_all(&app);
+    free(app.mods);
+    free(app.mod_checks);
+    free(app.generic_ids);
+    free(app.generic_names);
+    free(app.generic_builtin);
+    free(g_generic_drafts);
+    g_generic_drafts = NULL;
     kk_linux_session_close(&app.sess);
     return 0;
 }

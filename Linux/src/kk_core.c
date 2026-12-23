@@ -1176,6 +1176,57 @@ int kk_linux_available_ims(KkLinuxSession *sess, KkImInfo *out, int max_out) {
     return kk_linux_list_ims(sess, out, max_out, 0);
 }
 
+int kk_linux_list_ims_all(KkLinuxSession *sess, int include_suppressed, KkImInfo **out) {
+    if (out) *out = NULL;
+    if (!sess || !sess->runtime || !out) return 0;
+    KkBytes bytes = kk_runtime_available_ims(sess->runtime);
+    if (!bytes.ptr || bytes.len < 4) {
+        kk_bytes_free(bytes);
+        return 0;
+    }
+    Wire w = { bytes.ptr, bytes.len, 0 };
+    uint32_t count = 0;
+    wire_u32(&w, &count);
+    KkImInfo *ims = NULL;
+    int n = 0;
+    int cap = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        char *id = wire_str(&w);
+        char *name = wire_str(&w);
+        uint8_t suppressed = 0;
+        wire_u8(&w, &suppressed);
+        if (include_suppressed || !suppressed) {
+            if (n >= cap) {
+                int next = cap ? cap * 2 : 16;
+                KkImInfo *grown = (KkImInfo *)realloc(ims, (size_t)next * sizeof(KkImInfo));
+                if (!grown) {
+                    free(id);
+                    free(name);
+                    break;
+                }
+                ims = grown;
+                cap = next;
+            }
+            KkAppearance appearance;
+            kk_linux_get_appearance(sess, &appearance);
+            snprintf(ims[n].identifier, sizeof(ims[n].identifier), "%s", id ? id : "");
+            kk_linux_localize_im_name(id, name, appearance.ui_language,
+                                      ims[n].localized_name, sizeof(ims[n].localized_name));
+            ims[n].suppressed = suppressed != 0;
+            n++;
+        }
+        free(id);
+        free(name);
+    }
+    kk_bytes_free(bytes);
+    *out = ims;
+    return n;
+}
+
+void kk_linux_ims_free(KkImInfo *ims) {
+    free(ims);
+}
+
 int kk_linux_set_primary_im(KkLinuxSession *sess, const char *identifier) {
     return kk_runtime_set_primary_im(sess->runtime, (const uint8_t *)identifier, strlen(identifier));
 }

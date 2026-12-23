@@ -123,6 +123,8 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
 
 int  kk_linux_available_ims(KkLinuxSession *sess, KkImInfo *out, int max_out);
 int  kk_linux_list_ims(KkLinuxSession *sess, KkImInfo *out, int max_out, int include_suppressed);
+int  kk_linux_list_ims_all(KkLinuxSession *sess, int include_suppressed, KkImInfo **out);
+void kk_linux_ims_free(KkImInfo *ims);
 void kk_linux_localize_im_name(const char *identifier, const char *fallback, const char *ui_lang,
                                char *out, size_t out_len);
 int  kk_linux_set_primary_im(KkLinuxSession *sess, const char *identifier);

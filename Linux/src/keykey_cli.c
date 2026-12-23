@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static void usage(void) {
@@ -643,6 +644,38 @@ int main(int argc, char **argv) {
             free(big);
             free(normalized);
         }
+        {
+            char generic_dir[512];
+            snprintf(generic_dir, sizeof(generic_dir), "%s/DataTables/Generic", sess.user_dir);
+            mkdir(generic_dir, 0755);
+            for (int i = 1; i <= 40; i++) {
+                char path[560];
+                snprintf(path, sizeof(path), "%s/custom%02d.cin", generic_dir, i);
+                FILE *f = fopen(path, "w");
+                if (!f) {
+                    fprintf(stderr, "parity-selftest: cannot write custom cin %s\n", path);
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+                fprintf(f, "%%ename custom%02d\n%%cname 自訂%02d\n%%keyname begin\na a\n%%keyname end\n%%chardef begin\na 甲\n%%chardef end\n", i, i);
+                fclose(f);
+            }
+            kk_linux_reload(&sess);
+            KkImInfo *ims = NULL;
+            int n = kk_linux_list_ims_all(&sess, 0, &ims);
+            int custom_n = 0;
+            for (int i = 0; i < n; i++) {
+                if (!strncmp(ims[i].identifier, "Generic-custom", 14)) custom_n++;
+            }
+            kk_linux_ims_free(ims);
+            if (custom_n < 40) {
+                fprintf(stderr, "parity-selftest: custom .cin tables were truncated (listed %d of 40, total %d)\n", custom_n, n);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);
@@ -650,11 +683,12 @@ int main(int argc, char **argv) {
     }
 
     if (list_ims) {
-        KkImInfo ims[32];
-        int n = kk_linux_available_ims(&sess, ims, 32);
+        KkImInfo *ims = NULL;
+        int n = kk_linux_list_ims_all(&sess, 0, &ims);
         for (int i = 0; i < n; i++) {
             printf("%s\t%s\n", ims[i].identifier, ims[i].localized_name);
         }
+        kk_linux_ims_free(ims);
         kk_linux_session_close(&sess);
         return 0;
     }

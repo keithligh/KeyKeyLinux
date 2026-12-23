@@ -727,8 +727,8 @@ static const char *ui_t(KkUiHost *ui, const char *hk, const char *cn, const char
 }
 
 static void append_gear_im_items(KkUiHost *ui, GtkWidget *menu) {
-    KkImInfo ims[32];
-    int n = kk_linux_available_ims(ui->sess, ims, 32);
+    KkImInfo *ims = NULL;
+    int n = kk_linux_list_ims_all(ui->sess, 0, &ims);
     char *primary = kk_bytes_to_cstr(kk_runtime_primary_im(ui->sess->runtime));
     for (int i = 0; i < n; i++) {
         GtkWidget *item = gtk_check_menu_item_new_with_label(ims[i].localized_name);
@@ -737,6 +737,7 @@ static void append_gear_im_items(KkUiHost *ui, GtkWidget *menu) {
         g_signal_connect(item, "activate", G_CALLBACK(on_menu_im), ui);
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
     }
+    kk_linux_ims_free(ims);
     free(primary);
 }
 
@@ -822,8 +823,8 @@ static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_
     g_object_set_data_full(G_OBJECT(off), "kk-rev", g_strdup(""), g_free);
     g_signal_connect(off, "activate", G_CALLBACK(on_menu_reverse), ui);
     gtk_menu_shell_append(GTK_MENU_SHELL(rev_menu), off);
-    KkImInfo rev_ims[32];
-    int rev_n = kk_linux_list_ims(ui->sess, rev_ims, 32, 1);
+    KkImInfo *rev_ims = NULL;
+    int rev_n = kk_linux_list_ims_all(ui->sess, 1, &rev_ims);
     for (int i = 0; i < rev_n; i++) {
         char key[160];
         const char *target = rev_ims[i].identifier;
@@ -840,6 +841,7 @@ static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_
         g_signal_connect(ri, "activate", G_CALLBACK(on_menu_reverse), ui);
         gtk_menu_shell_append(GTK_MENU_SHELL(rev_menu), ri);
     }
+    kk_linux_ims_free(rev_ims);
     free(active_rev);
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(rev_parent), rev_menu);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), rev_parent);
