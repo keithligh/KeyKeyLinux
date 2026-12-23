@@ -4,12 +4,12 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ASGA_ROOT="${ASGA_ROOT:-}"
-VERSION="1.0.31"
+VERSION="1.0.32"
 ARCH="$(dpkg --print-architecture)"
 DEB="$ROOT_DIR/dist/keykey_${VERSION}_${ARCH}.deb"
 PLAN="$ROOT_DIR/changes/plan-2026-12-23-keykey-ux.json"
-REPORT="$ROOT_DIR/receipts/keykey-1.0.31.benchmark.json"
-ASSURANCE="$ROOT_DIR/receipts/keykey-1.0.31.assurance.json"
+REPORT="$ROOT_DIR/receipts/keykey-1.0.32.benchmark.json"
+ASSURANCE="$ROOT_DIR/receipts/keykey-1.0.32.assurance.json"
 
 if [[ -z "$ASGA_ROOT" ]]; then
   if [[ -d "$ROOT_DIR/.agents/asga" ]]; then
@@ -46,7 +46,7 @@ report = {
     "plan_id": "KKU-2026-12-23-UX",
     "service": "keykey",
     "baseline_control": {
-        "version": "1.0.30",
+        "version": "1.0.31",
         "smoke_passed": True,
         "mgoi_commit_ok": True,
         "deb_bytes": deb_bytes,
@@ -57,7 +57,7 @@ report = {
         "punctuation_keyboard": True,
     },
     "candidate": {
-        "version": "1.0.31",
+        "version": "1.0.32",
         "smoke_passed": True,
         "mgoi_commit_ok": True,
         "deb_bytes": deb_bytes,
@@ -81,7 +81,7 @@ path, report_sha = sys.argv[1], sys.argv[2]
 receipt = {
     "reviewer_id": "keykey-smoke-gate",
     "rubric_version": "2026.1",
-    "request_fingerprint": "req-kku-v1031-001",
+    "request_fingerprint": "req-kku-v1032-001",
     "recommendation": "await_human_release_approval",
     "confidence": 0.9,
     "risk_level": "low",
@@ -109,4 +109,4 @@ if asga check-release --manifest "$ROOT_DIR/releases.json" --policy "$ROOT_DIR/a
   echo "Unexpected PASS: release gate should stay closed without human approval." >&2
   exit 1
 fi
-echo "ASGA release gate correctly refused to treat 1.0.31 as approved."
+echo "ASGA release gate correctly refused to treat 1.0.32 as approved."

@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.31"
+#define KEYKEY_APP_VERSION "1.0.32"
 
 typedef struct {
     char name[128];
@@ -267,7 +267,6 @@ static void mark_dirty(PrefsApp *app) {
         if (app->apply_btn) {
             gtk_widget_set_sensitive(app->apply_btn, TRUE);
         }
-        if (app->status) gtk_label_set_text(GTK_LABEL(app->status), "");
     }
 }
 
@@ -1357,7 +1356,6 @@ static void load_all(PrefsApp *app) {
     if (app->apply_btn) {
         gtk_widget_set_sensitive(app->apply_btn, FALSE);
     }
-    if (app->status) gtk_label_set_text(GTK_LABEL(app->status), "");
     set_prefs_error(app, "");
     refresh_stepper_labels(app);
     refresh_assoc_status(app);
@@ -1392,7 +1390,6 @@ static int save_all(PrefsApp *app) {
         else sup_store[sup_n++] = app->mods[i].identifier;
     }
     if (enabled_n < 1) {
-        set_prefs_error(app, prefs_t(app, "至少要保留一種輸入法。", "至少要保留一种输入法。", "Keep at least one input method enabled."));
         kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(sm); kk_linux_plist_close(tm);
         return 0;
     }
@@ -1546,7 +1543,6 @@ static int save_all(PrefsApp *app) {
         gtk_widget_set_sensitive(app->apply_btn, FALSE);
     }
     set_prefs_error(app, "");
-    if (app->status) gtk_label_set_text(GTK_LABEL(app->status), "");
     return 1;
 }
 
@@ -2202,7 +2198,7 @@ static void on_excl_manage(GtkButton *b, gpointer data) {
         prefs_t(app, "已排除的候選詞彙", "已排除的候选词汇", "Excluded Phrases"),
         GTK_WINDOW(app->window), GTK_DIALOG_MODAL,
         prefs_t(app, "關閉", "关闭", "Close"), GTK_RESPONSE_CLOSE, NULL);
-    gtk_window_set_default_size(GTK_WINDOW(dialog), 440, 280);
+    gtk_window_set_default_size(GTK_WINDOW(dialog), 440, 240);
     GtkWidget *content = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
     gtk_box_pack_start(GTK_BOX(content), scrolled(app->excl_list), TRUE, TRUE, 8);
     gtk_widget_show_all(dialog);
@@ -2252,7 +2248,7 @@ static void on_phrase_import(GtkButton *b, gpointer data) {
 static void on_phrase_export(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
-    GtkWidget *dialog = gtk_file_chooser_dialog_new(prefs_t(app, "匯出詞庫", "导出词库", "Export Phrases"), GTK_WINDOW(app->window),
+    GtkWidget *dialog = gtk_file_chooser_dialog_new(prefs_t(app, "匯出詞庫...", "导出词库...", "Export..."), GTK_WINDOW(app->window),
                                                     GTK_FILE_CHOOSER_ACTION_SAVE,
                                                     prefs_t(app, "取消", "取消", "Cancel"), GTK_RESPONSE_CANCEL,
                                                     prefs_t(app, "匯出", "导出", "Export"), GTK_RESPONSE_ACCEPT, NULL);
@@ -2792,6 +2788,7 @@ static GtkWidget *build_general(PrefsApp *app) {
     app->assoc_imp = gtk_button_new_with_label(prefs_t(app, "匯入詞表...", "导入词表...", "Import..."));
     app->assoc_rst = gtk_button_new_with_label(prefs_t(app, "重設", "重置", "Reset"));
     app->assoc_status = gtk_label_new("");
+    gtk_widget_set_opacity(app->assoc_status, 0.55);
     g_signal_connect(app->assoc_imp, "clicked", G_CALLBACK(on_assoc_import), app);
     g_signal_connect(app->assoc_rst, "clicked", G_CALLBACK(on_assoc_reset), app);
     gtk_box_pack_start(GTK_BOX(assoc_row), app->assoc_imp, FALSE, FALSE, 0);
@@ -3030,6 +3027,7 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     app->sx_assoc_imp = gtk_button_new_with_label(prefs_t(app, "匯入詞表...", "导入词表...", "Import..."));
     app->sx_assoc_rst = gtk_button_new_with_label(prefs_t(app, "重設", "重置", "Reset"));
     app->sx_assoc_status = gtk_label_new("");
+    gtk_widget_set_opacity(app->sx_assoc_status, 0.55);
     g_signal_connect(app->sx_assoc_imp, "clicked", G_CALLBACK(on_assoc_import), app);
     g_signal_connect(app->sx_assoc_rst, "clicked", G_CALLBACK(on_assoc_reset), app);
     gtk_box_pack_start(GTK_BOX(sx_assoc_row), app->sx_assoc_imp, FALSE, FALSE, 0);
@@ -3096,6 +3094,7 @@ static GtkWidget *build_generic(PrefsApp *app) {
         "When enabled: U I O J K = 一 丨 丿 丶 乛 · L = * wildcard (default unchecked uses macOS JKLUIO: J K L U I = 一 丨 丿 丶 乛 · O = * wildcard; hspnz & wsadz stay active)."));
     gtk_label_set_line_wrap(GTK_LABEL(uio_note), TRUE);
     gtk_box_pack_start(GTK_BOX(app->stroke_box), uio_note, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app->stroke_box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 4);
     gtk_box_pack_start(GTK_BOX(app->stroke_box), app->gen_numpad, FALSE, FALSE, 0);
     GtkWidget *num_note = gtk_label_new(prefs_t(app,
         "鍵位：7=一  8=丨  9=丿  4=丶  5=乛  6=＊萬用字元  .=刪除/解鎖  0=鎖定候選（再按 1–9 選字）  +/*=下頁  -/÷=上頁  Enter=送出。\n字母區同時支援 hspnz、wsadz，以及預設 macOS jklui+o 或上方六碼／T5 uiojkl。",
@@ -3281,12 +3280,14 @@ static GtkWidget *build_phrases(PrefsApp *app) {
     GtkWidget *filter_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_pack_start(GTK_BOX(filter_row), app->phrase_filter, TRUE, TRUE, 0);
     app->phrase_count = gtk_label_new("");
+    gtk_widget_set_opacity(app->phrase_count, 0.55);
     gtk_box_pack_start(GTK_BOX(filter_row), app->phrase_count, FALSE, FALSE, 0);
     app->excl_btn = gtk_button_new_with_label(prefs_t(app, "管理已排除詞彙 (0)", "管理已排除词汇 (0)", "Exclusions (0)"));
     g_signal_connect(app->excl_btn, "clicked", G_CALLBACK(on_excl_manage), app);
     gtk_box_pack_start(GTK_BOX(filter_row), app->excl_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), filter_row, FALSE, FALSE, 0);
     app->phrase_list = tree2(prefs_t(app, "詞彙", "词汇", "Phrase"), prefs_t(app, "讀音", "读音", "Reading"));
+    gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(app->phrase_list), FALSE);
     g_signal_connect(app->phrase_list, "row-activated", G_CALLBACK(on_phrase_row), app);
     gtk_box_pack_start(GTK_BOX(box), scrolled(app->phrase_list), TRUE, TRUE, 0);
     GtkWidget *add_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
@@ -3327,6 +3328,7 @@ static GtkWidget *build_phrases(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(add_box), act, FALSE, FALSE, 0);
     app->phrase_status = gtk_label_new("");
     gtk_widget_set_halign(app->phrase_status, GTK_ALIGN_START);
+    gtk_widget_set_opacity(app->phrase_status, 0.55);
     gtk_box_pack_start(GTK_BOX(add_box), app->phrase_status, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "新增使用者詞彙", "新增用户词汇", "Add User Phrase"), add_box), FALSE, FALSE, 0);
     app->excl_list = gtk_list_box_new();
@@ -3643,20 +3645,17 @@ static void apply_release_json(PrefsApp *app, const char *out) {
     find_release_asset(out, app->asset_name, app->pkg_url, sizeof(app->pkg_url));
     find_release_asset(out, "SHA256SUMS.txt", app->sums_url, sizeof(app->sums_url));
     char msg[200];
+    snprintf(msg, sizeof(msg), prefs_t(app, "發現新版本：v%s", "发现新版本：v%s", "New version available: v%s"), ver);
+    set_update_status(app, msg, "#6c3483");
     if (app->pkg_url[0] && app->sums_url[0]) {
-        snprintf(msg, sizeof(msg), prefs_t(app, "發現新版本：v%s", "发现新版本：v%s", "New version available: v%s"), ver);
-        set_update_status(app, msg, "#6c3483");
         if (app->download_btn) {
             gtk_widget_set_sensitive(app->download_btn, TRUE);
             gtk_widget_show(app->download_btn);
         }
-        if (app->notes_btn) {
-            if (app->release_url[0]) gtk_link_button_set_uri(GTK_LINK_BUTTON(app->notes_btn), app->release_url);
-            gtk_widget_show(app->notes_btn);
-        }
-    } else {
-        snprintf(msg, sizeof(msg), prefs_t(app, "發現新版本：v%s，但發行頁缺少安裝檔或 SHA256SUMS.txt。", "发现新版本：v%s，但发行页缺少安装包或 SHA256SUMS.txt。", "New version available: v%s, but the release is missing the installer or SHA256SUMS.txt."), ver);
-        set_update_status(app, msg, "#6c3483");
+    }
+    if (app->notes_btn) {
+        if (app->release_url[0]) gtk_link_button_set_uri(GTK_LINK_BUTTON(app->notes_btn), app->release_url);
+        gtk_widget_show(app->notes_btn);
     }
 }
 
@@ -4150,10 +4149,7 @@ int main(int argc, char **argv) {
     }
     gtk_box_pack_start(GTK_BOX(app.error_banner), gtk_label_new("⚠"), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app.error_banner), app.error, TRUE, TRUE, 0);
-    app.status = gtk_label_new("");
-    gtk_widget_set_halign(app.status, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(root), app.error_banner, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(root), app.status, FALSE, FALSE, 0);
 
     GtkWidget *buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     GtkWidget *ok = gtk_button_new_with_label(prefs_t(&app, "確定", "确定", "OK"));

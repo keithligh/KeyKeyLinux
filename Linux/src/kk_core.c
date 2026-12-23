@@ -3,6 +3,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <iconv.h>
 #include <strings.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -513,7 +514,12 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
     KkAppearance appearance;
     kk_linux_get_appearance(sess, &appearance);
     if (appearance.caps_lock_alphanumeric) {
-        sess->alphanumeric = (state & ST_LOCK) ? 1 : 0;
+        int next_alpha = (state & ST_LOCK) ? 1 : 0;
+        if (next_alpha && !sess->alphanumeric &&
+            (kk_session_is_composing(sess->session) || kk_session_is_candidate_visible(sess->session))) {
+            flush_residue_and_clear(sess, out);
+        }
+        sess->alphanumeric = next_alpha;
     }
 
     int shift = (state & ST_SHIFT) != 0;
@@ -583,6 +589,12 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
     if ((ctrl || alt) && keycode) {
         uint32_t ansi = us_ansi_from_keycode(keycode, shift);
         if (ansi) keyval = ansi;
+    } else if (shift && keycode) {
+        uint32_t unshifted = us_ansi_from_keycode(keycode, 0);
+        uint32_t shifted = us_ansi_from_keycode(keycode, 1);
+        if (shifted && (keyval == unshifted || keyval == shifted)) {
+            keyval = shifted;
+        }
     }
 
     int composing_text = kk_session_is_composing(sess->session);
@@ -710,6 +722,10 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
 
     if (!out->handled && sess->full_width && !ctrl && !alt && printable) {
         char ascii[2] = { (char)printable, 0 };
+        if (appearance.caps_lock_alphanumeric && (state & ST_LOCK) && keycode) {
+            uint32_t uncaps = us_ansi_from_keycode(keycode, shift);
+            if (uncaps) ascii[0] = (char)uncaps;
+        }
         char fw[8];
         to_fullwidth_ascii(ascii, fw, sizeof(fw));
         free(out->committed_text);
@@ -1039,43 +1055,303 @@ void kk_linux_cycle_im_toast(KkLinuxSession *sess, KkSnapshot *out) {
     }
 }
 
+static int bytes_have_nul(const unsigned char *bytes, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (bytes[i] == 0) return 1;
+    }
+    return 0;
+}
+
+static int utf8_strict(const unsigned char *bytes, size_t n) {
+    for (size_t i = 0; i < n; ) {
+        unsigned char c = bytes[i];
+        int len = 1;
+        if (c < 0x80) len = 1;
+        else if ((c & 0xE0) == 0xC0) len = 2;
+        else if ((c & 0xF0) == 0xE0) len = 3;
+        else if ((c & 0xF8) == 0xF0) len = 4;
+        else return 0;
+        if (i + (size_t)len > n) return 0;
+        for (int k = 1; k < len; k++) {
+            if ((bytes[i + (size_t)k] & 0xC0) != 0x80) return 0;
+        }
+        i += (size_t)len;
+    }
+    return 1;
+}
+
+static char *iconv_to_utf8(const char *from, const unsigned char *bytes, size_t n) {
+    iconv_t cd = iconv_open("UTF-8", from);
+    if (cd == (iconv_t)-1) return NULL;
+    size_t inleft = n;
+    char *inbuf = (char *)bytes;
+    size_t outcap = n * 4 + 8;
+    char *out = (char *)malloc(outcap);
+    if (!out) {
+        iconv_close(cd);
+        return NULL;
+    }
+    char *outbuf = out;
+    size_t outleft = outcap - 1;
+    if (iconv(cd, &inbuf, &inleft, &outbuf, &outleft) == (size_t)-1 || inleft != 0) {
+        iconv_close(cd);
+        free(out);
+        return NULL;
+    }
+    iconv_close(cd);
+    *outbuf = 0;
+    return out;
+}
+
+static char *decode_cin_bytes(const unsigned char *bytes, size_t n, char *err, size_t err_len) {
+    if (!bytes || n == 0) {
+        snprintf(err, err_len, "The text file is empty.");
+        return NULL;
+    }
+    if (n >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) {
+        if (bytes_have_nul(bytes + 3, n - 3) || !utf8_strict(bytes + 3, n - 3)) {
+            snprintf(err, err_len, bytes_have_nul(bytes + 3, n - 3)
+                                       ? "Binary NUL byte detected in UTF-8 file."
+                                       : "Invalid UTF-8 byte sequence after BOM.");
+            return NULL;
+        }
+        char *out = (char *)malloc(n - 2);
+        if (!out) return NULL;
+        memcpy(out, bytes + 3, n - 3);
+        out[n - 3] = 0;
+        return out;
+    }
+    if (n >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF))) {
+        if ((n - 2) % 2 != 0) {
+            snprintf(err, err_len, bytes[0] == 0xFF ? "Truncated UTF-16LE encoding." : "Truncated UTF-16BE encoding.");
+            return NULL;
+        }
+        char *out = iconv_to_utf8(bytes[0] == 0xFF ? "UTF-16LE" : "UTF-16BE", bytes + 2, n - 2);
+        if (!out) {
+            snprintf(err, err_len, bytes[0] == 0xFF ? "Invalid UTF-16LE encoding." : "Invalid UTF-16BE encoding.");
+        }
+        return out;
+    }
+    if (bytes_have_nul(bytes, n)) {
+        snprintf(err, err_len, "Binary NUL byte detected; file is not a valid plain-text file.");
+        return NULL;
+    }
+    if (utf8_strict(bytes, n)) {
+        char *out = (char *)malloc(n + 1);
+        if (!out) return NULL;
+        memcpy(out, bytes, n);
+        out[n] = 0;
+        return out;
+    }
+    char *out = iconv_to_utf8("BIG5-HKSCS", bytes, n);
+    if (!out) out = iconv_to_utf8("CP950", bytes, n);
+    if (!out) snprintf(err, err_len, "Unsupported or corrupt text encoding (expected UTF-8, UTF-16, or Big5/CP950).");
+    return out;
+}
+
+static void normalize_newlines(char *text) {
+    char *r = text, *w = text;
+    while (*r) {
+        if (r[0] == '\r' && r[1] == '\n') {
+            *w++ = '\n';
+            r += 2;
+        } else if (*r == '\r') {
+            *w++ = '\n';
+            r++;
+        } else {
+            *w++ = *r++;
+        }
+    }
+    *w = 0;
+}
+
+static int cin_chardef_count(const char *text) {
+    int section = 0;
+    int entries = 0;
+    const char *p = text;
+    while (*p) {
+        const char *eol = strchr(p, '\n');
+        size_t len = eol ? (size_t)(eol - p) : strlen(p);
+        char line[1024];
+        if (len >= sizeof(line)) len = sizeof(line) - 1;
+        memcpy(line, p, len);
+        line[len] = 0;
+        char *s = line;
+        while (*s == ' ' || *s == '\t') s++;
+        if (section == 0) {
+            if (*s && *s != '#') {
+                if (!strncasecmp(s, "%keyname", 8) && (s[8] == 0 || s[8] == ' ' || s[8] == '\t')) {
+                    const char *rest = s + 8;
+                    while (*rest == ' ' || *rest == '\t') rest++;
+                    if (!strncasecmp(rest, "begin", 5)) section = 1;
+                } else if (!strncasecmp(s, "%chardef", 8) && (s[8] == 0 || s[8] == ' ' || s[8] == '\t')) {
+                    const char *rest = s + 8;
+                    while (*rest == ' ' || *rest == '\t') rest++;
+                    if (!strncasecmp(rest, "begin", 5)) section = 2;
+                }
+            }
+        } else {
+            if (!strncasecmp(s, "%keyname", 8) || !strncasecmp(s, "%chardef", 8)) {
+                const char *rest = s + 8;
+                while (*rest == ' ' || *rest == '\t') rest++;
+                if (!strncasecmp(rest, "end", 3)) section = 0;
+            } else if (section == 2 && *s && *s != '#') {
+                const char *sp = s;
+                while (*sp && *sp != ' ' && *sp != '\t') sp++;
+                while (*sp == ' ' || *sp == '\t') sp++;
+                if (*sp) entries++;
+            }
+        }
+        if (!eol) break;
+        p = eol + 1;
+    }
+    return entries;
+}
+
+static void cin_header_defaults(const char *text, int *max_key, int *auto_compose, int *have_auto) {
+    *max_key = 0;
+    *auto_compose = 0;
+    *have_auto = 0;
+    const char *p = text;
+    while (*p) {
+        const char *eol = strchr(p, '\n');
+        size_t len = eol ? (size_t)(eol - p) : strlen(p);
+        char line[512];
+        if (len >= sizeof(line)) len = sizeof(line) - 1;
+        memcpy(line, p, len);
+        line[len] = 0;
+        char *s = line;
+        while (*s == ' ' || *s == '\t') s++;
+        if (!strncasecmp(s, "%chardef", 8) || !strncasecmp(s, "%keyname", 8)) break;
+        if (!strncasecmp(s, "%max_keystroke", 14)) {
+            int v = atoi(s + 14);
+            if (v >= 1 && v <= 100) *max_key = v;
+        } else if (!strncasecmp(s, "%auto_compose", 13)) {
+            const char *v = s + 13;
+            while (*v == ' ' || *v == '\t') v++;
+            *have_auto = 1;
+            *auto_compose = !strcasecmp(v, "true") || !strcmp(v, "1") || !strcasecmp(v, "yes");
+        }
+        if (!eol) break;
+        p = eol + 1;
+    }
+}
+
 int kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_t err_len) {
-    const char *base = strrchr(path, '/');
-    base = base ? base + 1 : path;
-    if (!strstr(base, ".cin") && !strstr(base, ".CIN")) {
-        KkAppearance appearance;
-        kk_linux_get_appearance(sess, &appearance);
-        snprintf(err, err_len, "%s", pick_ui_lang(appearance.ui_language, "請選擇 .cin 碼表檔案", "请选择 .cin 码表文件", "Choose a .cin table file"));
+    if (err && err_len) err[0] = 0;
+    if (!sess || !path || !path[0]) {
+        snprintf(err, err_len, "Source .cin file does not exist.");
         return -1;
     }
+    const char *base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    size_t blen = strlen(base);
+    if (blen < 4 || strcasecmp(base + blen - 4, ".cin") != 0) {
+        snprintf(err, err_len, "File does not have a .cin extension.");
+        return -1;
+    }
+    FILE *in = fopen(path, "rb");
+    if (!in) {
+        snprintf(err, err_len, "Source .cin file does not exist.");
+        return -1;
+    }
+    if (fseek(in, 0, SEEK_END) != 0) {
+        fclose(in);
+        snprintf(err, err_len, "Unable to read .cin file.");
+        return -1;
+    }
+    long sz = ftell(in);
+    if (sz < 0 || fseek(in, 0, SEEK_SET) != 0) {
+        fclose(in);
+        snprintf(err, err_len, "Unable to read .cin file.");
+        return -1;
+    }
+    unsigned char *raw = (unsigned char *)malloc(sz > 0 ? (size_t)sz : 1);
+    size_t got = raw ? fread(raw, 1, (size_t)sz, in) : 0;
+    fclose(in);
+    if (!raw || got != (size_t)sz) {
+        free(raw);
+        snprintf(err, err_len, "Unable to read .cin file.");
+        return -1;
+    }
+    char *decoded = decode_cin_bytes(raw, got, err, err_len);
+    free(raw);
+    if (!decoded) return -1;
+    normalize_newlines(decoded);
+    if (cin_chardef_count(decoded) <= 0) {
+        free(decoded);
+        snprintf(err, err_len, "No valid %%chardef entries found in .cin table.");
+        return -1;
+    }
+
     char dest_dir[4200];
     snprintf(dest_dir, sizeof(dest_dir), "%s/DataTables/Generic", sess->user_dir);
     mkdir_p(dest_dir);
     char dest[4400];
     snprintf(dest, sizeof(dest), "%s/%s", dest_dir, base);
-
-    FILE *in = fopen(path, "rb");
-    if (!in) {
-        KkAppearance appearance;
-        kk_linux_get_appearance(sess, &appearance);
-        snprintf(err, err_len, pick_ui_lang(appearance.ui_language, "無法讀取 %s", "无法读取 %s", "Unable to read %s"), path);
-        return -1;
-    }
     FILE *out = fopen(dest, "wb");
     if (!out) {
-        fclose(in);
-        KkAppearance appearance;
-        kk_linux_get_appearance(sess, &appearance);
-        snprintf(err, err_len, pick_ui_lang(appearance.ui_language, "無法寫入 %s", "无法写入 %s", "Unable to write %s"), dest);
+        free(decoded);
+        snprintf(err, err_len, "Unable to write imported .cin table.");
         return -1;
     }
-    char buf[8192];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
-        fwrite(buf, 1, n, out);
-    }
-    fclose(in);
+    fputs(decoded, out);
     fclose(out);
+
+    char module_id[280];
+    snprintf(module_id, sizeof(module_id), "Generic-");
+    size_t o = strlen(module_id);
+    for (const char *p = base; *p && o + 1 < sizeof(module_id); p++) {
+        module_id[o++] = (*p == '.') ? '-' : *p;
+    }
+    module_id[o] = 0;
+
+    KkPlist *g = kk_linux_plist_open(sess, NULL);
+    if (g) {
+        char **sup = NULL;
+        int sn = 0;
+        kk_linux_plist_get_array(g, "ModulesSuppressedFromUI", &sup, &sn);
+        char *keep[64];
+        int kn = 0;
+        int changed = 0;
+        for (int i = 0; i < sn && kn < 64; i++) {
+            if (sup[i] && !strcasecmp(sup[i], module_id)) {
+                changed = 1;
+                continue;
+            }
+            keep[kn++] = sup[i];
+        }
+        if (changed) {
+            kk_linux_plist_set_array(g, "ModulesSuppressedFromUI", keep, kn);
+            kk_linux_plist_write(g);
+        }
+        kk_linux_string_list_free(sup, sn);
+        kk_linux_plist_close(g);
+    }
+
+    char plist_path[4400];
+    kk_linux_plist_path(sess, module_id, plist_path, sizeof(plist_path));
+    if (access(plist_path, F_OK) != 0) {
+        int max_key = 0, auto_compose = 0, have_auto = 0;
+        cin_header_defaults(decoded, &max_key, &auto_compose, &have_auto);
+        KkPlist *gp = kk_linux_plist_open(sess, module_id);
+        if (gp) {
+            char num[16];
+            snprintf(num, sizeof(num), "%d", max_key > 0 ? max_key : 20);
+            kk_linux_plist_set(gp, "MaximumRadicalLength", num);
+            kk_linux_plist_set_bool(gp, "ShouldCommitAtMaximumRadicalLength", 0);
+            kk_linux_plist_set_bool(gp, "UseDynamicFrequency", 1);
+            kk_linux_plist_set_bool(gp, "ClearReadingBufferAtCompositionError", 0);
+            kk_linux_plist_set_bool(gp, "ComposeWhileTyping", have_auto ? auto_compose : 0);
+            kk_linux_plist_set_bool(gp, "UseSpaceAsFirstCandidateSelectionKey", 0);
+            kk_linux_plist_set_bool(gp, "ShiftKeyAlwaysCommitUppercaseCharacters", 0);
+            kk_linux_plist_set(gp, "MatchOneChar", "?");
+            kk_linux_plist_set(gp, "MatchZeroOrMoreChar", "*");
+            kk_linux_plist_write(gp);
+            kk_linux_plist_close(gp);
+        }
+    }
+    free(decoded);
     kk_runtime_check_reload(sess->runtime, 1, 1);
     return 0;
 }

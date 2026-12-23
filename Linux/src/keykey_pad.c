@@ -3,6 +3,7 @@
 #include "keykey_ui.h"
 
 #include <gtk/gtk.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -64,6 +65,12 @@ static void show_preedit(PadApp *app, const KkSnapshot *snap) {
     GtkTextTagTable *tags = gtk_text_buffer_get_tag_table(buf);
     GtkTextTag *single = gtk_text_tag_table_lookup(tags, "kk-preedit");
     GtkTextTag *thick = gtk_text_tag_table_lookup(tags, "kk-preedit-hl");
+    GtkTextTag *reading = gtk_text_tag_table_lookup(tags, "kk-preedit-reading");
+    unsigned hr = 0x33, hg = 0x66, hb = 0xcc;
+    kk_linux_parse_candidate_color(appearance.highlight_color, &hr, &hg, &hb);
+    char bg[16];
+    snprintf(bg, sizeof(bg), "#%02X%02X%02X", hr, hg, hb);
+    if (thick) g_object_set(thick, "background", bg, "foreground", "#ffffff", NULL);
     gtk_text_buffer_insert_with_tags(buf, &end, snap->composing_text, -1, single, NULL);
     guint len = (guint)g_utf8_strlen(snap->composing_text, -1);
     app->preedit_chars = (int)len;
@@ -90,7 +97,7 @@ static void show_preedit(PadApp *app, const KkSnapshot *snap) {
             b = a;
             gtk_text_iter_forward_chars(&a, (gint)start);
             gtk_text_iter_forward_chars(&b, (gint)stop);
-            gtk_text_buffer_apply_tag(buf, thick, &a, &b);
+            gtk_text_buffer_apply_tag(buf, reading ? reading : single, &a, &b);
         }
     }
 }
@@ -369,9 +376,12 @@ int main(int argc, char **argv) {
         GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app.text_view));
         gtk_text_buffer_create_tag(buf, "kk-preedit", "underline", PANGO_UNDERLINE_SINGLE, NULL);
         gtk_text_buffer_create_tag(buf, "kk-preedit-hl",
-                                   "underline", PANGO_UNDERLINE_SINGLE,
+                                   "underline", PANGO_UNDERLINE_DOUBLE,
                                    "background", "#3366cc",
                                    "foreground", "#ffffff",
+                                   NULL);
+        gtk_text_buffer_create_tag(buf, "kk-preedit-reading",
+                                   "underline", PANGO_UNDERLINE_DOUBLE,
                                    NULL);
         GtkTextIter end;
         gtk_text_buffer_get_end_iter(buf, &end);

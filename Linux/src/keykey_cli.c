@@ -89,6 +89,7 @@ int main(int argc, char **argv) {
         char *around[1] = { "AssociatedPhrase" };
         kk_linux_plist_set_array(g, "ActivatedAroundFilters", around, 1);
         kk_linux_plist_set_bool(g, "IgnoreShiftAsAlphanumericModeToggleKey", 0);
+        kk_linux_plist_set_bool(g, "EnablesCapsLockAsAlphanumericModeToggle", 0);
         kk_linux_plist_write(g);
         kk_linux_plist_close(g);
         kk_linux_reload(&sess);
@@ -165,6 +166,49 @@ int main(int argc, char **argv) {
             kk_snapshot_free(&snap);
             kk_linux_session_close(&sess);
             return 1;
+        }
+        kk_linux_set_primary_im(&sess, "SmartMandarin");
+        kk_session_clear(sess.session);
+        kk_session_activate(sess.session, sess.runtime);
+        sess.alphanumeric = 0;
+        sess.full_width = 0;
+        kk_linux_handle_key_ex(&sess, '1', 10, 1, 0, &snap);
+        if (!snap.composing_text || !strstr(snap.composing_text, "！")) {
+            fprintf(stderr, "parity-selftest: Shift+1 did not compose ！ (got %s)\n",
+                    snap.composing_text ? snap.composing_text : "");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        {
+            char bad_path[] = "/tmp/keykey-bad-XXXXXX.cin";
+            int fd = mkstemps(bad_path, 4);
+            if (fd < 0) {
+                fprintf(stderr, "parity-selftest: cannot create invalid cin\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            const char *bad = "%ename Bad\n%chardef begin\n%chardef end\n";
+            if (write(fd, bad, strlen(bad)) < 0) {
+                close(fd);
+                unlink(bad_path);
+                fprintf(stderr, "parity-selftest: cannot write invalid cin\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            close(fd);
+            char err[256] = {0};
+            if (kk_linux_import_cin(&sess, bad_path, err, sizeof(err)) == 0 ||
+                !strstr(err, "No valid %chardef entries found")) {
+                fprintf(stderr, "parity-selftest: invalid cin was not rejected (%s)\n", err);
+                unlink(bad_path);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            unlink(bad_path);
         }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);

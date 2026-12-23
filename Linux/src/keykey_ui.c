@@ -1720,8 +1720,16 @@ void kk_ui_dismiss_tooltip(KkUiHost *ui) {
 }
 
 void kk_ui_toast(KkUiHost *ui, const char *text) {
-    if (!ui || !ui->appearance.show_notify_window) return;
-    snprintf(ui->toast_text, sizeof(ui->toast_text), "%s", text ? text : "");
+    if (!ui || !ui->appearance.show_notify_window || !ui->focused) return;
+    const char *src = text ? text : "";
+    while (*src == ' ' || *src == '\t' || *src == '\n' || *src == '\r') src++;
+    snprintf(ui->toast_text, sizeof(ui->toast_text), "%s", src);
+    size_t n = strlen(ui->toast_text);
+    while (n > 0 && (ui->toast_text[n - 1] == ' ' || ui->toast_text[n - 1] == '\t' ||
+                     ui->toast_text[n - 1] == '\n' || ui->toast_text[n - 1] == '\r')) {
+        ui->toast_text[--n] = 0;
+    }
+    if (!ui->toast_text[0]) return;
     size_bubble_ex(ui, ui->toast, ui->toast_area, ui->toast_text, 0);
     place_toast(ui);
     gtk_widget_show_all(ui->toast);
