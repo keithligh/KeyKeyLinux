@@ -1,7 +1,10 @@
 /* KeyKey IBus engine for Ubuntu. Offline; talks only to the local IBus daemon. */
 #include "keykey_linux.h"
+#include "keykey_ui.h"
 
+#include <gtk/gtk.h>
 #include <ibus.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define KEYKEY_TYPE_ENGINE (keykey_engine_get_type())
@@ -9,6 +12,7 @@
 typedef struct _KeyKeyEngine {
     IBusEngine parent;
     KkLinuxSession sess;
+    KkUiHost *ui;
     int ready;
 } KeyKeyEngine;
 
@@ -19,15 +23,19 @@ typedef struct _KeyKeyEngineClass {
 G_DEFINE_TYPE(KeyKeyEngine, keykey_engine, IBUS_TYPE_ENGINE)
 
 static IBusBus *g_bus = NULL;
+static KeyKeyEngine *g_active = NULL;
 
 static void apply_snapshot(KeyKeyEngine *engine, KkSnapshot *snap) {
     IBusEngine *ibus = IBUS_ENGINE(engine);
+    KkAppearance appearance;
+    kk_linux_get_appearance(&engine->sess, &appearance);
+
     if (snap->committed_text && snap->committed_text[0]) {
         IBusText *text = ibus_text_new_from_string(snap->committed_text);
         ibus_engine_commit_text(ibus, text);
     }
 
-    if (snap->composing_text && snap->composing_text[0]) {
+    if (!appearance.use_floating_input_buffer && snap->composing_text && snap->composing_text[0]) {
         IBusText *preedit = ibus_text_new_from_string(snap->composing_text);
         ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0,
                                    (guint)g_utf8_strlen(snap->composing_text, -1));
@@ -36,26 +44,107 @@ static void apply_snapshot(KeyKeyEngine *engine, KkSnapshot *snap) {
         ibus_engine_hide_preedit_text(ibus);
     }
 
-    if (snap->candidate_visible && snap->candidate_count > 0) {
-        guint page_size = snap->candidates_per_page ? snap->candidates_per_page : 10;
-        if (page_size > 16) {
-            page_size = 16;
-        }
-        IBusLookupTable *table = ibus_lookup_table_new(page_size, snap->highlighted_candidate_index, TRUE, TRUE);
-        for (uint32_t i = 0; i < snap->candidate_count; i++) {
-            ibus_lookup_table_append_candidate(table, ibus_text_new_from_string(snap->candidates[i]));
-        }
-        ibus_engine_update_lookup_table(ibus, table, TRUE);
-        ibus_engine_show_lookup_table(ibus);
-    } else {
-        ibus_engine_hide_lookup_table(ibus);
-    }
+    /* KeyKey draws its own candidate panel. Hide the generic IBus lookup table. */
+    ibus_engine_hide_lookup_table(ibus);
+    ibus_engine_hide_auxiliary_text(ibus);
 
-    if (snap->tool_tip_text && snap->tool_tip_text[0]) {
-        ibus_engine_update_auxiliary_text(ibus, ibus_text_new_from_string(snap->tool_tip_text), TRUE);
-    } else {
-        ibus_engine_hide_auxiliary_text(ibus);
+    if (engine->ui) {
+        kk_ui_set_caret(engine->ui, ibus->cursor_area.x, ibus->cursor_area.y,
+                        ibus->cursor_area.width, ibus->cursor_area.height);
+        kk_ui_apply_snapshot(engine->ui, snap);
     }
+}
+
+static void ui_cycle(void *user) {
+    KeyKeyEngine *engine = (KeyKeyEngine *)user;
+    kk_linux_cycle_im(&engine->sess);
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    kk_linux_snapshot(&engine->sess, 1, &snap);
+    snap.state_changed = 1;
+    apply_snapshot(engine, &snap);
+    kk_snapshot_free(&snap);
+}
+static void ui_alpha(void *user) {
+    KeyKeyEngine *engine = (KeyKeyEngine *)user;
+    kk_linux_toggle_alphanumeric(&engine->sess);
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    snap.state_changed = 1;
+    apply_snapshot(engine, &snap);
+    kk_snapshot_free(&snap);
+}
+static void ui_width(void *user) {
+    KeyKeyEngine *engine = (KeyKeyEngine *)user;
+    kk_linux_toggle_full_width(&engine->sess);
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    snap.state_changed = 1;
+    apply_snapshot(engine, &snap);
+    kk_snapshot_free(&snap);
+}
+static void ui_simp(void *user) {
+    KeyKeyEngine *engine = (KeyKeyEngine *)user;
+    kk_linux_toggle_sc(&engine->sess);
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    snap.state_changed = 1;
+    apply_snapshot(engine, &snap);
+    kk_snapshot_free(&snap);
+}
+static void ui_select(void *user, uint32_t idx) {
+    KeyKeyEngine *engine = (KeyKeyEngine *)user;
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    kk_linux_select_candidate(&engine->sess, idx, &snap);
+    apply_snapshot(engine, &snap);
+    kk_snapshot_free(&snap);
+}
+static void ui_page(void *user, int next) {
+    KeyKeyEngine *engine = (KeyKeyEngine *)user;
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    kk_linux_change_page(&engine->sess, next, &snap);
+    apply_snapshot(engine, &snap);
+    kk_snapshot_free(&snap);
+}
+static void ui_commit(void *user, const char *text) {
+    KeyKeyEngine *engine = (KeyKeyEngine *)user;
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    kk_linux_commit_text(&engine->sess, text, &snap);
+    apply_snapshot(engine, &snap);
+    kk_snapshot_free(&snap);
+}
+static void ui_prefs(void *user) {
+    (void)user;
+    g_spawn_command_line_async("keykey-preferences", NULL);
+}
+static void ui_pad(void *user) {
+    (void)user;
+    g_spawn_command_line_async("keykey-pad", NULL);
+}
+
+static void ensure_ui(KeyKeyEngine *engine) {
+    if (engine->ui || !engine->ready) {
+        return;
+    }
+    if (!gtk_init_check(NULL, NULL)) {
+        return;
+    }
+    KkUiCallbacks cb = {
+        .cycle_im = ui_cycle,
+        .toggle_alpha = ui_alpha,
+        .toggle_width = ui_width,
+        .toggle_simplified = ui_simp,
+        .select_candidate = ui_select,
+        .change_page = ui_page,
+        .commit_text = ui_commit,
+        .open_prefs = ui_prefs,
+        .open_pad = ui_pad,
+        .user = engine
+    };
+    engine->ui = kk_ui_create(&engine->sess, &cb);
 }
 
 static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, guint keycode, guint state) {
@@ -64,6 +153,7 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
     if (!engine->ready) {
         return FALSE;
     }
+    ensure_ui(engine);
     int is_release = (state & IBUS_RELEASE_MASK) ? 1 : 0;
     KkSnapshot snap;
     kk_snapshot_init(&snap);
@@ -81,6 +171,12 @@ static void keykey_engine_focus_in(IBusEngine *ibus) {
     if (engine->ready) {
         kk_runtime_check_reload(engine->sess.runtime, 0, 0);
         kk_session_activate(engine->sess.session, engine->sess.runtime);
+        ensure_ui(engine);
+        g_active = engine;
+        if (engine->ui) {
+            kk_ui_refresh_appearance(engine->ui);
+            kk_ui_set_focused(engine->ui, 1);
+        }
     }
     IBUS_ENGINE_CLASS(keykey_engine_parent_class)->focus_in(ibus);
 }
@@ -98,6 +194,12 @@ static void keykey_engine_focus_out(IBusEngine *ibus) {
         kk_session_deactivate(engine->sess.session, engine->sess.runtime);
         ibus_engine_hide_preedit_text(ibus);
         ibus_engine_hide_lookup_table(ibus);
+        if (engine->ui) {
+            kk_ui_set_focused(engine->ui, 0);
+        }
+        if (g_active == engine) {
+            g_active = NULL;
+        }
     }
     IBUS_ENGINE_CLASS(keykey_engine_parent_class)->focus_out(ibus);
 }
@@ -108,6 +210,9 @@ static void keykey_engine_reset(IBusEngine *ibus) {
         kk_session_clear(engine->sess.session);
         ibus_engine_hide_preedit_text(ibus);
         ibus_engine_hide_lookup_table(ibus);
+        if (engine->ui) {
+            kk_ui_hide_transient(engine->ui);
+        }
     }
 }
 
@@ -119,7 +224,8 @@ static void keykey_engine_candidate_clicked(IBusEngine *ibus, guint index, guint
         return;
     }
     KkSnapshot snap;
-    kk_snapshot_decode(kk_session_select_candidate(engine->sess.session, engine->sess.runtime, index), &snap);
+    kk_snapshot_init(&snap);
+    kk_linux_select_candidate(&engine->sess, index, &snap);
     apply_snapshot(engine, &snap);
     kk_snapshot_free(&snap);
 }
@@ -130,7 +236,8 @@ static void keykey_engine_page_down(IBusEngine *ibus) {
         return;
     }
     KkSnapshot snap;
-    kk_snapshot_decode(kk_session_change_page(engine->sess.session, engine->sess.runtime, 1), &snap);
+    kk_snapshot_init(&snap);
+    kk_linux_change_page(&engine->sess, 1, &snap);
     apply_snapshot(engine, &snap);
     kk_snapshot_free(&snap);
 }
@@ -141,17 +248,23 @@ static void keykey_engine_page_up(IBusEngine *ibus) {
         return;
     }
     KkSnapshot snap;
-    kk_snapshot_decode(kk_session_change_page(engine->sess.session, engine->sess.runtime, 0), &snap);
+    kk_snapshot_init(&snap);
+    kk_linux_change_page(&engine->sess, 0, &snap);
     apply_snapshot(engine, &snap);
     kk_snapshot_free(&snap);
 }
 
 static void keykey_engine_init(KeyKeyEngine *engine) {
     engine->ready = kk_linux_session_open(&engine->sess, NULL, NULL) == 0;
+    engine->ui = NULL;
 }
 
 static void keykey_engine_finalize(GObject *object) {
     KeyKeyEngine *engine = (KeyKeyEngine *)object;
+    if (engine->ui) {
+        kk_ui_destroy(engine->ui);
+        engine->ui = NULL;
+    }
     if (engine->ready) {
         kk_linux_session_close(&engine->sess);
         engine->ready = 0;
@@ -174,6 +287,7 @@ static void keykey_engine_class_init(KeyKeyEngineClass *klass) {
 
 static void start_ibus(void) {
     ibus_init();
+    gtk_init_check(NULL, NULL);
     g_bus = ibus_bus_new();
     if (!ibus_bus_is_connected(g_bus)) {
         g_printerr("KeyKey: cannot connect to IBus daemon\n");

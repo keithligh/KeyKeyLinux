@@ -40,12 +40,49 @@ typedef struct {
 } KkImInfo;
 
 typedef struct {
+    int horizontal_candidate_panel;
+    char theme_mode[32];
+    int candidate_font_size;
+    int show_notify_window;
+    int ignore_shift_toggle;
+    int caps_lock_alphanumeric;
+    char initial_input_mode[32];
+    char chinese_converter_toggle_key[8];
+    char ui_language[16];
+    int toggle_im_with_ctrl_backslash;
+    char repeat_last_commit_text_key[8];
+    char one_key_trigger[8];
+    int play_sound_on_typing_error;
+    int show_floating_bar;
+    int floating_bar_mini_mode;
+    int floating_bar_pos_x;
+    int floating_bar_pos_y;
+    int transparent_status_bar;
+    int use_floating_input_buffer;
+    int keyboard_follow_cursor;
+    char highlight_color[16];
+    char background_color[16];
+    char text_color[16];
+    int last_symbol_table_page;
+} KkAppearance;
+
+typedef struct {
+    char name[128];
+    int is_button_list;
+    char **items;
+    char **labels;
+    uint32_t count;
+} KkSymbolCategory;
+
+typedef struct {
     KkRuntime *runtime;
     KkSession *session;
     char data_dir[4096];
     char user_dir[4096];
     int alphanumeric;
     int full_width;
+    int shift_down;
+    int shift_used;
 } KkLinuxSession;
 
 void kk_snapshot_init(KkSnapshot *snap);
@@ -68,10 +105,50 @@ void kk_linux_handle_key(KkLinuxSession *sess,
                          KkSnapshot *out);
 
 int  kk_linux_available_ims(KkLinuxSession *sess, KkImInfo *out, int max_out);
+int  kk_linux_list_ims(KkLinuxSession *sess, KkImInfo *out, int max_out, int include_suppressed);
 int  kk_linux_set_primary_im(KkLinuxSession *sess, const char *identifier);
 char *kk_linux_primary_im_localized(KkLinuxSession *sess);
 int  kk_linux_cycle_im(KkLinuxSession *sess);
 int  kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_t err_len);
+int  kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err, size_t err_len);
+
+int  kk_linux_get_appearance(KkLinuxSession *sess, KkAppearance *out);
+void kk_linux_reload(KkLinuxSession *sess);
+void kk_linux_snapshot(KkLinuxSession *sess, int handled, KkSnapshot *out);
+void kk_linux_select_candidate(KkLinuxSession *sess, uint32_t page_local_idx, KkSnapshot *out);
+void kk_linux_change_page(KkLinuxSession *sess, int next_page, KkSnapshot *out);
+void kk_linux_commit_text(KkLinuxSession *sess, const char *text, KkSnapshot *out);
+void kk_linux_repeat_last(KkLinuxSession *sess, KkSnapshot *out);
+int  kk_linux_toggle_sc(KkLinuxSession *sess);
+int  kk_linux_is_sc(KkLinuxSession *sess);
+void kk_linux_toggle_alphanumeric(KkLinuxSession *sess);
+void kk_linux_toggle_full_width(KkLinuxSession *sess);
+
+int  kk_linux_symbol_categories(KkLinuxSession *sess, KkSymbolCategory **out, int *count);
+void kk_linux_symbol_categories_free(KkSymbolCategory *cats, int count);
+
+void kk_linux_plist_path(KkLinuxSession *sess, const char *suffix, char *out, size_t out_len);
+KkPlist *kk_linux_plist_open(KkLinuxSession *sess, const char *suffix);
+char *kk_linux_plist_get(KkPlist *plist, const char *key, const char *fallback);
+int  kk_linux_plist_get_bool(KkPlist *plist, const char *key, int fallback);
+int  kk_linux_plist_get_int(KkPlist *plist, const char *key, int fallback);
+void kk_linux_plist_set(KkPlist *plist, const char *key, const char *value);
+void kk_linux_plist_set_bool(KkPlist *plist, const char *key, int value);
+int  kk_linux_plist_get_array(KkPlist *plist, const char *key, char ***out, int *count);
+void kk_linux_plist_set_array(KkPlist *plist, const char *key, char **vals, int count);
+int  kk_linux_plist_write(KkPlist *plist);
+void kk_linux_plist_close(KkPlist *plist);
+void kk_linux_string_list_free(char **vals, int count);
+
+void kk_linux_phrase_db_path(KkLinuxSession *sess, char *out, size_t out_len);
+int  kk_linux_phrase_count(KkLinuxSession *sess);
+int  kk_linux_phrase_row(KkLinuxSession *sess, int index, char **phrase, char **reading);
+int  kk_linux_phrase_add(KkLinuxSession *sess, const char *phrase, const char *reading);
+int  kk_linux_phrase_delete(KkLinuxSession *sess, int index);
+int  kk_linux_exclusion_count(KkLinuxSession *sess);
+int  kk_linux_exclusion_row(KkLinuxSession *sess, int index, char **phrase, char **reading);
+int  kk_linux_exclusion_add(KkLinuxSession *sess, const char *phrase, const char *reading);
+int  kk_linux_exclusion_remove(KkLinuxSession *sess, const char *phrase, const char *reading);
 
 #ifdef __cplusplus
 }

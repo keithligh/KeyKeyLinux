@@ -3,6 +3,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <strings.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +46,7 @@ enum {
 
 enum {
     ST_SHIFT = 1 << 0,
+    ST_LOCK = 1 << 1,
     ST_CTRL = 1 << 2,
     ST_ALT = 1 << 3,
     ST_SUPER = 1 << 26,
@@ -343,6 +345,11 @@ int kk_linux_session_open(KkLinuxSession *sess, const char *data_dir, const char
     }
     sess->session = kk_session_create();
     kk_session_activate(sess->session, sess->runtime);
+    KkAppearance appearance;
+    if (kk_linux_get_appearance(sess, &appearance) == 0 &&
+        !strcmp(appearance.initial_input_mode, "English")) {
+        sess->alphanumeric = 1;
+    }
     return 0;
 }
 
@@ -439,6 +446,25 @@ static void to_fullwidth_ascii(const char *in, char *out, size_t out_len) {
     out[o] = '\0';
 }
 
+static int key_matches_shortcut(uint32_t keyval, const char *configured) {
+    if (!configured || !configured[0]) {
+        return 0;
+    }
+    char want = configured[0];
+    if (want >= 'a' && want <= 'z') {
+        want = (char)(want - 'a' + 'A');
+    }
+    char got = 0;
+    if (keyval >= 'a' && keyval <= 'z') {
+        got = (char)(keyval - 'a' + 'A');
+    } else if (keyval >= 'A' && keyval <= 'Z') {
+        got = (char)keyval;
+    } else if (keyval == (uint32_t)configured[0]) {
+        return 1;
+    }
+    return got && got == want;
+}
+
 void kk_linux_handle_key(KkLinuxSession *sess,
                          uint32_t keyval,
                          uint32_t state,
@@ -446,8 +472,37 @@ void kk_linux_handle_key(KkLinuxSession *sess,
                          KkSnapshot *out) {
     kk_snapshot_free(out);
     kk_snapshot_init(out);
-    if (!sess || !sess->session || !sess->runtime || is_release || is_modifier_key(keyval)) {
+    if (!sess || !sess->session || !sess->runtime) {
         return;
+    }
+
+    KkAppearance appearance;
+    kk_linux_get_appearance(sess, &appearance);
+    if (appearance.caps_lock_alphanumeric) {
+        sess->alphanumeric = (state & ST_LOCK) ? 1 : 0;
+    }
+
+    if (keyval == XK_SHIFT_L || keyval == XK_SHIFT_R) {
+        if (!is_release) {
+            sess->shift_down = 1;
+            sess->shift_used = 0;
+        } else if (sess->shift_down && !sess->shift_used && !appearance.ignore_shift_toggle &&
+                   !appearance.caps_lock_alphanumeric) {
+            sess->alphanumeric = !sess->alphanumeric;
+            out->handled = 1;
+            out->state_changed = 1;
+            sess->shift_down = 0;
+        } else {
+            sess->shift_down = 0;
+        }
+        return;
+    }
+
+    if (is_release || is_modifier_key(keyval)) {
+        return;
+    }
+    if (sess->shift_down) {
+        sess->shift_used = 1;
     }
 
     int shift = (state & ST_SHIFT) != 0;
@@ -471,7 +526,7 @@ void kk_linux_handle_key(KkLinuxSession *sess,
         return;
     }
 
-    if ((keyval == '\\' || keyval == '|') && ctrl && !alt) {
+    if ((keyval == '\\' || keyval == '|') && ctrl && !alt && appearance.toggle_im_with_ctrl_backslash) {
         char *name = kk_bytes_to_cstr(kk_runtime_cycle_next_im(sess->runtime));
         free(name);
         kk_snapshot_decode(kk_session_snapshot(sess->session, sess->runtime, 1), out);
@@ -488,6 +543,19 @@ void kk_linux_handle_key(KkLinuxSession *sess,
     if (keyval == '.' && ctrl && alt) {
         out->handled = 1;
         out->open_symbol_window = 1;
+        return;
+    }
+
+    if (ctrl && alt && key_matches_shortcut(keyval, appearance.chinese_converter_toggle_key)) {
+        kk_runtime_toggle_sc(sess->runtime);
+        kk_snapshot_decode(kk_session_snapshot(sess->session, sess->runtime, 1), out);
+        out->handled = 1;
+        out->state_changed = 1;
+        return;
+    }
+    if (ctrl && alt && key_matches_shortcut(keyval, appearance.repeat_last_commit_text_key)) {
+        kk_linux_repeat_last(sess, out);
+        out->handled = 1;
         return;
     }
 
@@ -545,7 +613,7 @@ void kk_linux_handle_key(KkLinuxSession *sess,
     }
 }
 
-int kk_linux_available_ims(KkLinuxSession *sess, KkImInfo *out, int max_out) {
+int kk_linux_list_ims(KkLinuxSession *sess, KkImInfo *out, int max_out, int include_suppressed) {
     KkBytes bytes = kk_runtime_available_ims(sess->runtime);
     if (!bytes.ptr || bytes.len < 4) {
         kk_bytes_free(bytes);
@@ -560,10 +628,10 @@ int kk_linux_available_ims(KkLinuxSession *sess, KkImInfo *out, int max_out) {
         char *name = wire_str(&w);
         uint8_t suppressed = 0;
         wire_u8(&w, &suppressed);
-        if (!suppressed) {
+        if (include_suppressed || !suppressed) {
             snprintf(out[n].identifier, sizeof(out[n].identifier), "%s", id);
             snprintf(out[n].localized_name, sizeof(out[n].localized_name), "%s", name);
-            out[n].suppressed = 0;
+            out[n].suppressed = suppressed != 0;
             n++;
         }
         free(id);
@@ -571,6 +639,10 @@ int kk_linux_available_ims(KkLinuxSession *sess, KkImInfo *out, int max_out) {
     }
     kk_bytes_free(bytes);
     return n;
+}
+
+int kk_linux_available_ims(KkLinuxSession *sess, KkImInfo *out, int max_out) {
+    return kk_linux_list_ims(sess, out, max_out, 0);
 }
 
 int kk_linux_set_primary_im(KkLinuxSession *sess, const char *identifier) {
@@ -621,4 +693,430 @@ int kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_
     fclose(out);
     kk_runtime_check_reload(sess->runtime, 1, 1);
     return 0;
+}
+
+int kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err, size_t err_len) {
+    if (!identifier || strncmp(identifier, "Generic-", 8) != 0) {
+        snprintf(err, err_len, "只能移除自訂 .cin 碼表");
+        return -1;
+    }
+    const char *built_in[] = {
+        "Generic-Relaxhk-cin", "Generic-NewYale-cin", "Generic-simplex-cin",
+        "Generic-cj-cin", "Generic-simplex5-hk-cin", "Generic-cj5-hk-cin",
+        "Generic-stroke5-cin", NULL
+    };
+    for (int i = 0; built_in[i]; i++) {
+        if (!strcmp(identifier, built_in[i])) {
+            snprintf(err, err_len, "內建碼表不能移除");
+            return -1;
+        }
+    }
+    char path[4400];
+    /* Identifier is Generic-<file-with-dots-as-dashes>. Recover a best-effort filename. */
+    char name[256];
+    snprintf(name, sizeof(name), "%s", identifier + 8);
+    size_t n = strlen(name);
+    if (n > 4 && !strcmp(name + n - 4, "-cin")) {
+        name[n - 4] = '\0';
+        for (char *p = name; *p; p++) {
+            if (*p == '-') {
+                *p = '.';
+            }
+        }
+        snprintf(path, sizeof(path), "%s/DataTables/Generic/%s.cin", sess->user_dir, name);
+    } else {
+        snprintf(path, sizeof(path), "%s/DataTables/Generic/%s", sess->user_dir, identifier + 8);
+    }
+    if (unlink(path) != 0) {
+        snprintf(err, err_len, "無法移除 %s", path);
+        return -1;
+    }
+    kk_runtime_check_reload(sess->runtime, 1, 1);
+    return 0;
+}
+
+static int appearance_u8(Wire *w, int *out) {
+    uint8_t b = 0;
+    if (!wire_u8(w, &b)) {
+        return 0;
+    }
+    *out = b != 0;
+    return 1;
+}
+
+static int appearance_str(Wire *w, char *out, size_t out_len) {
+    char *s = wire_str(w);
+    snprintf(out, out_len, "%s", s ? s : "");
+    free(s);
+    return 1;
+}
+
+static int appearance_i32(Wire *w, int *out) {
+    uint32_t v = 0;
+    if (!wire_u32(w, &v)) {
+        return 0;
+    }
+    *out = (int)v;
+    return 1;
+}
+
+int kk_linux_get_appearance(KkLinuxSession *sess, KkAppearance *out) {
+    memset(out, 0, sizeof(*out));
+    out->candidate_font_size = 14;
+    snprintf(out->theme_mode, sizeof(out->theme_mode), "Auto");
+    snprintf(out->initial_input_mode, sizeof(out->initial_input_mode), "Chinese");
+    snprintf(out->ui_language, sizeof(out->ui_language), "zh_HK");
+    out->ignore_shift_toggle = 1;
+    out->toggle_im_with_ctrl_backslash = 1;
+    out->show_floating_bar = 1;
+    out->keyboard_follow_cursor = 1;
+    out->play_sound_on_typing_error = 1;
+    out->floating_bar_pos_x = -1;
+    out->floating_bar_pos_y = -1;
+    if (!sess || !sess->runtime) {
+        return -1;
+    }
+    KkBytes bytes = kk_runtime_get_appearance(sess->runtime);
+    if (!bytes.ptr || bytes.len == 0) {
+        kk_bytes_free(bytes);
+        return -1;
+    }
+    Wire w = { bytes.ptr, bytes.len, 0 };
+    appearance_u8(&w, &out->horizontal_candidate_panel);
+    appearance_str(&w, out->theme_mode, sizeof(out->theme_mode));
+    uint32_t font = 14;
+    wire_u32(&w, &font);
+    out->candidate_font_size = (int)font;
+    appearance_u8(&w, &out->show_notify_window);
+    appearance_u8(&w, &out->ignore_shift_toggle);
+    appearance_u8(&w, &out->caps_lock_alphanumeric);
+    appearance_str(&w, out->initial_input_mode, sizeof(out->initial_input_mode));
+    appearance_str(&w, out->chinese_converter_toggle_key, sizeof(out->chinese_converter_toggle_key));
+    appearance_str(&w, out->ui_language, sizeof(out->ui_language));
+    appearance_u8(&w, &out->toggle_im_with_ctrl_backslash);
+    appearance_str(&w, out->repeat_last_commit_text_key, sizeof(out->repeat_last_commit_text_key));
+    appearance_str(&w, out->one_key_trigger, sizeof(out->one_key_trigger));
+    appearance_u8(&w, &out->play_sound_on_typing_error);
+    appearance_u8(&w, &out->show_floating_bar);
+    appearance_u8(&w, &out->floating_bar_mini_mode);
+    appearance_i32(&w, &out->floating_bar_pos_x);
+    appearance_i32(&w, &out->floating_bar_pos_y);
+    appearance_u8(&w, &out->transparent_status_bar);
+    appearance_u8(&w, &out->use_floating_input_buffer);
+    appearance_u8(&w, &out->keyboard_follow_cursor);
+    appearance_str(&w, out->highlight_color, sizeof(out->highlight_color));
+    appearance_str(&w, out->background_color, sizeof(out->background_color));
+    appearance_str(&w, out->text_color, sizeof(out->text_color));
+    appearance_i32(&w, &out->last_symbol_table_page);
+    kk_bytes_free(bytes);
+    return 0;
+}
+
+void kk_linux_reload(KkLinuxSession *sess) {
+    if (sess && sess->runtime) {
+        kk_runtime_check_reload(sess->runtime, 1, 1);
+    }
+}
+
+void kk_linux_snapshot(KkLinuxSession *sess, int handled, KkSnapshot *out) {
+    kk_snapshot_decode(kk_session_snapshot(sess->session, sess->runtime, handled), out);
+}
+
+void kk_linux_select_candidate(KkLinuxSession *sess, uint32_t page_local_idx, KkSnapshot *out) {
+    kk_snapshot_decode(kk_session_select_candidate(sess->session, sess->runtime, page_local_idx), out);
+}
+
+void kk_linux_change_page(KkLinuxSession *sess, int next_page, KkSnapshot *out) {
+    kk_snapshot_decode(kk_session_change_page(sess->session, sess->runtime, next_page), out);
+}
+
+void kk_linux_commit_text(KkLinuxSession *sess, const char *text, KkSnapshot *out) {
+    const char *src = text ? text : "";
+    kk_snapshot_decode(
+        kk_session_commit_direct(sess->session, sess->runtime, (const uint8_t *)src, strlen(src)),
+        out);
+}
+
+void kk_linux_repeat_last(KkLinuxSession *sess, KkSnapshot *out) {
+    kk_snapshot_decode(kk_session_repeat_last_commit(sess->session, sess->runtime), out);
+}
+
+int kk_linux_toggle_sc(KkLinuxSession *sess) {
+    return kk_runtime_toggle_sc(sess->runtime);
+}
+
+int kk_linux_is_sc(KkLinuxSession *sess) {
+    return kk_runtime_is_sc_enabled(sess->runtime);
+}
+
+void kk_linux_toggle_alphanumeric(KkLinuxSession *sess) {
+    sess->alphanumeric = !sess->alphanumeric;
+}
+
+void kk_linux_toggle_full_width(KkLinuxSession *sess) {
+    sess->full_width = !sess->full_width;
+}
+
+int kk_linux_symbol_categories(KkLinuxSession *sess, KkSymbolCategory **out, int *count) {
+    *out = NULL;
+    *count = 0;
+    KkBytes bytes = kk_runtime_symbol_categories(sess->runtime);
+    if (!bytes.ptr || bytes.len < 4) {
+        kk_bytes_free(bytes);
+        return 0;
+    }
+    Wire w = { bytes.ptr, bytes.len, 0 };
+    uint32_t n = 0;
+    wire_u32(&w, &n);
+    KkSymbolCategory *cats = (KkSymbolCategory *)calloc(n ? n : 1, sizeof(KkSymbolCategory));
+    for (uint32_t i = 0; i < n; i++) {
+        char *name = wire_str(&w);
+        uint8_t buttons = 0;
+        wire_u8(&w, &buttons);
+        uint32_t items = 0;
+        wire_u32(&w, &items);
+        snprintf(cats[i].name, sizeof(cats[i].name), "%s", name);
+        free(name);
+        cats[i].is_button_list = buttons != 0;
+        cats[i].count = items;
+        cats[i].items = (char **)calloc(items ? items : 1, sizeof(char *));
+        cats[i].labels = (char **)calloc(items ? items : 1, sizeof(char *));
+        for (uint32_t j = 0; j < items; j++) {
+            cats[i].items[j] = wire_str(&w);
+            cats[i].labels[j] = wire_str(&w);
+        }
+    }
+    kk_bytes_free(bytes);
+    *out = cats;
+    *count = (int)n;
+    return (int)n;
+}
+
+void kk_linux_symbol_categories_free(KkSymbolCategory *cats, int count) {
+    if (!cats) {
+        return;
+    }
+    for (int i = 0; i < count; i++) {
+        for (uint32_t j = 0; j < cats[i].count; j++) {
+            free(cats[i].items[j]);
+            free(cats[i].labels[j]);
+        }
+        free(cats[i].items);
+        free(cats[i].labels);
+    }
+    free(cats);
+}
+
+void kk_linux_plist_path(KkLinuxSession *sess, const char *suffix, char *out, size_t out_len) {
+    if (suffix && suffix[0]) {
+        snprintf(out, out_len, "%s/com.keykeywin.KeyKey.%s.plist", sess->user_dir, suffix);
+    } else {
+        snprintf(out, out_len, "%s/com.keykeywin.KeyKey.plist", sess->user_dir);
+    }
+}
+
+KkPlist *kk_linux_plist_open(KkLinuxSession *sess, const char *suffix) {
+    char path[4200];
+    kk_linux_plist_path(sess, suffix, path, sizeof(path));
+    mkdir_p(sess->user_dir);
+    return kk_plist_open((const uint8_t *)path, strlen(path), 1);
+}
+
+char *kk_linux_plist_get(KkPlist *plist, const char *key, const char *fallback) {
+    if (!plist) {
+        return strdup(fallback ? fallback : "");
+    }
+    KkBytes bytes = kk_plist_get_string(plist, (const uint8_t *)key, strlen(key));
+    if (!bytes.ptr || bytes.len == 0) {
+        kk_bytes_free(bytes);
+        return strdup(fallback ? fallback : "");
+    }
+    return kk_bytes_to_cstr(bytes);
+}
+
+int kk_linux_plist_get_bool(KkPlist *plist, const char *key, int fallback) {
+    char *v = kk_linux_plist_get(plist, key, NULL);
+    int out = fallback;
+    if (v && v[0]) {
+        out = !strcasecmp(v, "true") || !strcmp(v, "1");
+    }
+    free(v);
+    return out;
+}
+
+int kk_linux_plist_get_int(KkPlist *plist, const char *key, int fallback) {
+    char *v = kk_linux_plist_get(plist, key, NULL);
+    int out = fallback;
+    if (v && v[0]) {
+        out = atoi(v);
+    }
+    free(v);
+    return out;
+}
+
+void kk_linux_plist_set(KkPlist *plist, const char *key, const char *value) {
+    if (!plist || !key) {
+        return;
+    }
+    const char *v = value ? value : "";
+    kk_plist_set_string(plist, (const uint8_t *)key, strlen(key), (const uint8_t *)v, strlen(v));
+}
+
+void kk_linux_plist_set_bool(KkPlist *plist, const char *key, int value) {
+    kk_linux_plist_set(plist, key, value ? "true" : "false");
+}
+
+int kk_linux_plist_get_array(KkPlist *plist, const char *key, char ***out, int *count) {
+    *out = NULL;
+    *count = 0;
+    if (!plist) {
+        return 0;
+    }
+    KkBytes bytes = kk_plist_get_string_array(plist, (const uint8_t *)key, strlen(key));
+    if (!bytes.ptr || bytes.len < 4) {
+        kk_bytes_free(bytes);
+        return 0;
+    }
+    Wire w = { bytes.ptr, bytes.len, 0 };
+    uint32_t n = 0;
+    wire_u32(&w, &n);
+    char **vals = (char **)calloc(n ? n : 1, sizeof(char *));
+    for (uint32_t i = 0; i < n; i++) {
+        vals[i] = wire_str(&w);
+    }
+    kk_bytes_free(bytes);
+    *out = vals;
+    *count = (int)n;
+    return (int)n;
+}
+
+void kk_linux_plist_set_array(KkPlist *plist, const char *key, char **vals, int count) {
+    if (!plist || !key) {
+        return;
+    }
+    size_t cap = 4;
+    for (int i = 0; i < count; i++) {
+        cap += 4 + strlen(vals[i] ? vals[i] : "");
+    }
+    uint8_t *wire = (uint8_t *)malloc(cap);
+    size_t pos = 0;
+    uint32_t n = (uint32_t)count;
+    wire[pos++] = (uint8_t)(n & 0xff);
+    wire[pos++] = (uint8_t)((n >> 8) & 0xff);
+    wire[pos++] = (uint8_t)((n >> 16) & 0xff);
+    wire[pos++] = (uint8_t)((n >> 24) & 0xff);
+    for (int i = 0; i < count; i++) {
+        const char *s = vals[i] ? vals[i] : "";
+        uint32_t len = (uint32_t)strlen(s);
+        wire[pos++] = (uint8_t)(len & 0xff);
+        wire[pos++] = (uint8_t)((len >> 8) & 0xff);
+        wire[pos++] = (uint8_t)((len >> 16) & 0xff);
+        wire[pos++] = (uint8_t)((len >> 24) & 0xff);
+        memcpy(wire + pos, s, len);
+        pos += len;
+    }
+    kk_plist_set_string_array(plist, (const uint8_t *)key, strlen(key), wire, pos);
+    free(wire);
+}
+
+int kk_linux_plist_write(KkPlist *plist) {
+    return plist ? kk_plist_write(plist) : 0;
+}
+
+void kk_linux_plist_close(KkPlist *plist) {
+    if (plist) {
+        kk_plist_destroy(plist);
+    }
+}
+
+void kk_linux_string_list_free(char **vals, int count) {
+    if (!vals) {
+        return;
+    }
+    for (int i = 0; i < count; i++) {
+        free(vals[i]);
+    }
+    free(vals);
+}
+
+void kk_linux_phrase_db_path(KkLinuxSession *sess, char *out, size_t out_len) {
+    snprintf(out, out_len, "%s/OVIMMandarinPackage/SmartMandarinUserData.db", sess->user_dir);
+    char dir[4200];
+    snprintf(dir, sizeof(dir), "%s/OVIMMandarinPackage", sess->user_dir);
+    mkdir_p(dir);
+}
+
+int kk_linux_phrase_count(KkLinuxSession *sess) {
+    char path[4200];
+    kk_linux_phrase_db_path(sess, path, sizeof(path));
+    return kk_phrase_get_count((const uint8_t *)path, strlen(path));
+}
+
+int kk_linux_phrase_row(KkLinuxSession *sess, int index, char **phrase, char **reading) {
+    char path[4200];
+    kk_linux_phrase_db_path(sess, path, sizeof(path));
+    KkBytes bytes = kk_phrase_get_row((const uint8_t *)path, strlen(path), index);
+    if (!bytes.ptr || bytes.len < 8) {
+        kk_bytes_free(bytes);
+        return -1;
+    }
+    Wire w = { bytes.ptr, bytes.len, 0 };
+    *phrase = wire_str(&w);
+    *reading = wire_str(&w);
+    kk_bytes_free(bytes);
+    return 0;
+}
+
+int kk_linux_phrase_add(KkLinuxSession *sess, const char *phrase, const char *reading) {
+    char path[4200];
+    kk_linux_phrase_db_path(sess, path, sizeof(path));
+    return kk_phrase_add_or_update(
+        (const uint8_t *)path, strlen(path),
+        (const uint8_t *)phrase, strlen(phrase),
+        (const uint8_t *)reading, strlen(reading));
+}
+
+int kk_linux_phrase_delete(KkLinuxSession *sess, int index) {
+    char path[4200];
+    kk_linux_phrase_db_path(sess, path, sizeof(path));
+    return kk_phrase_delete_row((const uint8_t *)path, strlen(path), index);
+}
+
+int kk_linux_exclusion_count(KkLinuxSession *sess) {
+    char path[4200];
+    kk_linux_phrase_db_path(sess, path, sizeof(path));
+    return kk_phrase_get_exclusion_count((const uint8_t *)path, strlen(path));
+}
+
+int kk_linux_exclusion_row(KkLinuxSession *sess, int index, char **phrase, char **reading) {
+    char path[4200];
+    kk_linux_phrase_db_path(sess, path, sizeof(path));
+    KkBytes bytes = kk_phrase_get_exclusion_row((const uint8_t *)path, strlen(path), index);
+    if (!bytes.ptr || bytes.len < 8) {
+        kk_bytes_free(bytes);
+        return -1;
+    }
+    Wire w = { bytes.ptr, bytes.len, 0 };
+    *phrase = wire_str(&w);
+    *reading = wire_str(&w);
+    kk_bytes_free(bytes);
+    return 0;
+}
+
+int kk_linux_exclusion_add(KkLinuxSession *sess, const char *phrase, const char *reading) {
+    char path[4200];
+    kk_linux_phrase_db_path(sess, path, sizeof(path));
+    return kk_phrase_add_exclusion(
+        (const uint8_t *)path, strlen(path),
+        (const uint8_t *)phrase, strlen(phrase),
+        (const uint8_t *)reading, strlen(reading));
+}
+
+int kk_linux_exclusion_remove(KkLinuxSession *sess, const char *phrase, const char *reading) {
+    char path[4200];
+    kk_linux_phrase_db_path(sess, path, sizeof(path));
+    return kk_phrase_remove_exclusion(
+        (const uint8_t *)path, strlen(path),
+        (const uint8_t *)phrase, strlen(phrase),
+        (const uint8_t *)reading, strlen(reading));
 }

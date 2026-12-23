@@ -17,7 +17,7 @@ all: engine $(BUILD)/keykey-cli $(BUILD)/keykey-pad $(BUILD)/keykey-preferences 
 
 engine: $(ENGINE_LIB)
 
-$(ENGINE_LIB):
+$(ENGINE_LIB): $(ENGINE)/src/ffi.rs $(ENGINE)/src/engine.rs $(ENGINE)/src/plist.rs $(ENGINE)/src/linux_ffi.rs
 	cargo build --manifest-path $(ENGINE)/Cargo.toml --release --offline
 
 $(BUILD):
@@ -29,11 +29,14 @@ $(BUILD)/linux_text.o: $(ENGINE)/src/linux_text.c | $(BUILD)
 $(BUILD)/kk_core.o: src/kk_core.c include/keykey_linux.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
+$(BUILD)/keykey_ui.o: src/keykey_ui.c include/keykey_ui.h include/keykey_linux.h | $(BUILD)
+	$(CC) $(CFLAGS) $(GTK_CFLAGS) -c $< -o $@
+
 $(BUILD)/keykey-cli: src/keykey_cli.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB)
 	$(CC) $(CFLAGS) src/keykey_cli.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) -o $@
 
-$(BUILD)/keykey-pad: src/keykey_pad.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB)
-	$(CC) $(CFLAGS) $(GTK_CFLAGS) src/keykey_pad.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) $(GTK_LIBS) -o $@
+$(BUILD)/keykey-pad: src/keykey_pad.c $(BUILD)/kk_core.o $(BUILD)/keykey_ui.o $(BUILD)/linux_text.o $(ENGINE_LIB)
+	$(CC) $(CFLAGS) $(GTK_CFLAGS) src/keykey_pad.c $(BUILD)/kk_core.o $(BUILD)/keykey_ui.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) $(GTK_LIBS) -o $@
 
 $(BUILD)/keykey-preferences: src/keykey_prefs.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB)
 	$(CC) $(CFLAGS) $(GTK_CFLAGS) src/keykey_prefs.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) $(GTK_LIBS) -o $@
@@ -41,8 +44,8 @@ $(BUILD)/keykey-preferences: src/keykey_prefs.c $(BUILD)/kk_core.o $(BUILD)/linu
 $(BUILD)/keykey-setup: src/keykey_setup.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB)
 	$(CC) $(CFLAGS) $(GTK_CFLAGS) src/keykey_setup.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) $(GTK_LIBS) -o $@
 
-$(BUILD)/ibus-engine-keykey: src/ibus_engine.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB)
-	$(CC) $(CFLAGS) $(IBUS_CFLAGS) src/ibus_engine.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) $(IBUS_LIBS) -o $@
+$(BUILD)/ibus-engine-keykey: src/ibus_engine.c $(BUILD)/kk_core.o $(BUILD)/keykey_ui.o $(BUILD)/linux_text.o $(ENGINE_LIB)
+	$(CC) $(CFLAGS) $(GTK_CFLAGS) $(IBUS_CFLAGS) src/ibus_engine.c $(BUILD)/kk_core.o $(BUILD)/keykey_ui.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) $(GTK_LIBS) $(IBUS_LIBS) -o $@
 
 clean:
 	rm -rf $(BUILD)

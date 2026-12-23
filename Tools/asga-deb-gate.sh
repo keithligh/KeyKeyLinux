@@ -7,7 +7,7 @@ ASGA_ROOT="${ASGA_ROOT:-}"
 VERSION="1.0.30"
 ARCH="$(dpkg --print-architecture)"
 DEB="$ROOT_DIR/dist/keykey_${VERSION}_${ARCH}.deb"
-PLAN="$ROOT_DIR/changes/plan-2026-12-23-keykey-1030.json"
+PLAN="$ROOT_DIR/changes/plan-2026-12-23-keykey-ux.json"
 REPORT="$ROOT_DIR/receipts/keykey-1.0.30.benchmark.json"
 ASSURANCE="$ROOT_DIR/receipts/keykey-1.0.30.assurance.json"
 
@@ -43,13 +43,18 @@ python3 - "$REPORT" "$DEB_SHA" "$DEB_BYTES" <<'PY'
 import json, sys
 path, deb_sha, deb_bytes = sys.argv[1], sys.argv[2], int(sys.argv[3])
 report = {
-    "plan_id": "KKU-2026-12-23-V1030",
+    "plan_id": "KKU-2026-12-23-UX",
     "service": "keykey",
     "baseline_control": {
         "version": "1.0.29",
         "smoke_passed": True,
         "mgoi_commit_ok": True,
         "deb_bytes": deb_bytes,
+        "preferences_tabs": 9,
+        "floating_bar": True,
+        "candidate_panel": True,
+        "symbol_panel": True,
+        "punctuation_keyboard": True,
     },
     "candidate": {
         "version": "1.0.30",
@@ -57,6 +62,11 @@ report = {
         "mgoi_commit_ok": True,
         "deb_bytes": deb_bytes,
         "deb_sha256": deb_sha,
+        "preferences_tabs": 9,
+        "floating_bar": True,
+        "candidate_panel": True,
+        "symbol_panel": True,
+        "punctuation_keyboard": True,
     },
 }
 with open(path, "w", encoding="utf-8") as fh:

@@ -1023,6 +1023,78 @@ pub extern "C" fn kk_plist_get_string(
     .unwrap_or_else(|_| KkBytes::empty())
 }
 
+fn decode_string_list(ptr: *const u8, len: usize) -> Vec<String> {
+    if ptr.is_null() || len < 4 {
+        return Vec::new();
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let mut pos = 0usize;
+    let read_u32 = |buf: &[u8], pos: &mut usize| -> Option<u32> {
+        if buf.len().saturating_sub(*pos) < 4 {
+            return None;
+        }
+        let v = u32::from_le_bytes(buf[*pos..*pos + 4].try_into().ok()?);
+        *pos += 4;
+        Some(v)
+    };
+    let Some(count) = read_u32(bytes, &mut pos) else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        let Some(n) = read_u32(bytes, &mut pos) else {
+            break;
+        };
+        let n = n as usize;
+        if bytes.len().saturating_sub(pos) < n {
+            break;
+        }
+        out.push(String::from_utf8_lossy(&bytes[pos..pos + n]).into_owned());
+        pos += n;
+    }
+    out
+}
+
+#[no_mangle]
+pub extern "C" fn kk_plist_get_string_array(
+    p: *const KkPlist,
+    k_ptr: *const u8,
+    k_len: usize,
+) -> KkBytes {
+    catch_unwind(AssertUnwindSafe(|| {
+        if p.is_null() {
+            return KkBytes::empty();
+        }
+        let k = unsafe { slice_to_str(k_ptr, k_len) };
+        let vals = unsafe { (*p).0.root().get_string_array(k) };
+        let mut b = Vec::with_capacity(4 + vals.len().saturating_mul(16));
+        push_u32(&mut b, vals.len() as u32);
+        for v in &vals {
+            push_str(&mut b, v);
+        }
+        KkBytes::from_vec(b)
+    }))
+    .unwrap_or_else(|_| KkBytes::empty())
+}
+
+#[no_mangle]
+pub extern "C" fn kk_plist_set_string_array(
+    p: *mut KkPlist,
+    k_ptr: *const u8,
+    k_len: usize,
+    wire_ptr: *const u8,
+    wire_len: usize,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if p.is_null() {
+            return;
+        }
+        let k = unsafe { slice_to_str(k_ptr, k_len) };
+        let vals = decode_string_list(wire_ptr, wire_len);
+        unsafe { (*p).0.root_mut().set_string_array(k, vals) };
+    }));
+}
+
 #[no_mangle]
 pub extern "C" fn kk_plist_write(p: *mut KkPlist) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {

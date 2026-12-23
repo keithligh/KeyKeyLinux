@@ -202,6 +202,11 @@ void     kk_plist_set_string(
     const uint8_t *k_ptr, size_t k_len,
     const uint8_t *v_ptr, size_t v_len);
 KkBytes  kk_plist_get_string(KkPlist *p, const uint8_t *k_ptr, size_t k_len);
+KkBytes  kk_plist_get_string_array(KkPlist *p, const uint8_t *k_ptr, size_t k_len);
+void     kk_plist_set_string_array(
+    KkPlist *p,
+    const uint8_t *k_ptr, size_t k_len,
+    const uint8_t *wire_ptr, size_t wire_len);
 int32_t  kk_plist_write(KkPlist *p);
 
 #ifdef __cplusplus

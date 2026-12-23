@@ -24,4 +24,13 @@ echo "$out" | grep -q "committed=日" || fail "Cangjie 5 a did not commit 日: $
 out="$("$CLI" --im Generic-NewYale-cin --keys "m1")"
 echo "$out" | grep -q "committed=唔" || fail "NewYale m1 did not commit 唔: $out"
 
+PREFS="$ROOT_DIR/build/keykey-preferences"
+UX="$("$PREFS" --dump-ux)"
+echo "$UX" | grep -q "preferences_tabs=9" || fail "preferences are not the nine upstream tabs"
+echo "$UX" | grep -q "floating_bar=1" || fail "floating bar missing from UX contract"
+echo "$UX" | grep -q "candidate_panel=1" || fail "candidate panel missing from UX contract"
+echo "$UX" | grep -q "symbol_panel=1" || fail "symbol panel missing from UX contract"
+echo "$UX" | grep -q "punctuation_keyboard=1" || fail "punctuation keyboard missing from UX contract"
+echo "$UX" | grep -q "ssot=KeyKeyMac+KeyKeyWin" || fail "UX SSOT is not KeyKeyMac+KeyKeyWin"
+
 echo "SMOKE OK"

@@ -32,6 +32,48 @@
       "scope": "prospective",
       "type": "bool",
       "equals": true
+    },
+    {
+      "field": "ux.ssot",
+      "scope": "prospective",
+      "type": "str",
+      "equals": "KeyKeyMac+KeyKeyWin"
+    },
+    {
+      "field": "ux.preferences_tabs",
+      "scope": "prospective",
+      "type": "int",
+      "equals": 9
+    },
+    {
+      "field": "ux.floating_bar",
+      "scope": "prospective",
+      "type": "bool",
+      "equals": true
+    },
+    {
+      "field": "ux.candidate_panel",
+      "scope": "prospective",
+      "type": "bool",
+      "equals": true
+    },
+    {
+      "field": "ux.symbol_panel",
+      "scope": "prospective",
+      "type": "bool",
+      "equals": true
+    },
+    {
+      "field": "ux.punctuation_keyboard",
+      "scope": "prospective",
+      "type": "bool",
+      "equals": true
+    },
+    {
+      "field": "ux.atomic_port",
+      "scope": "prospective",
+      "type": "bool",
+      "equals": true
     }
   ],
   "metric_gates": [
@@ -46,6 +88,26 @@
     {
       "field": "candidate.deb_bytes",
       "min": 1000000
+    },
+    {
+      "field": "candidate.preferences_tabs",
+      "equals": 9
+    },
+    {
+      "field": "candidate.floating_bar",
+      "equals": true
+    },
+    {
+      "field": "candidate.candidate_panel",
+      "equals": true
+    },
+    {
+      "field": "candidate.symbol_panel",
+      "equals": true
+    },
+    {
+      "field": "candidate.punctuation_keyboard",
+      "equals": true
     }
   ],
   "governed_docs": [
@@ -64,7 +126,9 @@
       "asga.policy.json"
     ],
     "README.md": [
-      "keykey_1.0.30_amd64.deb"
+      "keykey_1.0.30_amd64.deb",
+      "浮動狀態列",
+      "九個分頁"
     ]
   }
 }

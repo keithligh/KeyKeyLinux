@@ -10,6 +10,8 @@ KeyKey for Ubuntu reuses the same pure-Rust linguistic engine and `KeyKeyLexicon
 
 The default method is **Smart Cantonese (New Yale)**. You can switch to RelaxHK Jyutping, the New Yale character table, Quick/Cangjie, Five-Stroke, and Phonetic.
 
+The user experience follows KeyKeyMac and KeyKeyWin: a floating status bar, vertical or horizontal candidate window, symbol table, and punctuation keyboard. Preferences have nine tabs: General, Cantonese, Phonetic, Cangjie/Quick, Generic, Appearance, Phrases, Snippets, and About.
+
 ## Install on Ubuntu Desktop
 
 The simplest path is a `.deb`. No terminal and no compiler.

@@ -1,0 +1,43 @@
+/* KeyKey GTK chrome matching KeyKeyMac / KeyKeyWin. MIT License. */
+#ifndef KEYKEY_UI_H
+#define KEYKEY_UI_H
+
+#include "keykey_linux.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct KkUiHost KkUiHost;
+
+typedef struct {
+    void (*cycle_im)(void *user);
+    void (*toggle_alpha)(void *user);
+    void (*toggle_width)(void *user);
+    void (*toggle_simplified)(void *user);
+    void (*select_candidate)(void *user, uint32_t page_local_idx);
+    void (*change_page)(void *user, int next_page);
+    void (*commit_text)(void *user, const char *text);
+    void (*open_prefs)(void *user);
+    void (*open_pad)(void *user);
+    void *user;
+} KkUiCallbacks;
+
+KkUiHost *kk_ui_create(KkLinuxSession *sess, const KkUiCallbacks *cb);
+void kk_ui_destroy(KkUiHost *ui);
+void kk_ui_refresh_appearance(KkUiHost *ui);
+void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap);
+void kk_ui_set_caret(KkUiHost *ui, int x, int y, int w, int h);
+void kk_ui_set_focused(KkUiHost *ui, int focused);
+void kk_ui_hide_transient(KkUiHost *ui);
+void kk_ui_toggle_symbols(KkUiHost *ui);
+void kk_ui_toggle_punctuation(KkUiHost *ui);
+void kk_ui_toast(KkUiHost *ui, const char *text);
+int  kk_ui_symbols_visible(KkUiHost *ui);
+int  kk_ui_punctuation_visible(KkUiHost *ui);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* KEYKEY_UI_H */
