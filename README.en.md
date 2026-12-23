@@ -16,7 +16,7 @@ The user experience follows KeyKeyMac: a floating status bar, vertical or horizo
 
 The simplest path is a `.deb`. No terminal and no compiler.
 
-1. Download `keykey_1.0.49_amd64.deb`.
+1. Download `keykey_1.0.50_amd64.deb`.
 2. Double-click it in Files.
 3. Ubuntu opens the software installer. Choose **Install** and enter your password.
 4. **Start KeyKey** opens when installation finishes. If it does not, launch it from the app grid.
@@ -40,7 +40,7 @@ sudo apt-get install -y build-essential pkg-config cargo \
 ```bash
 ./Tools/build-linux.sh
 ./Packaging/ubuntu/build-deb.sh
-sudo apt install ./dist/keykey_1.0.49_amd64.deb
+sudo apt install ./dist/keykey_1.0.50_amd64.deb
 ```
 
 ## Try it

@@ -110,6 +110,7 @@ int kk_ui_handle_symbol_key(KkUiHost *ui, uint32_t keyval, uint32_t state);
 const char *kk_ui_punctuation_for_key(KkUiHost *ui, uint32_t keyval);
 static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_y);
 static void refresh_bar(KkUiHost *ui);
+static void layout_bar(KkUiHost *ui, int *out_w, int *out_h);
 
 static int is_dark_theme(const KkAppearance *a) {
     if (!strcasecmp(a->theme_mode, "Dark") || !strcasecmp(a->theme_mode, "Classic")) return 1;
@@ -532,6 +533,34 @@ static void place_near_caret(KkUiHost *ui, GtkWidget *win, int gap) {
     gtk_window_move(GTK_WINDOW(win), x, y);
 }
 
+static void bar_monitor_geo(KkUiHost *ui, int x, int y, GdkRectangle *geo) {
+    GdkDisplay *display = gdk_display_get_default();
+    GdkMonitor *mon = display ? gdk_display_get_monitor_at_point(display, x, y) : NULL;
+    if (!mon && display) mon = gdk_display_get_primary_monitor(display);
+    geo->x = 0;
+    geo->y = 0;
+    geo->width = 1280;
+    geo->height = 800;
+    if (mon) gdk_monitor_get_geometry(mon, geo);
+    (void)ui;
+}
+
+static int mac_bar_y_to_gtk(KkUiHost *ui, int x, int mac_y) {
+    GdkRectangle geo;
+    int bar_w = 280, bar_h = 32;
+    bar_monitor_geo(ui, x, mac_y, &geo);
+    layout_bar(ui, &bar_w, &bar_h);
+    return geo.y + geo.height - mac_y - bar_h;
+}
+
+static int gtk_bar_y_to_mac(KkUiHost *ui, int x, int gtk_y) {
+    GdkRectangle geo;
+    int bar_w = 280, bar_h = 32;
+    bar_monitor_geo(ui, x, gtk_y, &geo);
+    layout_bar(ui, &bar_w, &bar_h);
+    return geo.y + geo.height - gtk_y - bar_h;
+}
+
 static void persist_bar_pos(KkUiHost *ui) {
     int x = 0, y = 0;
     gtk_window_get_position(GTK_WINDOW(ui->bar), &x, &y);
@@ -539,7 +568,7 @@ static void persist_bar_pos(KkUiHost *ui) {
     char buf[32];
     snprintf(buf, sizeof(buf), "%d", x);
     kk_linux_plist_set(plist, "FloatingBarPosX", buf);
-    snprintf(buf, sizeof(buf), "%d", y);
+    snprintf(buf, sizeof(buf), "%d", gtk_bar_y_to_mac(ui, x, y));
     kk_linux_plist_set(plist, "FloatingBarPosY", buf);
     kk_linux_plist_write(plist);
     kk_linux_plist_close(plist);
@@ -1634,7 +1663,7 @@ KkUiHost *kk_ui_create(KkLinuxSession *sess, const KkUiCallbacks *cb) {
     }
     if (ui->appearance.floating_bar_pos_x >= 0 && ui->appearance.floating_bar_pos_y >= 0) {
         int x = ui->appearance.floating_bar_pos_x;
-        int y = ui->appearance.floating_bar_pos_y;
+        int y = mac_bar_y_to_gtk(ui, x, ui->appearance.floating_bar_pos_y);
         clamp_to_monitor(ui->bar, &x, &y);
         gtk_window_move(GTK_WINDOW(ui->bar), x, y);
     } else {

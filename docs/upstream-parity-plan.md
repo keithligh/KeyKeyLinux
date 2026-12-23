@@ -78,7 +78,7 @@ Ubuntu: present.
 ### Cangjie / Quick
 Generation 3 vs 5, commit at max, dynamic frequency, compose while typing, clear on error, wildcards, Shift uppercase, punctuation, character set, Quick space-as-first. Compose-while-typing and clear-on-error stay independent, matching KeyKeyMac.
 
-Ubuntu: present. Generation defaults to 3 unless the primary method is Cangjie 5 or Quick 5 HK. Cangjie dynamic frequency defaults off when the plist key is missing. Switching generation, Generic table, or the Cangjie/Generic tabs keeps unstaged edits until Apply or Cancel.
+Ubuntu: present. Generation defaults to 3 unless the primary method is Cangjie 5 or Quick 5 HK. Cangjie dynamic frequency defaults off when the plist key is missing. Switching generation, Generic table, or the Cangjie/Generic tabs keeps unstaged edits until Apply or Cancel. Cangjie/Quick edits stay in sync with the same table on the Generic tab, matching KeyKeyMac.
 
 ### Generic
 Module list, import/remove `.cin`, max radical length, punctuation, typing flags, wildcards, 5-Stroke UIOJKL and numpad.
@@ -103,7 +103,7 @@ Ubuntu: present. Custom categories appear above built-in categories, built-in ro
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.49` version, and a release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key.
+Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.50` version. About notices and the View Notices button share one horizontal row, matching Mac, and a release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key.
 
 Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--tab`, `--import-cin`. Save failures show the Mac red banner above the footer. Stepper labels include the live value once, matching Mac, including `候選字體大小： N pt`. Scrolling a Preferences page leaves combo values unchanged, matching Mac pickers.
 

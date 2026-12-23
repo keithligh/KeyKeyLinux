@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.49"
+#define KEYKEY_APP_VERSION "1.0.50"
 
 typedef struct {
     char name[128];
@@ -325,6 +325,10 @@ static GenericDraft *generic_draft_for(const char *id, int create) {
     return d;
 }
 
+static void sync_cj_draft_from_generic(const GenericDraft *d);
+static void sync_generic_draft_from_cj(const char *id);
+static int cj_index_for_id(const char *id);
+
 static void commit_generic_pane(PrefsApp *app) {
     if (!app || app->generic_sel < 0 || app->generic_sel >= app->generic_count) return;
     if (!app->gen_max) return;
@@ -343,6 +347,50 @@ static void commit_generic_pane(PrefsApp *app) {
     snprintf(d->more, sizeof(d->more), "%s", gtk_entry_get_text(GTK_ENTRY(app->gen_more)));
     d->uiojkl = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->gen_uiojkl));
     d->numpad = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->gen_numpad));
+    sync_cj_draft_from_generic(d);
+}
+
+static int cj_index_for_id(const char *id) {
+    if (!id) return -1;
+    if (!strcmp(id, "Generic-cj-cin")) return 0;
+    if (!strcmp(id, "Generic-simplex-cin")) return 1;
+    if (!strcmp(id, "Generic-cj5-hk-cin")) return 2;
+    if (!strcmp(id, "Generic-simplex5-hk-cin")) return 3;
+    return -1;
+}
+
+static void sync_cj_draft_from_generic(const GenericDraft *d) {
+    int idx = d ? cj_index_for_id(d->id) : -1;
+    if (idx < 0) return;
+    CinDraft *cj = &g_cj_drafts[idx];
+    cj->valid = 1;
+    cj->commit_at_max = d->commit_at_max;
+    cj->dyn = d->dyn;
+    cj->auto_compose = d->auto_compose;
+    cj->clear_on_error = d->clear_on_error;
+    cj->wild = d->one[0] || d->more[0];
+    cj->shift_upper = d->shift_upper;
+    snprintf(cj->punct, sizeof(cj->punct), "%s", d->punct);
+    cj->space_first = d->space_first;
+}
+
+static void sync_generic_draft_from_cj(const char *id) {
+    int idx = cj_index_for_id(id);
+    if (idx < 0 || !g_cj_drafts[idx].valid) return;
+    GenericDraft *d = generic_draft_for(id, 1);
+    CinDraft *cj = &g_cj_drafts[idx];
+    if (!d) return;
+    if (!d->valid || d->max_len < 1) d->max_len = 20;
+    d->valid = 1;
+    d->commit_at_max = cj->commit_at_max;
+    d->dyn = cj->dyn;
+    d->auto_compose = cj->auto_compose;
+    d->clear_on_error = cj->clear_on_error;
+    d->shift_upper = cj->shift_upper;
+    d->space_first = cj->space_first;
+    snprintf(d->punct, sizeof(d->punct), "%s", cj->punct);
+    snprintf(d->one, sizeof(d->one), "%s", cj->wild ? "?" : "");
+    snprintf(d->more, sizeof(d->more), "%s", cj->wild ? "*" : "");
 }
 
 static void commit_cj_pane(PrefsApp *app) {
@@ -367,6 +415,8 @@ static void commit_cj_pane(PrefsApp *app) {
     sx->shift_upper = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->sx_shift));
     snprintf(sx->punct, sizeof(sx->punct), "%s", combo_id(app->sx_punct));
     snprintf(sx->charset, sizeof(sx->charset), "%s", combo_id(app->sx_charset));
+    sync_generic_draft_from_cj(gen == 5 ? "Generic-cj5-hk-cin" : "Generic-cj-cin");
+    sync_generic_draft_from_cj(gen == 5 ? "Generic-simplex5-hk-cin" : "Generic-simplex-cin");
 }
 
 static void write_generic_draft(PrefsApp *app, const GenericDraft *d) {
@@ -689,8 +739,18 @@ static void on_mod_toggled(GtkToggleButton *btn, gpointer data) {
         app->suppress = 0;
         return;
     }
-    refresh_primary_combo(app);
-    apply_default_phrase_mode(app);
+    {
+        char before[128];
+        snprintf(before, sizeof(before), "%s", combo_id(app->primary));
+        refresh_primary_combo(app);
+        if (strcmp(before, combo_id(app->primary))) {
+            const char *phrase = app->phrase_text ? gtk_entry_get_text(GTK_ENTRY(app->phrase_text)) : "";
+            const char *reading = app->phrase_reading ? gtk_entry_get_text(GTK_ENTRY(app->phrase_reading)) : "";
+            if ((!phrase || !phrase[0]) && (!reading || !reading[0])) {
+                apply_default_phrase_mode(app);
+            }
+        }
+    }
     mark_dirty(app);
 }
 
@@ -1568,6 +1628,14 @@ static int save_all(PrefsApp *app) {
     for (int i = 0; i < g_generic_draft_count; i++) {
         write_generic_draft(app, &g_generic_drafts[i]);
     }
+    for (int i = 0; i < app->generic_count; i++) {
+        if (!strcmp(app->generic_ids[i], "Generic-stroke5-cin")) continue;
+        KkPlist *gp = kk_linux_plist_open(&app->sess, app->generic_ids[i]);
+        kk_linux_plist_remove(gp, "UseUiojklStrokeKeys");
+        kk_linux_plist_remove(gp, "UseNumpadStrokeKeys");
+        kk_linux_plist_write(gp);
+        kk_linux_plist_close(gp);
+    }
 
     int gen = app->cj_loaded_gen == 5 ? 5 : 3;
     const char *cj_id = gen == 5 ? "Generic-cj5-hk-cin" : "Generic-cj-cin";
@@ -1905,6 +1973,22 @@ static void load_generic_pane(PrefsApp *app) {
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_uiojkl), kk_linux_plist_get_bool(gp, "UseUiojklStrokeKeys", 0));
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_numpad), kk_linux_plist_get_bool(gp, "UseNumpadStrokeKeys", 0));
     }
+    {
+        int cj_idx = cj_index_for_id(app->generic_ids[app->generic_sel]);
+        if (cj_idx >= 0 && g_cj_drafts[cj_idx].valid) {
+            CinDraft *cj = &g_cj_drafts[cj_idx];
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_commit), cj->commit_at_max);
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_dyn), cj->dyn);
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_clear), cj->clear_on_error);
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_auto), cj->auto_compose);
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_space), cj->space_first);
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_shift), cj->shift_upper);
+            gtk_entry_set_text(GTK_ENTRY(app->gen_one), cj->wild ? "?" : "");
+            gtk_entry_set_text(GTK_ENTRY(app->gen_more), cj->wild ? "*" : "");
+            ensure_combo_id(app, app->gen_punct, cj->punct, "punct");
+            combo_set(app->gen_punct, cj->punct);
+        }
+    }
     int stroke = !strcmp(app->generic_ids[app->generic_sel], "Generic-stroke5-cin");
     gtk_widget_set_visible(app->stroke_box, stroke);
     if (app->stroke_frame) gtk_widget_set_visible(app->stroke_frame, stroke);
@@ -2224,6 +2308,25 @@ static void on_phrase_add(GtkButton *b, gpointer data) {
     kk_linux_signal_config_reload(app->sess.user_dir);
 }
 
+static void phrase_reading_flags(PrefsApp *app, const char *phrase, const char *reading, const char *candidate,
+                                int *count, int *has_old, int *has_new) {
+    int n = kk_linux_phrase_count(&app->sess);
+    *count = 0;
+    *has_old = 0;
+    *has_new = 0;
+    for (int i = 0; i < n; i++) {
+        char *row_phrase = NULL, *row_reading = NULL;
+        if (kk_linux_phrase_row(&app->sess, i, &row_phrase, &row_reading) != 0) continue;
+        if (row_phrase && phrase && !strcmp(row_phrase, phrase)) {
+            (*count)++;
+            if (reading && row_reading && !strcmp(row_reading, reading)) *has_old = 1;
+            if (candidate && row_reading && !strcmp(row_reading, candidate)) *has_new = 1;
+        }
+        free(row_phrase);
+        free(row_reading);
+    }
+}
+
 static void on_phrase_edit(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
@@ -2291,12 +2394,19 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
         } else {
             snprintf(candidate, sizeof(candidate), "%s", next);
         }
+        int before_count = 0, unused_old = 0, unused_new = 0;
+        phrase_reading_flags(app, phrase, reading, candidate, &before_count, &unused_old, &unused_new);
         if (!kk_linux_phrase_add(&app->sess, phrase, candidate)) {
             set_phrase_status(app, prefs_t(app, "無法更新讀音，請檢查格式。", "无法更新读音，请检查格式。", "Failed to update phrase reading. Check format."));
             continue;
         }
-        if (reading && strcmp(reading, candidate)) {
-            kk_linux_phrase_delete_phrase(&app->sess, phrase, reading);
+        {
+            int after_count = 0, has_old = 0, has_new = 0;
+            phrase_reading_flags(app, phrase, reading, candidate, &after_count, &has_old, &has_new);
+            if (reading && strcmp(reading, candidate) &&
+                (after_count > before_count || (has_old && has_new))) {
+                kk_linux_phrase_delete_phrase(&app->sess, phrase, reading);
+            }
         }
         char updated[256];
         snprintf(updated, sizeof(updated), prefs_t(app, "已更新詞彙：%s", "已更新词汇：%s", "Updated phrase: %s"), phrase);
@@ -2519,7 +2629,7 @@ static void refresh_assoc_status(PrefsApp *app) {
         snprintf(msg, sizeof(msg), prefs_t(app, "已載入 %d 個字頭（%d 組詞尾，優先套用）", "已加载 %d 个字头（%d 组词尾，优先套用）", "%d heads (%d tails, top priority)"),
                  app->custom_assoc_heads, app->custom_assoc_tails);
         text = msg;
-    } else if (app->custom_assoc_has_file && !app->custom_assoc_dirty) {
+    } else if (app->custom_assoc_has_file) {
         text = prefs_t(app, "偵測到格式無效的自訂檔（可重設）", "检测到格式无效的自定义文件（可重置）", "Invalid custom file on disk (can reset)");
     } else {
         text = prefs_t(app, "未設定（使用內建詞庫）", "未设置（使用内置词库）", "None (built-in lexicon)");
@@ -4195,21 +4305,22 @@ static GtkWidget *build_about(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(upd_row), upd, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(upd_row), app->cancel_update_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(upd_row), app->download_btn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(upd_row), app->notes_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(upd_box), upd_row, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(upd_box), app->notes_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "手動檢查更新（含強制 SHA-256 校驗）", "手动检查更新（含强制 SHA-256 校验）", "Manual Software Update (Mandatory SHA-256 Verification)"), upd_box), FALSE, FALSE, 0);
 
-    GtkWidget *notice_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    GtkWidget *notice_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     GtkWidget *notice_note = gtk_label_new(prefs_t(app,
         "包含 OpenVanilla、McBopomofo、OpenFormosa、YuetYam、Rime Cantonese、OpenCC、NewYale 及鬆馳耶魯 (RelaxHK，Keith Li 基於耶魯個人修訂的 .cin) 授權聲明。",
         "包含 OpenVanilla、McBopomofo、OpenFormosa、YuetYam、Rime Cantonese、OpenCC、NewYale 及松驰耶鲁 (RelaxHK，Keith Li 基于耶鲁个人修订的 .cin) 授权声明。",
         "Includes mandatory attributions for OpenVanilla, McBopomofo, OpenFormosa, YuetYam, Rime Cantonese, OpenCC, NewYale, and RelaxHK (Keith Li's personal Yale-derived Cantonese .cin)."));
     gtk_label_set_line_wrap(GTK_LABEL(notice_note), TRUE);
     gtk_widget_set_halign(notice_note, GTK_ALIGN_START);
+    gtk_widget_set_hexpand(notice_note, TRUE);
     GtkWidget *notices = gtk_button_new_with_label(prefs_t(app, "檢視授權與鳴謝...", "查看授权与鸣谢...", "View Notices..."));
     g_signal_connect(notices, "clicked", G_CALLBACK(on_show_notices), app);
-    gtk_box_pack_start(GTK_BOX(notice_box), notice_note, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(notice_box), notices, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(notice_box), notice_note, TRUE, TRUE, 0);
+    gtk_box_pack_end(GTK_BOX(notice_box), notices, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "開源授權與第三方語料鳴謝 (MIT License)", "开源授权与第三方语料鸣谢 (MIT License)", "Open-Source License & Third-Party Corpus Notices"), notice_box), FALSE, FALSE, 0);
     return scrolled(box);
 }
