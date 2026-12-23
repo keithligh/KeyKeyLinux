@@ -1366,10 +1366,57 @@ static int cin_chardef_count(const char *text) {
     return entries;
 }
 
-static void cin_header_defaults(const char *text, int *max_key, int *auto_compose, int *have_auto) {
-    *max_key = 0;
-    *auto_compose = 0;
-    *have_auto = 0;
+typedef struct {
+    char ename[128];
+    char cname[128];
+    char tcname[128];
+    char scname[128];
+    int max_key;
+    int auto_compose;
+    int have_auto;
+    int radical_matches;
+    int max_observed_key;
+} CinSeedInfo;
+
+static int is_builtin_generic_module(const char *module_id) {
+    const char *ids[] = {
+        "Generic-Relaxhk-cin", "Generic-NewYale-cin", "Generic-simplex-cin",
+        "Generic-cj-cin", "Generic-simplex5-hk-cin", "Generic-cj5-hk-cin",
+        "Generic-stroke5-cin", NULL
+    };
+    if (!module_id) return 0;
+    for (int i = 0; ids[i]; i++) {
+        if (!strcasecmp(module_id, ids[i])) return 1;
+    }
+    return 0;
+}
+
+static int is_builtin_cangjie_or_quick_module(const char *module_id) {
+    return module_id && (
+        !strcasecmp(module_id, "Generic-cj-cin") ||
+        !strcasecmp(module_id, "Generic-simplex-cin") ||
+        !strcasecmp(module_id, "Generic-cj5-hk-cin") ||
+        !strcasecmp(module_id, "Generic-simplex5-hk-cin"));
+}
+
+static const char *canonical_cangjie_radical(const char *key) {
+    static const char *map[] = {
+        "a", "日", "b", "月", "c", "金", "d", "木", "e", "水", "f", "火",
+        "g", "土", "h", "竹", "i", "戈", "j", "十", "k", "大", "l", "中",
+        "m", "一", "n", "弓", "o", "人", "p", "心", "q", "手", "r", "口",
+        "s", "尸", "t", "廿", "u", "山", "v", "女", "w", "田", "y", "卜", NULL
+    };
+    if (!key) return NULL;
+    for (int i = 0; map[i]; i += 2) {
+        if (!strcasecmp(key, map[i])) return map[i + 1];
+    }
+    return NULL;
+}
+
+static void cin_seed_info_from_text(const char *text, CinSeedInfo *info) {
+    memset(info, 0, sizeof(*info));
+    if (!text) return;
+    int section = 0;
     const char *p = text;
     while (*p) {
         const char *eol = strchr(p, '\n');
@@ -1380,19 +1427,310 @@ static void cin_header_defaults(const char *text, int *max_key, int *auto_compos
         line[len] = 0;
         char *s = line;
         while (*s == ' ' || *s == '\t') s++;
-        if (!strncasecmp(s, "%chardef", 8) || !strncasecmp(s, "%keyname", 8)) break;
-        if (!strncasecmp(s, "%max_keystroke", 14)) {
-            int v = atoi(s + 14);
-            if (v >= 1 && v <= 100) *max_key = v;
-        } else if (!strncasecmp(s, "%auto_compose", 13)) {
-            const char *v = s + 13;
-            while (*v == ' ' || *v == '\t') v++;
-            *have_auto = 1;
-            *auto_compose = !strcasecmp(v, "true") || !strcmp(v, "1") || !strcasecmp(v, "yes");
+        if (section == 0) {
+            if (!strncasecmp(s, "%keyname", 8)) {
+                const char *rest = s + 8;
+                while (*rest == ' ' || *rest == '\t') rest++;
+                if (!strncasecmp(rest, "begin", 5)) section = 1;
+                if (!eol) break;
+                p = eol + 1;
+                continue;
+            }
+            if (!strncasecmp(s, "%chardef", 8)) {
+                const char *rest = s + 8;
+                while (*rest == ' ' || *rest == '\t') rest++;
+                if (!strncasecmp(rest, "begin", 5)) section = 2;
+                if (!eol) break;
+                p = eol + 1;
+                continue;
+            }
+            if (s[0] == '%' && s[1]) {
+                char *sp = s;
+                while (*sp && *sp != ' ' && *sp != '\t') sp++;
+                char key[32];
+                size_t klen = (size_t)(sp - s);
+                if (klen >= sizeof(key)) klen = sizeof(key) - 1;
+                memcpy(key, s, klen);
+                key[klen] = 0;
+                while (*sp == ' ' || *sp == '\t') sp++;
+                if (sp[0] == '"') {
+                    sp++;
+                    size_t n = strlen(sp);
+                    if (n && sp[n - 1] == '"') sp[n - 1] = 0;
+                }
+                if (!strcasecmp(key, "%ename")) snprintf(info->ename, sizeof(info->ename), "%s", sp);
+                else if (!strcasecmp(key, "%cname")) snprintf(info->cname, sizeof(info->cname), "%s", sp);
+                else if (!strcasecmp(key, "%tcname")) snprintf(info->tcname, sizeof(info->tcname), "%s", sp);
+                else if (!strcasecmp(key, "%scname")) snprintf(info->scname, sizeof(info->scname), "%s", sp);
+                else if (!strcasecmp(key, "%max_keystroke")) {
+                    int v = atoi(sp);
+                    if (v >= 1 && v <= 100) info->max_key = v;
+                } else if (!strcasecmp(key, "%auto_compose")) {
+                    info->have_auto = 1;
+                    info->auto_compose = !strcasecmp(sp, "true") || !strcmp(sp, "1") || !strcasecmp(sp, "yes");
+                }
+            }
+        } else {
+            char *body = s;
+            if (!strncasecmp(body, "%keyname", 8) && strstr(body, "end")) {
+                section = 0;
+            } else if (!strncasecmp(body, "%chardef", 8) && strstr(body, "end")) {
+                section = 0;
+            } else if (body[0] && body[0] != '#') {
+                char *sp = body;
+                while (*sp && *sp != ' ' && *sp != '\t') sp++;
+                char key[64];
+                size_t klen = (size_t)(sp - body);
+                if (klen >= sizeof(key)) klen = sizeof(key) - 1;
+                memcpy(key, body, klen);
+                key[klen] = 0;
+                while (*sp == ' ' || *sp == '\t') sp++;
+                if (section == 1 && sp[0]) {
+                    const char *rad = canonical_cangjie_radical(key);
+                    if (rad && !strcmp(rad, sp)) info->radical_matches++;
+                } else if (section == 2 && sp[0]) {
+                    int klen_i = (int)strlen(key);
+                    if (klen_i > info->max_observed_key) info->max_observed_key = klen_i;
+                }
+            }
         }
         if (!eol) break;
         p = eol + 1;
     }
+}
+
+static int name_contains_ci(const char *name, const char *ascii) {
+    if (!name || !ascii) return 0;
+    size_t n = strlen(ascii);
+    for (const char *p = name; *p; p++) {
+        size_t i = 0;
+        while (i < n && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)ascii[i])) i++;
+        if (i == n) return 1;
+    }
+    return 0;
+}
+
+static int is_cangjie_like_cin(const char *module_id, const CinSeedInfo *info) {
+    char lower[160];
+    snprintf(lower, sizeof(lower), "%s", module_id ? module_id : "");
+    for (char *p = lower; *p; p++) *p = (char)tolower((unsigned char)*p);
+    if (!strcmp(lower, "generic-relaxhk-cin") || !strcmp(lower, "generic-newyale-cin") ||
+        !strcmp(lower, "generic-stroke5-cin")) {
+        return 0;
+    }
+    const char *names[5] = {
+        module_id,
+        info ? info->ename : NULL,
+        info ? info->cname : NULL,
+        info ? info->tcname : NULL,
+        info ? info->scname : NULL
+    };
+    for (int i = 0; i < 5; i++) {
+        const char *n = names[i];
+        if (!n || !n[0]) continue;
+        if (name_contains_ci(n, "simplex") || name_contains_ci(n, "quick") ||
+            strstr(n, "速成") || strstr(n, "簡易") || strstr(n, "简易")) {
+            return 0;
+        }
+    }
+    size_t llen = strlen(lower);
+    if (strstr(lower, "cj") && llen >= 3 && !strcmp(lower + llen - 3, "cin")) return 1;
+    for (int i = 0; i < 5; i++) {
+        const char *n = names[i];
+        if (!n || !n[0]) continue;
+        if (name_contains_ci(n, "cangjie") || name_contains_ci(n, "chajei") ||
+            name_contains_ci(n, "changjie") || strstr(n, "倉頡") || strstr(n, "仓颉")) {
+            return 1;
+        }
+    }
+    if (info && info->radical_matches >= 20) {
+        int max_len = info->max_key > 0 ? info->max_key : (info->max_observed_key > 0 ? info->max_observed_key : 5);
+        if (max_len >= 3) return 1;
+    }
+    return 0;
+}
+
+static char *read_generic_cin_text(KkLinuxSession *sess, const char *module_id) {
+    if (!sess || !module_id || strncmp(module_id, "Generic-", 8) != 0) return NULL;
+    char name[256];
+    snprintf(name, sizeof(name), "%s", module_id + 8);
+    size_t n = strlen(name);
+    if (n > 4 && !strcmp(name + n - 4, "-cin")) {
+        name[n - 4] = '\0';
+        for (char *p = name; *p; p++) {
+            if (*p == '-') *p = '.';
+        }
+    }
+    char path[4400];
+    snprintf(path, sizeof(path), "%s/DataTables/Generic/%s.cin", sess->user_dir, name);
+    FILE *in = fopen(path, "rb");
+    if (!in) {
+        snprintf(path, sizeof(path), "%s/DataTables/%s.cin", sess->data_dir, name);
+        in = fopen(path, "rb");
+    }
+    if (!in) return NULL;
+    if (fseek(in, 0, SEEK_END) != 0) {
+        fclose(in);
+        return NULL;
+    }
+    long sz = ftell(in);
+    if (sz < 0 || fseek(in, 0, SEEK_SET) != 0) {
+        fclose(in);
+        return NULL;
+    }
+    unsigned char *raw = (unsigned char *)malloc(sz > 0 ? (size_t)sz : 1);
+    size_t got = raw ? fread(raw, 1, (size_t)sz, in) : 0;
+    fclose(in);
+    if (!raw || got != (size_t)sz) {
+        free(raw);
+        return NULL;
+    }
+    char err[160];
+    char *decoded = decode_cin_bytes(raw, got, err, sizeof(err));
+    free(raw);
+    return decoded;
+}
+
+void kk_linux_seed_generic_doc(KkLinuxSession *sess, KkPlist *doc, const char *module_id) {
+    if (!sess || !doc || !module_id || !module_id[0]) return;
+    char lower[160];
+    snprintf(lower, sizeof(lower), "%s", module_id);
+    for (char *p = lower; *p; p++) *p = (char)tolower((unsigned char)*p);
+
+    int def_max = 20;
+    int def_commit = 0;
+    int def_dyn = 1;
+    int def_clear = 0;
+    int def_auto = 0;
+    int def_send_first = 0;
+    const char *def_one = "?";
+    const char *def_more = "*";
+    int seed_cj_extras = 0;
+    int is_stroke5 = !strcmp(lower, "generic-stroke5-cin");
+    CinSeedInfo info;
+    memset(&info, 0, sizeof(info));
+    char *owned = NULL;
+    if (!is_builtin_generic_module(module_id)) {
+        owned = read_generic_cin_text(sess, module_id);
+        if (owned) cin_seed_info_from_text(owned, &info);
+    }
+
+    if (!strcmp(lower, "generic-relaxhk-cin")) {
+        def_max = 20;
+        def_auto = 1;
+    } else if (!strcmp(lower, "generic-newyale-cin")) {
+        def_max = 12;
+        def_auto = 1;
+    } else if (!strcmp(lower, "generic-simplex5-hk-cin")) {
+        def_max = 2;
+        def_commit = 1;
+        def_dyn = 1;
+        def_clear = 1;
+        def_auto = 0;
+        def_one = "";
+        def_more = "";
+        seed_cj_extras = 1;
+    } else if (is_stroke5) {
+        def_max = 24;
+        def_auto = 1;
+    } else if (is_cangjie_like_cin(module_id, owned ? &info : NULL)) {
+        def_max = info.max_key > 0 ? info.max_key : 5;
+        def_commit = 0;
+        def_dyn = 0;
+        def_auto = info.have_auto ? info.auto_compose : 0;
+        def_clear = !def_auto;
+        def_send_first = 1;
+        seed_cj_extras = 1;
+    } else if (strstr(lower, "simplex") && strlen(lower) >= 3 && !strcmp(lower + strlen(lower) - 3, "cin")) {
+        def_max = 2;
+        def_commit = 1;
+        def_dyn = 0;
+        def_clear = 1;
+        def_auto = 0;
+        def_one = "";
+        def_more = "";
+        seed_cj_extras = 1;
+    } else {
+        def_max = info.max_key > 0 ? info.max_key : 20;
+        def_auto = info.have_auto ? info.auto_compose : 0;
+        def_clear = 0;
+    }
+
+    int changed = 0;
+    if (!kk_linux_plist_has(doc, "MaximumRadicalLength")) {
+        char num[16];
+        snprintf(num, sizeof(num), "%d", def_max);
+        kk_linux_plist_set(doc, "MaximumRadicalLength", num);
+        changed = 1;
+    }
+    if (!kk_linux_plist_has(doc, "ShouldCommitAtMaximumRadicalLength")) {
+        kk_linux_plist_set_bool(doc, "ShouldCommitAtMaximumRadicalLength", def_commit);
+        changed = 1;
+    }
+    if (!kk_linux_plist_has(doc, "UseDynamicFrequency")) {
+        kk_linux_plist_set_bool(doc, "UseDynamicFrequency", def_dyn);
+        changed = 1;
+    }
+    if (!kk_linux_plist_has(doc, "ClearReadingBufferAtCompositionError")) {
+        kk_linux_plist_set_bool(doc, "ClearReadingBufferAtCompositionError", def_clear);
+        changed = 1;
+    }
+    if (!kk_linux_plist_has(doc, "ComposeWhileTyping")) {
+        kk_linux_plist_set_bool(doc, "ComposeWhileTyping", def_auto);
+        changed = 1;
+    }
+    if (!kk_linux_plist_has(doc, "UseSpaceAsFirstCandidateSelectionKey")) {
+        kk_linux_plist_set_bool(doc, "UseSpaceAsFirstCandidateSelectionKey", 0);
+        changed = 1;
+    }
+    if (!kk_linux_plist_has(doc, "ShiftKeyAlwaysCommitUppercaseCharacters")) {
+        kk_linux_plist_set_bool(doc, "ShiftKeyAlwaysCommitUppercaseCharacters", 0);
+        changed = 1;
+    }
+    if (def_send_first && !kk_linux_plist_has(doc, "SendFirstCandidateWithSpaceWithOnePageList")) {
+        kk_linux_plist_set_bool(doc, "SendFirstCandidateWithSpaceWithOnePageList", 1);
+        changed = 1;
+    }
+    if (!kk_linux_plist_has(doc, "MatchOneChar")) {
+        kk_linux_plist_set(doc, "MatchOneChar", def_one);
+        changed = 1;
+    }
+    if (!kk_linux_plist_has(doc, "MatchZeroOrMoreChar")) {
+        kk_linux_plist_set(doc, "MatchZeroOrMoreChar", def_more);
+        changed = 1;
+    }
+    if (seed_cj_extras) {
+        if (!kk_linux_plist_has(doc, "UseOverrideTable")) {
+            kk_linux_plist_set(doc, "UseOverrideTable", "");
+            changed = 1;
+        }
+        if (!kk_linux_plist_has(doc, "UseCharactersSupportedByEncoding")) {
+            kk_linux_plist_set(doc, "UseCharactersSupportedByEncoding",
+                               is_builtin_cangjie_or_quick_module(module_id) ? "BIG5-HKSCS" : "");
+            changed = 1;
+        }
+    }
+    if (is_stroke5) {
+        if (!kk_linux_plist_has(doc, "UseNumpadStrokeKeys")) {
+            kk_linux_plist_set_bool(doc, "UseNumpadStrokeKeys", 0);
+            changed = 1;
+        }
+        if (!kk_linux_plist_has(doc, "UseUiojklStrokeKeys")) {
+            kk_linux_plist_set_bool(doc, "UseUiojklStrokeKeys", 0);
+            changed = 1;
+        }
+    }
+    (void)changed;
+    free(owned);
+}
+
+void kk_linux_seed_generic_plist(KkLinuxSession *sess, const char *module_id, int write_if_changed) {
+    if (!sess || !module_id || !module_id[0]) return;
+    KkPlist *doc = kk_linux_plist_open(sess, module_id);
+    if (!doc) return;
+    kk_linux_seed_generic_doc(sess, doc, module_id);
+    if (write_if_changed) kk_linux_plist_write(doc);
+    kk_linux_plist_close(doc);
 }
 
 int kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_t err_len) {
@@ -1490,24 +1828,7 @@ int kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_
     char plist_path[4400];
     kk_linux_plist_path(sess, module_id, plist_path, sizeof(plist_path));
     if (access(plist_path, F_OK) != 0) {
-        int max_key = 0, auto_compose = 0, have_auto = 0;
-        cin_header_defaults(decoded, &max_key, &auto_compose, &have_auto);
-        KkPlist *gp = kk_linux_plist_open(sess, module_id);
-        if (gp) {
-            char num[16];
-            snprintf(num, sizeof(num), "%d", max_key > 0 ? max_key : 20);
-            kk_linux_plist_set(gp, "MaximumRadicalLength", num);
-            kk_linux_plist_set_bool(gp, "ShouldCommitAtMaximumRadicalLength", 0);
-            kk_linux_plist_set_bool(gp, "UseDynamicFrequency", 1);
-            kk_linux_plist_set_bool(gp, "ClearReadingBufferAtCompositionError", 0);
-            kk_linux_plist_set_bool(gp, "ComposeWhileTyping", have_auto ? auto_compose : 0);
-            kk_linux_plist_set_bool(gp, "UseSpaceAsFirstCandidateSelectionKey", 0);
-            kk_linux_plist_set_bool(gp, "ShiftKeyAlwaysCommitUppercaseCharacters", 0);
-            kk_linux_plist_set(gp, "MatchOneChar", "?");
-            kk_linux_plist_set(gp, "MatchZeroOrMoreChar", "*");
-            kk_linux_plist_write(gp);
-            kk_linux_plist_close(gp);
-        }
+        kk_linux_seed_generic_plist(sess, module_id, 1);
     }
     free(decoded);
     kk_runtime_check_reload(sess->runtime, 1, 1);
@@ -1879,6 +2200,25 @@ char *kk_linux_plist_get(KkPlist *plist, const char *key, const char *fallback) 
     if (!bytes.ptr || bytes.len == 0) {
         kk_bytes_free(bytes);
         return strdup(fallback ? fallback : "");
+    }
+    return kk_bytes_to_cstr(bytes);
+}
+
+int kk_linux_plist_has(KkPlist *plist, const char *key) {
+    if (!plist || !key) return 0;
+    KkBytes bytes = kk_plist_get_string(plist, (const uint8_t *)key, strlen(key));
+    int has = bytes.ptr != NULL;
+    kk_bytes_free(bytes);
+    return has;
+}
+
+char *kk_linux_plist_get_keep_empty(KkPlist *plist, const char *key, const char *fallback) {
+    if (!kk_linux_plist_has(plist, key)) {
+        return strdup(fallback ? fallback : "");
+    }
+    KkBytes bytes = kk_plist_get_string(plist, (const uint8_t *)key, strlen(key));
+    if (!bytes.ptr) {
+        return strdup("");
     }
     return kk_bytes_to_cstr(bytes);
 }

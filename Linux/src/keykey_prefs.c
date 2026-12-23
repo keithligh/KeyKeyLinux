@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.50"
+#define KEYKEY_APP_VERSION "1.0.51"
 
 typedef struct {
     char name[128];
@@ -813,6 +813,7 @@ static void set_phrase_status(PrefsApp *app, const char *text);
 static void ensure_combo_id(PrefsApp *app, GtkWidget *combo, const char *id, const char *kind);
 static void fill_reverse_combo(PrefsApp *app);
 static void load_color(PrefsApp *app, GtkWidget *preset, GtkWidget *entry, const char *value);
+static void sync_color_preset(PrefsApp *app, GtkWidget *preset, const char *value);
 static void refresh_generic_list(PrefsApp *app);
 static void load_generic_pane(PrefsApp *app);
 static void refresh_phrases(PrefsApp *app);
@@ -1128,7 +1129,63 @@ static void on_color_button(GtkColorButton *btn, gpointer data) {
              (int)(rgba.green * 255.0 + 0.5),
              (int)(rgba.blue * 255.0 + 0.5));
     if (entry) gtk_entry_set_text(GTK_ENTRY(entry), hex);
+    GtkWidget *preset = entry ? (GtkWidget *)g_object_get_data(G_OBJECT(entry), "kk-preset") : NULL;
+    int saved = app->suppress;
+    app->suppress = 1;
+    sync_color_preset(app, preset, hex);
+    app->suppress = saved;
     mark_dirty(app);
+    refresh_preview(app);
+}
+
+static void refill_color_combo(PrefsApp *app, GtkWidget *combo) {
+    if (!combo) return;
+    gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(combo));
+    fill_color_combo(app, combo);
+}
+
+static void sync_color_preset(PrefsApp *app, GtkWidget *preset, const char *value) {
+    if (!app || !preset) return;
+    char norm[16];
+    kk_linux_normalize_candidate_color(value, norm, sizeof(norm));
+    refill_color_combo(app, preset);
+    if (norm[0] && !gtk_combo_box_set_active_id(GTK_COMBO_BOX(preset), norm)) {
+        ensure_combo_id(app, preset, norm, "color");
+        gtk_combo_box_set_active_id(GTK_COMBO_BOX(preset), norm);
+    }
+    if (!norm[0] || !gtk_combo_box_get_active_id(GTK_COMBO_BOX(preset)) ||
+        strcmp(gtk_combo_box_get_active_id(GTK_COMBO_BOX(preset)), norm)) {
+        if (!norm[0]) gtk_combo_box_set_active(GTK_COMBO_BOX(preset), 0);
+    }
+}
+
+static void apply_color_button(GtkWidget *btn, const char *value) {
+    if (!btn || !value || !value[0]) return;
+    GdkRGBA rgba;
+    unsigned r = 0, g = 0, b = 0;
+    if (kk_linux_parse_candidate_color(value, &r, &g, &b)) {
+        rgba.red = r / 255.0;
+        rgba.green = g / 255.0;
+        rgba.blue = b / 255.0;
+        rgba.alpha = 1.0;
+        gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(btn), &rgba);
+    } else if (gdk_rgba_parse(&rgba, value)) {
+        gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(btn), &rgba);
+    }
+}
+
+static void on_color_entry_changed(GtkEditable *editable, gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    if (!app || app->suppress) return;
+    GtkWidget *preset = (GtkWidget *)g_object_get_data(G_OBJECT(editable), "kk-preset");
+    const char *text = gtk_entry_get_text(GTK_ENTRY(editable));
+    int saved = app->suppress;
+    app->suppress = 1;
+    sync_color_preset(app, preset, text);
+    if (preset) apply_color_button((GtkWidget *)g_object_get_data(G_OBJECT(preset), "kk-color"), text);
+    app->suppress = saved;
+    mark_dirty(app);
+    refresh_preview(app);
 }
 
 static void load_color(PrefsApp *app, GtkWidget *preset, GtkWidget *entry, const char *value) {
@@ -1136,26 +1193,8 @@ static void load_color(PrefsApp *app, GtkWidget *preset, GtkWidget *entry, const
     kk_linux_normalize_candidate_color(value, norm, sizeof(norm));
     gtk_entry_set_text(GTK_ENTRY(entry), norm);
     gtk_entry_set_placeholder_text(GTK_ENTRY(entry), prefs_t(app, "預設", "默认", "Auto"));
-    if (norm[0] && !gtk_combo_box_set_active_id(GTK_COMBO_BOX(preset), norm)) {
-        ensure_combo_id(app, preset, norm, "color");
-    }
-    if (!norm[0] || !gtk_combo_box_set_active_id(GTK_COMBO_BOX(preset), norm)) {
-        gtk_combo_box_set_active(GTK_COMBO_BOX(preset), 0);
-    }
-    GtkWidget *btn = (GtkWidget *)g_object_get_data(G_OBJECT(preset), "kk-color");
-    if (btn && norm[0]) {
-        GdkRGBA rgba;
-        unsigned r = 0, g = 0, b = 0;
-        if (kk_linux_parse_candidate_color(norm, &r, &g, &b)) {
-            rgba.red = r / 255.0;
-            rgba.green = g / 255.0;
-            rgba.blue = b / 255.0;
-            rgba.alpha = 1.0;
-            gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(btn), &rgba);
-        } else if (gdk_rgba_parse(&rgba, norm)) {
-            gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(btn), &rgba);
-        }
-    }
+    sync_color_preset(app, preset, norm);
+    apply_color_button((GtkWidget *)g_object_get_data(G_OBJECT(preset), "kk-color"), norm);
 }
 
 static void fill_charset_combo(PrefsApp *app, GtkWidget *combo) {
@@ -1629,6 +1668,7 @@ static int save_all(PrefsApp *app) {
         write_generic_draft(app, &g_generic_drafts[i]);
     }
     for (int i = 0; i < app->generic_count; i++) {
+        kk_linux_seed_generic_plist(&app->sess, app->generic_ids[i], 1);
         if (!strcmp(app->generic_ids[i], "Generic-stroke5-cin")) continue;
         KkPlist *gp = kk_linux_plist_open(&app->sess, app->generic_ids[i]);
         kk_linux_plist_remove(gp, "UseUiojklStrokeKeys");
@@ -1726,6 +1766,8 @@ static void load_cj_pane(PrefsApp *app) {
     }
     KkPlist *cj = kk_linux_plist_open(&app->sess, gen == 5 ? "Generic-cj5-hk-cin" : "Generic-cj-cin");
     KkPlist *sx = kk_linux_plist_open(&app->sess, gen == 5 ? "Generic-simplex5-hk-cin" : "Generic-simplex-cin");
+    kk_linux_seed_generic_doc(&app->sess, cj, gen == 5 ? "Generic-cj5-hk-cin" : "Generic-cj-cin");
+    kk_linux_seed_generic_doc(&app->sess, sx, gen == 5 ? "Generic-simplex5-hk-cin" : "Generic-simplex-cin");
     if (cj_draft->valid) {
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_max), cj_draft->commit_at_max);
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_dyn), cj_draft->dyn);
@@ -1742,7 +1784,7 @@ static void load_cj_pane(PrefsApp *app) {
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_dyn), kk_linux_plist_get_bool(cj, "UseDynamicFrequency", 0));
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_auto), kk_linux_plist_get_bool(cj, "ComposeWhileTyping", 0));
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_clear), kk_linux_plist_get_bool(cj, "ClearReadingBufferAtCompositionError", 1));
-        char *one = kk_linux_plist_get(cj, "MatchOneChar", "?");
+        char *one = kk_linux_plist_get_keep_empty(cj, "MatchOneChar", "?");
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_wild), one[0] != 0);
         free(one);
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_shift), kk_linux_plist_get_bool(cj, "ShiftKeyAlwaysCommitUppercaseCharacters", 0));
@@ -1938,6 +1980,7 @@ static void load_generic_pane(PrefsApp *app) {
     }
     GenericDraft *draft = generic_draft_for(app->generic_ids[app->generic_sel], 0);
     KkPlist *gp = kk_linux_plist_open(&app->sess, app->generic_ids[app->generic_sel]);
+    kk_linux_seed_generic_doc(&app->sess, gp, app->generic_ids[app->generic_sel]);
     if (draft && draft->valid) {
         gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->gen_max), draft->max_len);
         ensure_combo_id(app, app->gen_punct, draft->punct, "punct");
@@ -1954,7 +1997,7 @@ static void load_generic_pane(PrefsApp *app) {
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_numpad), draft->numpad);
     } else {
         gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->gen_max), kk_linux_plist_get_int(gp, "MaximumRadicalLength", 20));
-        char *p = kk_linux_plist_get(gp, "UseOverrideTable", "");
+        char *p = kk_linux_plist_get_keep_empty(gp, "UseOverrideTable", "");
         ensure_combo_id(app, app->gen_punct, p, "punct");
         combo_set(app->gen_punct, p);
         free(p);
@@ -1964,10 +2007,10 @@ static void load_generic_pane(PrefsApp *app) {
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_auto), kk_linux_plist_get_bool(gp, "ComposeWhileTyping", 0));
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_space), kk_linux_plist_get_bool(gp, "UseSpaceAsFirstCandidateSelectionKey", 0));
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_shift), kk_linux_plist_get_bool(gp, "ShiftKeyAlwaysCommitUppercaseCharacters", 0));
-        char *one = kk_linux_plist_get(gp, "MatchOneChar", "?");
+        char *one = kk_linux_plist_get_keep_empty(gp, "MatchOneChar", "?");
         gtk_entry_set_text(GTK_ENTRY(app->gen_one), one);
         free(one);
-        char *more = kk_linux_plist_get(gp, "MatchZeroOrMoreChar", "*");
+        char *more = kk_linux_plist_get_keep_empty(gp, "MatchZeroOrMoreChar", "*");
         gtk_entry_set_text(GTK_ENTRY(app->gen_more), more);
         free(more);
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_uiojkl), kk_linux_plist_get_bool(gp, "UseUiojklStrokeKeys", 0));
@@ -3414,9 +3457,12 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     app->hi_preset = combo(app); fill_color_combo(app, app->hi_preset);
     app->bg_preset = combo(app); fill_color_combo(app, app->bg_preset);
     app->fg_preset = combo(app); fill_color_combo(app, app->fg_preset);
-    app->hi_color = entry(app);
-    app->bg_color = entry(app);
-    app->fg_color = entry(app);
+    app->hi_color = gtk_entry_new();
+    app->bg_color = gtk_entry_new();
+    app->fg_color = gtk_entry_new();
+    g_signal_connect(app->hi_color, "changed", G_CALLBACK(on_color_entry_changed), app);
+    g_signal_connect(app->bg_color, "changed", G_CALLBACK(on_color_entry_changed), app);
+    g_signal_connect(app->fg_color, "changed", G_CALLBACK(on_color_entry_changed), app);
     app->hi_btn = gtk_color_button_new();
     app->bg_btn = gtk_color_button_new();
     app->fg_btn = gtk_color_button_new();
@@ -3429,6 +3475,9 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     g_object_set_data(G_OBJECT(app->hi_btn), "kk-entry", app->hi_color);
     g_object_set_data(G_OBJECT(app->bg_btn), "kk-entry", app->bg_color);
     g_object_set_data(G_OBJECT(app->fg_btn), "kk-entry", app->fg_color);
+    g_object_set_data(G_OBJECT(app->hi_color), "kk-preset", app->hi_preset);
+    g_object_set_data(G_OBJECT(app->bg_color), "kk-preset", app->bg_preset);
+    g_object_set_data(G_OBJECT(app->fg_color), "kk-preset", app->fg_preset);
     g_signal_connect(app->hi_preset, "changed", G_CALLBACK(on_color_preset), app);
     g_signal_connect(app->bg_preset, "changed", G_CALLBACK(on_color_preset), app);
     g_signal_connect(app->fg_preset, "changed", G_CALLBACK(on_color_preset), app);

@@ -132,6 +132,8 @@ int  kk_linux_cycle_im(KkLinuxSession *sess);
 void kk_linux_cycle_im_toast(KkLinuxSession *sess, KkSnapshot *out);
 int  kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_t err_len);
 int  kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err, size_t err_len);
+void kk_linux_seed_generic_doc(KkLinuxSession *sess, KkPlist *doc, const char *module_id);
+void kk_linux_seed_generic_plist(KkLinuxSession *sess, const char *module_id, int write_if_changed);
 
 int  kk_linux_get_appearance(KkLinuxSession *sess, KkAppearance *out);
 void kk_linux_reload(KkLinuxSession *sess);
@@ -164,6 +166,8 @@ void kk_linux_symbol_categories_free(KkSymbolCategory *cats, int count);
 void kk_linux_plist_path(KkLinuxSession *sess, const char *suffix, char *out, size_t out_len);
 KkPlist *kk_linux_plist_open(KkLinuxSession *sess, const char *suffix);
 char *kk_linux_plist_get(KkPlist *plist, const char *key, const char *fallback);
+int  kk_linux_plist_has(KkPlist *plist, const char *key);
+char *kk_linux_plist_get_keep_empty(KkPlist *plist, const char *key, const char *fallback);
 int  kk_linux_plist_get_bool(KkPlist *plist, const char *key, int fallback);
 int  kk_linux_plist_keyboard_follow_cursor(KkPlist *plist);
 int  kk_linux_plist_get_int(KkPlist *plist, const char *key, int fallback);

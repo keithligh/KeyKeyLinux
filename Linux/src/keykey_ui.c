@@ -1499,7 +1499,7 @@ static void layout_symbols(KkUiHost *ui) {
     int rows = cat->is_button_list ? (max_items + 7) / 8 : max_items;
     int w = 360;
     int h = 12 + rows * (cell_h + gap);
-    if (h < 216) h = 216;
+    if (h < 210) h = 210;
     gtk_widget_set_size_request(ui->symbol_area, w, h);
     gtk_widget_queue_draw(ui->symbol_area);
 }

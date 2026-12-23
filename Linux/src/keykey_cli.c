@@ -566,6 +566,27 @@ int main(int argc, char **argv) {
             kk_linux_session_close(&sess);
             return 1;
         }
+        {
+            kk_linux_seed_generic_plist(&sess, "Generic-NewYale-cin", 1);
+            kk_linux_seed_generic_plist(&sess, "Generic-simplex5-hk-cin", 1);
+            KkPlist *ny = kk_linux_plist_open(&sess, "Generic-NewYale-cin");
+            KkPlist *sx = kk_linux_plist_open(&sess, "Generic-simplex5-hk-cin");
+            int ny_max = kk_linux_plist_get_int(ny, "MaximumRadicalLength", 0);
+            int ny_auto = kk_linux_plist_get_bool(ny, "ComposeWhileTyping", 0);
+            int sx_max = kk_linux_plist_get_int(sx, "MaximumRadicalLength", 0);
+            char *sx_one = kk_linux_plist_get_keep_empty(sx, "MatchOneChar", "?");
+            int sx_wild_empty = sx_one && !sx_one[0];
+            free(sx_one);
+            kk_linux_plist_close(ny);
+            kk_linux_plist_close(sx);
+            if (ny_max != 12 || !ny_auto || sx_max != 2 || !sx_wild_empty) {
+                fprintf(stderr, "parity-selftest: Generic plist defaults did not match KeyKeyMac (NewYale max=%d auto=%d Quick5 max=%d emptyWild=%d)\n",
+                        ny_max, ny_auto, sx_max, sx_wild_empty);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);
