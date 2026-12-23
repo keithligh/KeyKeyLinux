@@ -623,31 +623,30 @@ static void candidate_key_label(KkUiHost *ui, int index, char *out, size_t out_l
 }
 
 static void on_cycle(KkUiHost *ui) {
-    kk_ui_dismiss_tooltip(ui);
     if (ui->cb.cycle_im) ui->cb.cycle_im(ui->cb.user);
 }
 static void on_alpha_host(KkUiHost *ui) {
-    kk_ui_dismiss_tooltip(ui);
     if (ui->cb.toggle_alpha) ui->cb.toggle_alpha(ui->cb.user);
 }
 static void on_width_host(KkUiHost *ui) {
-    kk_ui_dismiss_tooltip(ui);
     if (ui->cb.toggle_width) ui->cb.toggle_width(ui->cb.user);
 }
 static void on_simp_host(KkUiHost *ui) {
-    kk_ui_dismiss_tooltip(ui);
     if (ui->cb.toggle_simplified) ui->cb.toggle_simplified(ui->cb.user);
 }
 static void on_alpha(GtkMenuItem *item, gpointer data) {
     (void)item;
+    kk_ui_dismiss_tooltip((KkUiHost *)data);
     on_alpha_host((KkUiHost *)data);
 }
 static void on_width(GtkMenuItem *item, gpointer data) {
     (void)item;
+    kk_ui_dismiss_tooltip((KkUiHost *)data);
     on_width_host((KkUiHost *)data);
 }
 static void on_simp(GtkMenuItem *item, gpointer data) {
     (void)item;
+    kk_ui_dismiss_tooltip((KkUiHost *)data);
     on_simp_host((KkUiHost *)data);
 }
 static void on_sym(GtkMenuItem *item, gpointer data) {
@@ -999,7 +998,6 @@ static GdkFilterReturn on_root_button(GdkXEvent *xevent, GdkEvent *event, gpoint
 static gboolean on_bar_press(GtkWidget *widget, GdkEventButton *event, gpointer data) {
     (void)widget;
     KkUiHost *ui = (KkUiHost *)data;
-    kk_ui_dismiss_tooltip(ui);
     if (event->button == 3) {
         popup_gear_menu(ui, 1, (int)event->x, (int)event->y);
         return TRUE;
@@ -1876,7 +1874,8 @@ void kk_ui_dismiss_tooltip(KkUiHost *ui) {
 
 void kk_ui_toast(KkUiHost *ui, const char *text) {
     if (!ui || !ui->appearance.show_notify_window) return;
-    if (!ui->focused && !ui->im_active) return;
+    /* KeyKeyMac shows mode toasts from the focused input controller only. */
+    if (!ui->focused) return;
     const char *src = text ? text : "";
     while (*src == ' ' || *src == '\t' || *src == '\n' || *src == '\r') src++;
     snprintf(ui->toast_text, sizeof(ui->toast_text), "%s", src);

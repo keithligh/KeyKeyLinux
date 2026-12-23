@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.51"
+#define KEYKEY_APP_VERSION "1.0.52"
 
 typedef struct {
     char name[128];
@@ -182,6 +182,7 @@ typedef struct {
     GtkWidget *fg_btn;
     GtkWidget *sandbox;
     GtkWidget *sandbox_apply_bar;
+    GtkWidget *sandbox_apply_icon;
     GtkWidget *sandbox_apply_note;
     GtkWidget *sandbox_apply_btn;
     GtkWidget *gen_subtitle;
@@ -3548,6 +3549,8 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     GtkWidget *sandbox_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     app->sandbox_apply_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     gtk_widget_set_no_show_all(app->sandbox_apply_bar, TRUE);
+    app->sandbox_apply_icon = gtk_label_new("ⓘ");
+    gtk_widget_set_name(app->sandbox_apply_icon, "kk-sandbox-info");
     app->sandbox_apply_note = gtk_label_new(prefs_t(app,
         "尚有未套用的設定變更 — 按「立即套用」即可在下方測試最新設定。",
         "尚有未应用的设置更改 — 按“立即应用”即可在下方测试最新设置。",
@@ -3557,6 +3560,7 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     gtk_widget_set_opacity(app->sandbox_apply_note, 0.7);
     app->sandbox_apply_btn = gtk_button_new_with_label(prefs_t(app, "立即套用", "立即应用", "Apply Now"));
     g_signal_connect(app->sandbox_apply_btn, "clicked", G_CALLBACK(on_apply), app);
+    gtk_box_pack_start(GTK_BOX(app->sandbox_apply_bar), app->sandbox_apply_icon, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app->sandbox_apply_bar), app->sandbox_apply_note, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(app->sandbox_apply_bar), app->sandbox_apply_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(sandbox_box), app->sandbox_apply_bar, FALSE, FALSE, 0);
@@ -4388,6 +4392,7 @@ static void refresh_sandbox_apply_bar(PrefsApp *app) {
     }
     if (app->dirty) {
         gtk_widget_show(app->sandbox_apply_bar);
+        if (app->sandbox_apply_icon) gtk_widget_show(app->sandbox_apply_icon);
         if (app->sandbox_apply_note) gtk_widget_show(app->sandbox_apply_note);
         if (app->sandbox_apply_btn) gtk_widget_show(app->sandbox_apply_btn);
     } else {
@@ -4446,6 +4451,24 @@ static void on_cancel(GtkButton *b, gpointer data) {
     gtk_main_quit();
 }
 
+static gboolean on_prefs_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    if (!event) return FALSE;
+    if (event->keyval == GDK_KEY_Escape) {
+        on_cancel(NULL, app);
+        return TRUE;
+    }
+    if (event->keyval == GDK_KEY_Return || event->keyval == GDK_KEY_KP_Enter) {
+        GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(widget));
+        if (focus && (GTK_IS_ENTRY(focus) || GTK_IS_TEXT_VIEW(focus) || GTK_IS_SPIN_BUTTON(focus))) {
+            return FALSE;
+        }
+        on_ok(NULL, app);
+        return TRUE;
+    }
+    return FALSE;
+}
+
 static int dump_ux(void) {
     printf("preferences_tabs=9\n");
     printf("floating_bar=1\n");
@@ -4499,6 +4522,7 @@ int main(int argc, char **argv) {
     gtk_window_set_default_size(GTK_WINDOW(app.window), 880, 670);
     gtk_widget_set_size_request(app.window, 820, 620);
     g_signal_connect(app.window, "destroy", G_CALLBACK(gtk_main_quit), NULL);
+    g_signal_connect(app.window, "key-press-event", G_CALLBACK(on_prefs_key), &app);
 
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_container_set_border_width(GTK_CONTAINER(root), 10);
@@ -4535,6 +4559,7 @@ int main(int argc, char **argv) {
         gtk_css_provider_load_from_data(css,
             "#kk-save-error { color: #c0392b; font-size: smaller; }"
             "#kk-save-banner { background-color: rgba(192, 57, 43, 0.08); padding: 6px 14px; }"
+            "#kk-sandbox-info { color: #e67e22; font-size: 13pt; }"
             "#kk-tab:checked { background-color: rgba(53, 132, 228, 0.18); border-radius: 7px; }"
             "#kk-tab:checked label { font-weight: 600; font-size: 11pt; }",
             -1, NULL);
