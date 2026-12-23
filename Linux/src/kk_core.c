@@ -425,7 +425,7 @@ static int translate_key(uint32_t keyval, uint32_t state, int caps_lock_alphanum
         case XK_RETURN: case XK_KP_ENTER: *ov_key = KK_KEY_RETURN; return 1;
         case XK_BACKSPACE: *ov_key = KK_KEY_BACKSPACE; return 1;
         case XK_ESCAPE: *ov_key = KK_KEY_ESC; return 1;
-        case XK_TAB: *ov_key = KK_KEY_TAB; return 1;
+        case XK_TAB: case XK_ISO_Left_Tab: *ov_key = KK_KEY_TAB; return 1;
         case XK_DELETE: *ov_key = KK_KEY_DELETE; return 1;
         case XK_HOME: *ov_key = KK_KEY_HOME; return 1;
         case XK_END: *ov_key = KK_KEY_END; return 1;
@@ -637,11 +637,13 @@ void kk_linux_handle_key_ex(KkLinuxSession *sess,
     }
 
     if (keyval == ',' && ctrl && alt) {
+        kk_linux_snapshot(sess, 1, out);
         out->handled = 1;
         out->open_punctuation_keyboard = 1;
         return;
     }
     if (keyval == '.' && ctrl && alt) {
+        kk_linux_snapshot(sess, 1, out);
         out->handled = 1;
         out->open_symbol_window = 1;
         return;
@@ -996,12 +998,19 @@ int kk_linux_set_primary_im(KkLinuxSession *sess, const char *identifier) {
     return kk_runtime_set_primary_im(sess->runtime, (const uint8_t *)identifier, strlen(identifier));
 }
 
+static void cancel_shift_tap(KkLinuxSession *sess) {
+    if (!sess) return;
+    sess->shift_down = 0;
+    sess->shift_used = 1;
+}
+
 void kk_linux_select_im(KkLinuxSession *sess, const char *identifier, KkSnapshot *out) {
     if (out) {
         kk_snapshot_free(out);
         kk_snapshot_init(out);
     }
     if (!sess || !identifier || !identifier[0]) return;
+    cancel_shift_tap(sess);
     if (out && (kk_session_is_composing(sess->session) || kk_session_is_candidate_visible(sess->session))) {
         char *residue = kk_bytes_to_cstr(kk_session_residue_text(sess->session, sess->runtime));
         if (residue && residue[0]) {
@@ -1041,6 +1050,7 @@ int kk_linux_cycle_im(KkLinuxSession *sess) {
 }
 
 void kk_linux_cycle_im_toast(KkLinuxSession *sess, KkSnapshot *out) {
+    cancel_shift_tap(sess);
     if (out) {
         kk_snapshot_free(out);
         kk_snapshot_init(out);
@@ -1527,6 +1537,7 @@ void kk_linux_toggle_alphanumeric(KkLinuxSession *sess, KkSnapshot *out) {
     if (appearance.caps_lock_alphanumeric) {
         return;
     }
+    cancel_shift_tap(sess);
     if (out) {
         flush_residue_and_clear(sess, out);
         out->handled = 1;
@@ -1541,6 +1552,7 @@ void kk_linux_toggle_full_width(KkLinuxSession *sess) {
 }
 
 void kk_linux_toggle_full_width_toast(KkLinuxSession *sess, KkSnapshot *out) {
+    cancel_shift_tap(sess);
     if (out) {
         kk_snapshot_free(out);
         kk_snapshot_init(out);
@@ -1555,6 +1567,7 @@ void kk_linux_toggle_full_width_toast(KkLinuxSession *sess, KkSnapshot *out) {
 }
 
 void kk_linux_toggle_sc_toast(KkLinuxSession *sess, KkSnapshot *out) {
+    cancel_shift_tap(sess);
     if (out) {
         kk_snapshot_free(out);
         kk_snapshot_init(out);
@@ -2061,4 +2074,32 @@ void kk_linux_normalize_candidate_color(const char *raw, char *out, size_t out_l
     if (kk_linux_parse_candidate_color(raw, &r, &g, &b)) {
         snprintf(out, out_len, "#%02X%02X%02X", r, g, b);
     }
+}
+
+uint32_t kk_linux_utf16_to_chars(const char *utf8, uint32_t utf16_off) {
+    if (!utf8 || !utf8[0] || utf16_off == 0) return 0;
+    uint32_t chars = 0;
+    uint32_t units = 0;
+    const unsigned char *p = (const unsigned char *)utf8;
+    while (*p && units < utf16_off) {
+        uint32_t cp = 0;
+        int len = 1;
+        if (*p < 0x80) {
+            cp = *p;
+            len = 1;
+        } else if ((*p & 0xE0) == 0xC0 && p[1]) {
+            cp = ((*p & 0x1F) << 6) | (p[1] & 0x3F);
+            len = 2;
+        } else if ((*p & 0xF0) == 0xE0 && p[1] && p[2]) {
+            cp = ((*p & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
+            len = 3;
+        } else if ((*p & 0xF8) == 0xF0 && p[1] && p[2] && p[3]) {
+            cp = ((*p & 0x07) << 18) | ((p[1] & 0x3F) << 12) | ((p[2] & 0x3F) << 6) | (p[3] & 0x3F);
+            len = 4;
+        }
+        units += (cp >= 0x10000) ? 2 : 1;
+        chars++;
+        p += len;
+    }
+    return chars;
 }

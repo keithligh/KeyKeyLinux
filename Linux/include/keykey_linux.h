@@ -149,6 +149,7 @@ void kk_linux_focus_out(KkLinuxSession *sess, KkSnapshot *out);
 void kk_linux_commit_composition(KkLinuxSession *sess, KkSnapshot *out);
 int  kk_linux_parse_candidate_color(const char *raw, unsigned *r, unsigned *g, unsigned *b);
 void kk_linux_normalize_candidate_color(const char *raw, char *out, size_t out_len);
+uint32_t kk_linux_utf16_to_chars(const char *utf8, uint32_t utf16_off);
 
 int  kk_linux_symbol_categories(KkLinuxSession *sess, KkSymbolCategory **out, int *count);
 void kk_linux_symbol_categories_free(KkSymbolCategory *cats, int count);

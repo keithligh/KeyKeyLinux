@@ -75,8 +75,8 @@ static void show_preedit(PadApp *app, const KkSnapshot *snap) {
     guint len = (guint)g_utf8_strlen(snap->composing_text, -1);
     app->preedit_chars = (int)len;
     for (uint32_t i = 0; i < snap->highlight_count; i++) {
-        guint start = snap->highlight_starts[i];
-        guint stop = start + snap->highlight_lengths[i];
+        guint start = kk_linux_utf16_to_chars(snap->composing_text, snap->highlight_starts[i]);
+        guint stop = kk_linux_utf16_to_chars(snap->composing_text, snap->highlight_starts[i] + snap->highlight_lengths[i]);
         if (stop > len) stop = len;
         if (start < stop) {
             GtkTextIter a, b;
@@ -88,8 +88,8 @@ static void show_preedit(PadApp *app, const KkSnapshot *snap) {
         }
     }
     if (snap->reading_length_utf16 > 0) {
-        guint start = snap->reading_start_utf16;
-        guint stop = start + snap->reading_length_utf16;
+        guint start = kk_linux_utf16_to_chars(snap->composing_text, snap->reading_start_utf16);
+        guint stop = kk_linux_utf16_to_chars(snap->composing_text, snap->reading_start_utf16 + snap->reading_length_utf16);
         if (stop > len) stop = len;
         if (start < stop) {
             GtkTextIter a, b;

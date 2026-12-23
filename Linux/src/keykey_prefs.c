@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.32"
+#define KEYKEY_APP_VERSION "1.0.33"
 
 typedef struct {
     char name[128];
@@ -1864,7 +1864,13 @@ static void on_remove_cin(GtkButton *button, gpointer data) {
         load_generic_pane(app);
         if (app->generic_error) gtk_label_set_text(GTK_LABEL(app->generic_error), "");
     } else if (app->generic_error) {
-        gtk_label_set_text(GTK_LABEL(app->generic_error), err);
+        if (!strcmp(err, "內建碼表不能移除") || !strcmp(err, "内置码表不能移除") || !strcmp(err, "Built-in tables cannot be removed")) {
+            gtk_label_set_text(GTK_LABEL(app->generic_error), prefs_t(app, "內建碼表不能移除", "内置码表不能移除", "Built-in tables cannot be removed"));
+        } else if (!strcmp(err, "只能移除自訂 .cin 碼表") || !strcmp(err, "只能移除自定义 .cin 码表") || !strcmp(err, "Only custom .cin tables can be removed")) {
+            gtk_label_set_text(GTK_LABEL(app->generic_error), prefs_t(app, "只能移除自訂 .cin 碼表", "只能移除自定义 .cin 码表", "Only custom .cin tables can be removed"));
+        } else {
+            gtk_label_set_text(GTK_LABEL(app->generic_error), err);
+        }
     } else {
         set_prefs_error(app, err);
     }
@@ -2111,13 +2117,17 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
     if (!gtk_tree_selection_get_selected(sel, &model, &iter)) return;
     char *phrase = NULL, *reading = NULL;
     gtk_tree_model_get(model, &iter, 0, &phrase, 1, &reading, -1);
-    char title[256];
-    snprintf(title, sizeof(title), "%s %s",
-             prefs_t(app, "編輯詞彙讀音：", "编辑词汇读音：", "Edit Phrase Reading:"),
-             phrase ? phrase : "");
-    GtkWidget *dialog = gtk_dialog_new_with_buttons(title, GTK_WINDOW(app->window), GTK_DIALOG_MODAL,
+    GtkWidget *dialog = gtk_dialog_new_with_buttons(prefs_t(app, "編輯詞彙讀音", "编辑词汇读音", "Edit Phrase Reading"),
+                                                    GTK_WINDOW(app->window), GTK_DIALOG_MODAL,
                                                     prefs_t(app, "取消", "取消", "Cancel"), GTK_RESPONSE_CANCEL,
                                                     prefs_t(app, "儲存", "保存", "Save"), GTK_RESPONSE_ACCEPT, NULL);
+    char headline[256];
+    snprintf(headline, sizeof(headline), "%s %s",
+             prefs_t(app, "編輯詞彙讀音：", "编辑词汇读音：", "Edit Phrase Reading:"),
+             phrase ? phrase : "");
+    GtkWidget *head = gtk_label_new(headline);
+    gtk_widget_set_halign(head, GTK_ALIGN_START);
+    gtk_label_set_markup(GTK_LABEL(head), g_markup_printf_escaped("<b>%s</b>", headline));
     GtkWidget *entry = gtk_entry_new();
     gtk_entry_set_text(GTK_ENTRY(entry), reading ? reading : "");
     gtk_entry_set_placeholder_text(GTK_ENTRY(entry), prefs_t(app,
@@ -2125,6 +2135,7 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
         "读音（保留 粵: / 粵调: / 粵耶: 或注音）",
         "Reading (e.g. 粵: / 粵調: / 粵耶: or Bopomofo)"));
     gtk_widget_set_size_request(entry, 340, -1);
+    gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), head, FALSE, FALSE, 8);
     gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), entry, FALSE, FALSE, 8);
     gtk_widget_show_all(dialog);
     while (phrase) {
@@ -2228,7 +2239,7 @@ static void on_excl_restore(GtkButton *b, gpointer data) {
 static void on_phrase_import(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
-    GtkWidget *dialog = gtk_file_chooser_dialog_new(prefs_t(app, "匯入詞庫...", "导入词库...", "Import..."), GTK_WINDOW(app->window),
+    GtkWidget *dialog = gtk_file_chooser_dialog_new(prefs_t(app, "匯入詞庫", "导入词库", "Import"), GTK_WINDOW(app->window),
                                                     GTK_FILE_CHOOSER_ACTION_OPEN,
                                                     prefs_t(app, "取消", "取消", "Cancel"), GTK_RESPONSE_CANCEL,
                                                     prefs_t(app, "匯入", "导入", "Import"), GTK_RESPONSE_ACCEPT, NULL);
@@ -2675,7 +2686,6 @@ static void on_snip_add_item(GtkButton *b, gpointer data) {
     PrefsApp *app = (PrefsApp *)data;
     if (app->snip_sel < 0 || app->snip_sel >= app->snip_count) return;
     if (app->snips[app->snip_sel].is_builtin) {
-        set_prefs_error(app, prefs_t(app, "內建符號分類不能修改。請新增自訂分類。", "内置符号分类不能修改。请新增自定义分类。", "Built-in symbol categories cannot be edited. Add a custom category."));
         return;
     }
     const char *item = gtk_entry_get_text(GTK_ENTRY(app->snip_item));
@@ -3712,7 +3722,7 @@ static void on_download_update(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
     if (!app->pkg_url[0] || !app->sums_url[0] || !app->asset_name[0]) {
-        set_update_failed(app, prefs_t(app, "這個版本沒有可驗證的安裝檔。", "这个版本没有可验证的安装包。", "This release has no verifiable installer."));
+        set_update_failed(app, "Release is missing verified GitHub HTTPS installer or SHA256SUMS.txt URL.");
         return;
     }
     if (!allowed_github_https(app->pkg_url) || !allowed_github_https(app->sums_url)) {
@@ -3859,6 +3869,7 @@ static GtkWidget *build_tab_bar(PrefsApp *app) {
         gtk_box_pack_start(GTK_BOX(inner), label, FALSE, FALSE, 0);
         gtk_container_add(GTK_CONTAINER(btn), inner);
         gtk_widget_set_size_request(btn, 74, 52);
+        gtk_widget_set_name(btn, "kk-tab");
         g_object_set_data(G_OBJECT(btn), "kk-tab", GINT_TO_POINTER(i));
         g_signal_connect(btn, "clicked", G_CALLBACK(on_tab_clicked), app);
         gtk_box_pack_start(GTK_BOX(bar), btn, TRUE, TRUE, 0);
@@ -4137,7 +4148,8 @@ int main(int argc, char **argv) {
         GtkCssProvider *css = gtk_css_provider_new();
         gtk_css_provider_load_from_data(css,
             "#kk-save-error { color: #c0392b; }"
-            "#kk-save-banner { background-color: rgba(192, 57, 43, 0.08); padding: 6px 14px; }",
+            "#kk-save-banner { background-color: rgba(192, 57, 43, 0.08); padding: 6px 14px; }"
+            "#kk-tab:checked { background-color: rgba(53, 132, 228, 0.18); border-radius: 7px; }",
             -1, NULL);
         gtk_style_context_add_provider(gtk_widget_get_style_context(app.error),
                                        GTK_STYLE_PROVIDER(css),
@@ -4145,6 +4157,9 @@ int main(int argc, char **argv) {
         gtk_style_context_add_provider(gtk_widget_get_style_context(app.error_banner),
                                        GTK_STYLE_PROVIDER(css),
                                        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
+                                                 GTK_STYLE_PROVIDER(css),
+                                                 GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
         g_object_unref(css);
     }
     gtk_box_pack_start(GTK_BOX(app.error_banner), gtk_label_new("⚠"), FALSE, FALSE, 0);

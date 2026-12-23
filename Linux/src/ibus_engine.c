@@ -44,8 +44,8 @@ static void apply_snapshot(KeyKeyEngine *engine, KkSnapshot *snap) {
         int have_hi = kk_linux_parse_candidate_color(appearance.highlight_color, &hr, &hg, &hb);
         guint hi_rgb = have_hi ? ((hr << 16) | (hg << 8) | hb) : 0x3366cc;
         for (uint32_t i = 0; i < snap->highlight_count; i++) {
-            guint start = snap->highlight_starts[i];
-            guint end = start + snap->highlight_lengths[i];
+            guint start = kk_linux_utf16_to_chars(snap->composing_text, snap->highlight_starts[i]);
+            guint end = kk_linux_utf16_to_chars(snap->composing_text, snap->highlight_starts[i] + snap->highlight_lengths[i]);
             if (end > len) end = len;
             if (start < end) {
                 ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_DOUBLE, start, end);
@@ -54,14 +54,14 @@ static void apply_snapshot(KeyKeyEngine *engine, KkSnapshot *snap) {
             }
         }
         if (snap->reading_length_utf16 > 0) {
-            guint start = snap->reading_start_utf16;
-            guint end = start + snap->reading_length_utf16;
+            guint start = kk_linux_utf16_to_chars(snap->composing_text, snap->reading_start_utf16);
+            guint end = kk_linux_utf16_to_chars(snap->composing_text, snap->reading_start_utf16 + snap->reading_length_utf16);
             if (end > len) end = len;
             if (start < end) {
                 ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_DOUBLE, start, end);
             }
         }
-        guint cursor = snap->cursor_index_utf16;
+        guint cursor = kk_linux_utf16_to_chars(snap->composing_text, snap->cursor_index_utf16);
         if (cursor > len) cursor = len;
         ibus_engine_update_preedit_text(ibus, preedit, cursor, TRUE);
     } else {

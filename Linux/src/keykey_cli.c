@@ -210,6 +210,40 @@ int main(int argc, char **argv) {
             }
             unlink(bad_path);
         }
+        kk_linux_set_primary_im(&sess, "SmartCantonese");
+        kk_session_clear(sess.session);
+        kk_session_activate(sess.session, sess.runtime);
+        sess.alphanumeric = 0;
+        kk_linux_handle_key(&sess, 'm', 0, 0, &snap);
+        kk_linux_handle_key(&sess, 'g', 0, 0, &snap);
+        kk_linux_handle_key(&sess, 'o', 0, 0, &snap);
+        kk_linux_handle_key(&sess, 'i', 0, 0, &snap);
+        if (!snap.composing_text || !snap.composing_text[0]) {
+            fprintf(stderr, "parity-selftest: expected composing text before symbol shortcut\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_handle_key_ex(&sess, '.', 60, 12, 0, &snap);
+        if (!snap.open_symbol_window || !snap.composing_text || !snap.composing_text[0]) {
+            fprintf(stderr, "parity-selftest: Ctrl+Alt+. cleared composing snapshot\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_handle_key_ex(&sess, 0xfe20, 0, 1, 0, &snap);
+        if (!snap.handled) {
+            fprintf(stderr, "parity-selftest: Shift+Tab was not handled while composing\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        if (kk_linux_utf16_to_chars("𨋢a", 2) != 1 || kk_linux_utf16_to_chars("唔該", 1) != 1) {
+            fprintf(stderr, "parity-selftest: UTF-16 caret mapping failed\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);

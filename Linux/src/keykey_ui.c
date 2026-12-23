@@ -515,15 +515,19 @@ static void format_selection_key(char key, char *out, size_t out_len) {
 }
 
 static void on_cycle(KkUiHost *ui) {
+    kk_ui_dismiss_tooltip(ui);
     if (ui->cb.cycle_im) ui->cb.cycle_im(ui->cb.user);
 }
 static void on_alpha_host(KkUiHost *ui) {
+    kk_ui_dismiss_tooltip(ui);
     if (ui->cb.toggle_alpha) ui->cb.toggle_alpha(ui->cb.user);
 }
 static void on_width_host(KkUiHost *ui) {
+    kk_ui_dismiss_tooltip(ui);
     if (ui->cb.toggle_width) ui->cb.toggle_width(ui->cb.user);
 }
 static void on_simp_host(KkUiHost *ui) {
+    kk_ui_dismiss_tooltip(ui);
     if (ui->cb.toggle_simplified) ui->cb.toggle_simplified(ui->cb.user);
 }
 static void on_alpha(GtkMenuItem *item, gpointer data) {
@@ -540,10 +544,12 @@ static void on_simp(GtkMenuItem *item, gpointer data) {
 }
 static void on_sym(GtkMenuItem *item, gpointer data) {
     (void)item;
+    kk_ui_dismiss_tooltip((KkUiHost *)data);
     kk_ui_toggle_symbols((KkUiHost *)data);
 }
 static void on_kbd(GtkMenuItem *item, gpointer data) {
     (void)item;
+    kk_ui_dismiss_tooltip((KkUiHost *)data);
     kk_ui_toggle_punctuation((KkUiHost *)data);
 }
 
@@ -576,6 +582,7 @@ static void on_menu_float(GtkCheckMenuItem *item, gpointer data) {
 static void on_menu_im(GtkMenuItem *item, gpointer data) {
     KkUiHost *ui = (KkUiHost *)data;
     const char *id = (const char *)g_object_get_data(G_OBJECT(item), "kk-im");
+    kk_ui_dismiss_tooltip(ui);
     if (!id) return;
     if (ui->cb.select_im) {
         ui->cb.select_im(ui->cb.user, id);
@@ -1639,7 +1646,7 @@ void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
     int saved_x = ui->caret_x, saved_y = ui->caret_y, saved_w = ui->caret_w, saved_h = ui->caret_h;
     if (ui->appearance.use_floating_input_buffer && snap->composing_text && snap->composing_text[0]) {
         snprintf(ui->buffer_text, sizeof(ui->buffer_text), "%s", snap->composing_text);
-        ui->buffer_cursor = snap->cursor_index_utf16;
+        ui->buffer_cursor = kk_linux_utf16_to_chars(snap->composing_text, snap->cursor_index_utf16);
         refresh_buffer(ui);
         place_near_caret(ui, ui->buffer, 4);
         gtk_widget_show_all(ui->buffer);
