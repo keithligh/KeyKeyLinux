@@ -42,8 +42,8 @@ static void apply_snapshot(KeyKeyEngine *engine, KkSnapshot *snap) {
         IBusText *preedit = ibus_text_new_from_string(snap->composing_text);
         ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0, len);
         unsigned hr = 0, hg = 0, hb = 0;
-        int have_hi = kk_linux_parse_candidate_color(appearance.highlight_color, &hr, &hg, &hb);
-        guint hi_rgb = have_hi ? ((hr << 16) | (hg << 8) | hb) : 0x3366cc;
+        kk_ui_highlight_rgb(&appearance, &hr, &hg, &hb);
+        guint hi_rgb = (hr << 16) | (hg << 8) | hb;
         for (uint32_t i = 0; i < snap->highlight_count; i++) {
             guint start = kk_linux_utf16_to_chars(snap->composing_text, snap->highlight_starts[i]);
             guint end = kk_linux_utf16_to_chars(snap->composing_text, snap->highlight_starts[i] + snap->highlight_lengths[i]);

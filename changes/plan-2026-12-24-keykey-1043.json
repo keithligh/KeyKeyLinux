@@ -1,0 +1,25 @@
+{
+  "plan_id": "KKU-2026-12-24-V1043",
+  "service": "keykey",
+  "created_date": "2026-12-24",
+  "package": {
+    "kind": "deb",
+    "arch": "amd64",
+    "filename": "keykey_1.0.43_amd64.deb"
+  },
+  "ux": {
+    "ssot": "KeyKeyMac",
+    "preferences_tabs": 9,
+    "floating_bar": true,
+    "candidate_panel": true,
+    "symbol_panel": true,
+    "punctuation_keyboard": true,
+    "atomic_port": true
+  },
+  "verification": {
+    "smoke_required": true,
+    "human_release_approval_required": true
+  },
+  "results_summary": "Ubuntu desktop smoke checks passed after matching KeyKeyMac inline composition highlight to the candidate highlight color.",
+  "decision": "Awaiting explicit human approval before a user-facing GitHub Release."
+}

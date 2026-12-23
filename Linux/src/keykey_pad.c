@@ -67,8 +67,8 @@ static void show_preedit(PadApp *app, const KkSnapshot *snap) {
     GtkTextTag *single = gtk_text_tag_table_lookup(tags, "kk-preedit");
     GtkTextTag *thick = gtk_text_tag_table_lookup(tags, "kk-preedit-hl");
     GtkTextTag *reading = gtk_text_tag_table_lookup(tags, "kk-preedit-reading");
-    unsigned hr = 0x33, hg = 0x66, hb = 0xcc;
-    kk_linux_parse_candidate_color(appearance.highlight_color, &hr, &hg, &hb);
+    unsigned hr = 0, hg = 0, hb = 0;
+    kk_ui_highlight_rgb(&appearance, &hr, &hg, &hb);
     char bg[16];
     snprintf(bg, sizeof(bg), "#%02X%02X%02X", hr, hg, hb);
     if (thick) g_object_set(thick, "background", bg, "foreground", "#ffffff", NULL);
@@ -371,7 +371,6 @@ int main(int argc, char **argv) {
         gtk_text_buffer_create_tag(buf, "kk-preedit", "underline", PANGO_UNDERLINE_SINGLE, NULL);
         gtk_text_buffer_create_tag(buf, "kk-preedit-hl",
                                    "underline", PANGO_UNDERLINE_DOUBLE,
-                                   "background", "#3366cc",
                                    "foreground", "#ffffff",
                                    NULL);
         gtk_text_buffer_create_tag(buf, "kk-preedit-reading",

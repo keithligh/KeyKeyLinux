@@ -45,6 +45,7 @@ int  kk_ui_handle_symbol_key(KkUiHost *ui, uint32_t keyval, uint32_t state);
 const char *kk_ui_punctuation_for_key(KkUiHost *ui, uint32_t keyval);
 void kk_draw_keycap_emblem(cairo_t *cr, double x, double y, double size);
 void kk_draw_appearance_preview(cairo_t *cr, const KkAppearance *appearance, int width, int height);
+void kk_ui_highlight_rgb(const KkAppearance *appearance, unsigned *r, unsigned *g, unsigned *b);
 
 #ifdef __cplusplus
 }

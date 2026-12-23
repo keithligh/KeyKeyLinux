@@ -188,6 +188,20 @@ static Palette resolve_palette(const KkAppearance *a) {
     return p;
 }
 
+void kk_ui_highlight_rgb(const KkAppearance *appearance, unsigned *r, unsigned *g, unsigned *b) {
+    KkAppearance fallback;
+    const KkAppearance *a = appearance;
+    if (!a) {
+        memset(&fallback, 0, sizeof(fallback));
+        snprintf(fallback.theme_mode, sizeof(fallback.theme_mode), "Auto");
+        a = &fallback;
+    }
+    Palette p = resolve_palette(a);
+    if (r) *r = (unsigned)(p.hi.r * 255.0 + 0.5);
+    if (g) *g = (unsigned)(p.hi.g * 255.0 + 0.5);
+    if (b) *b = (unsigned)(p.hi.b * 255.0 + 0.5);
+}
+
 static void set_rgba(cairo_t *cr, Rgba c) {
     cairo_set_source_rgba(cr, c.r, c.g, c.b, c.a);
 }
