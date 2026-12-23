@@ -488,6 +488,9 @@ static void toast_width(KkLinuxSession *sess, KkSnapshot *out);
 static void toast_simp(KkLinuxSession *sess, KkSnapshot *out);
 static void toast_im(KkLinuxSession *sess, KkSnapshot *out);
 static uint32_t us_ansi_from_keycode(uint32_t keycode, int shift);
+static void note_keycode_base(uint32_t keyval, uint32_t keycode);
+static uint32_t hardware_ansi(uint32_t keycode, int shift);
+static int keyval_is_usable_ascii(uint32_t keyval);
 static int should_pass_through_when_idle(uint32_t keyval, int ctrl, int alt, int shift, int full_width);
 static void flush_residue_and_clear(KkLinuxSession *sess, KkSnapshot *out);
 static void flush_shift_toggle_and_clear(KkLinuxSession *sess, KkSnapshot *out, const KkAppearance *appearance);
@@ -606,18 +609,21 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
         dismiss_associated_into(sess, out);
         return;
     }
+    note_keycode_base(keyval, keycode);
     if ((ctrl || alt) && keycode) {
-        uint32_t ansi = us_ansi_from_keycode(keycode, shift);
-        if (ansi) keyval = ansi;
+        if (!keyval_is_usable_ascii(keyval)) {
+            uint32_t ansi = hardware_ansi(keycode, shift);
+            if (ansi) keyval = ansi;
+        }
     } else if (shift && keycode) {
-        uint32_t unshifted = us_ansi_from_keycode(keycode, 0);
-        uint32_t shifted = us_ansi_from_keycode(keycode, 1);
-        if (shifted && (keyval == unshifted || keyval == shifted)) {
+        uint32_t unshifted = hardware_ansi(keycode, 0);
+        uint32_t shifted = hardware_ansi(keycode, 1);
+        if (shifted && (keyval == unshifted || keyval == shifted || !keyval_is_usable_ascii(keyval))) {
             keyval = shifted;
         }
     }
-    if (!ctrl && !alt && keycode && (keyval < 0x21 || keyval > 0x7e)) {
-        uint32_t ansi = us_ansi_from_keycode(keycode, shift);
+    if (!ctrl && !alt && keycode && !keyval_is_usable_ascii(keyval)) {
+        uint32_t ansi = hardware_ansi(keycode, shift);
         if (ansi) keyval = ansi;
     }
 
@@ -694,8 +700,8 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
 
     if (sess->alphanumeric && !composing) {
         uint32_t typed = keyval;
-        if (keycode) {
-            uint32_t ansi = us_ansi_from_keycode(keycode, shift);
+        if (keycode && !keyval_is_usable_ascii(keyval)) {
+            uint32_t ansi = hardware_ansi(keycode, shift);
             if (ansi) typed = ansi;
         }
         if (sess->full_width && !ctrl && !alt) {
@@ -754,7 +760,7 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
     if (!out->handled && sess->full_width && !ctrl && !alt && printable) {
         char ascii[2] = { (char)printable, 0 };
         if (appearance.caps_lock_alphanumeric && (state & ST_LOCK) && keycode) {
-            uint32_t uncaps = us_ansi_from_keycode(keycode, shift);
+            uint32_t uncaps = hardware_ansi(keycode, shift);
             if (uncaps) ascii[0] = (char)uncaps;
         }
         char fw[8];
@@ -819,8 +825,10 @@ static void toast_im(KkLinuxSession *sess, KkSnapshot *out) {
     free(im);
 }
 
+static int g_keycode_evdev = -1;
+
 static uint32_t us_ansi_from_keycode(uint32_t keycode, int shift) {
-    /* X11/IBus hardware keycodes are evdev + 8 on Linux. */
+    /* X11 keycodes are evdev + 8. Some IBus backends pass the raw evdev code. */
     switch (keycode) {
         case 49: return shift ? '~' : '`';
         case 10: return shift ? '!' : '1';
@@ -871,6 +879,39 @@ static uint32_t us_ansi_from_keycode(uint32_t keycode, int shift) {
         case 61: return shift ? '?' : '/';
         default: return 0;
     }
+}
+
+static uint32_t lower_ascii_letter(uint32_t keyval) {
+    if (keyval >= 'A' && keyval <= 'Z') return keyval - 'A' + 'a';
+    if (keyval >= 'a' && keyval <= 'z') return keyval;
+    return 0;
+}
+
+static void note_keycode_base(uint32_t keyval, uint32_t keycode) {
+    uint32_t letter = lower_ascii_letter(keyval);
+    if (!keycode || !letter) return;
+    if (us_ansi_from_keycode(keycode, 0) == letter) {
+        g_keycode_evdev = 0;
+    } else if (us_ansi_from_keycode(keycode + 8, 0) == letter) {
+        g_keycode_evdev = 1;
+    }
+}
+
+static uint32_t hardware_ansi(uint32_t keycode, int shift) {
+    if (!keycode) return 0;
+    if (g_keycode_evdev == 1) return us_ansi_from_keycode(keycode + 8, shift);
+    if (g_keycode_evdev == 0) return us_ansi_from_keycode(keycode, shift);
+    {
+        uint32_t x11 = us_ansi_from_keycode(keycode, shift);
+        uint32_t evdev = us_ansi_from_keycode(keycode + 8, shift);
+        if (x11 && !evdev) return x11;
+        if (evdev && !x11) return evdev;
+        return x11 ? x11 : evdev;
+    }
+}
+
+static int keyval_is_usable_ascii(uint32_t keyval) {
+    return keyval >= 0x20 && keyval <= 0x7e;
 }
 
 static int is_function_key(uint32_t keyval) {

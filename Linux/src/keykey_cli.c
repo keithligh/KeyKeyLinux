@@ -324,6 +324,22 @@ int main(int argc, char **argv) {
             kk_linux_session_close(&sess);
             return 1;
         }
+        kk_session_clear(sess.session);
+        kk_session_activate(sess.session, sess.runtime);
+        sess.alphanumeric = 0;
+        kk_linux_handle_key_ex(&sess, 'm', 50, 0, 0, &snap);
+        kk_linux_handle_key_ex(&sess, 'g', 34, 0, 0, &snap);
+        kk_linux_handle_key_ex(&sess, 'o', 24, 0, 0, &snap);
+        kk_linux_handle_key_ex(&sess, 'i', 23, 0, 0, &snap);
+        kk_linux_handle_key_ex(&sess, ' ', 57, 0, 0, &snap);
+        if (!snap.committed_text || strcmp(snap.committed_text, "唔該") != 0) {
+            fprintf(stderr, "parity-selftest: evdev Space keycode did not commit 唔該 (got %s composing %s)\n",
+                    snap.committed_text ? snap.committed_text : "",
+                    snap.composing_text ? snap.composing_text : "");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
         if (kk_linux_utf16_to_chars("𨋢a", 2) != 1 || kk_linux_utf16_to_chars("唔該", 1) != 1) {
             fprintf(stderr, "parity-selftest: UTF-16 caret mapping failed\n");
             kk_snapshot_free(&snap);
