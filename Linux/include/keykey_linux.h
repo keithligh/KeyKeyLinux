@@ -52,6 +52,7 @@ typedef struct {
     int candidate_font_size;
     int show_notify_window;
     int ignore_shift_toggle;
+    int commit_raw_ascii_on_shift_toggle;
     int caps_lock_alphanumeric;
     char initial_input_mode[32];
     char chinese_converter_toggle_key[8];

@@ -490,6 +490,7 @@ static void toast_im(KkLinuxSession *sess, KkSnapshot *out);
 static uint32_t us_ansi_from_keycode(uint32_t keycode, int shift);
 static int should_pass_through_when_idle(uint32_t keyval, int ctrl, int alt, int shift, int full_width);
 static void flush_residue_and_clear(KkLinuxSession *sess, KkSnapshot *out);
+static void flush_shift_toggle_and_clear(KkLinuxSession *sess, KkSnapshot *out, const KkAppearance *appearance);
 static int dismiss_associated_into(KkLinuxSession *sess, KkSnapshot *out);
 static void cancel_shift_tap(KkLinuxSession *sess);
 
@@ -568,7 +569,7 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
             }
         } else if (sess->shift_down && !sess->shift_used && !ctrl && !alt && !super &&
                    (now_us - sess->shift_down_us) < 300000) {
-            flush_residue_and_clear(sess, out);
+            flush_shift_toggle_and_clear(sess, out, &appearance);
             sess->alphanumeric = !sess->alphanumeric;
             out->handled = 1;
             out->state_changed = 1;
@@ -908,6 +909,35 @@ static void flush_residue_and_clear(KkLinuxSession *sess, KkSnapshot *out) {
     kk_session_clear(sess->session);
 }
 
+static void flush_shift_toggle_and_clear(KkLinuxSession *sess, KkSnapshot *out, const KkAppearance *appearance) {
+    if (!sess || !sess->session || !sess->runtime) return;
+    if (!kk_session_is_composing(sess->session) && !kk_session_is_candidate_visible(sess->session)) {
+        return;
+    }
+    int use_raw = appearance && !sess->alphanumeric && !appearance->ignore_shift_toggle &&
+                  !appearance->caps_lock_alphanumeric && appearance->commit_raw_ascii_on_shift_toggle;
+    if (use_raw) {
+        char *raw = kk_bytes_to_cstr(kk_session_shift_toggle_raw_text(sess->session, sess->runtime));
+        if (out && raw && raw[0]) {
+            if (sess->full_width) {
+                char fw[4096];
+                to_fullwidth_ascii(raw, fw, sizeof(fw));
+                free(out->committed_text);
+                out->committed_text = strdup(fw);
+                free(raw);
+            } else {
+                free(out->committed_text);
+                out->committed_text = raw;
+            }
+        } else {
+            free(raw);
+        }
+        kk_session_clear(sess->session);
+        return;
+    }
+    flush_residue_and_clear(sess, out);
+}
+
 static int dismiss_associated_into(KkLinuxSession *sess, KkSnapshot *out) {
     if (!sess || !sess->session || !sess->runtime || !out) return 0;
     KkBytes bytes = kk_session_dismiss_associated_if_any(sess->session, sess->runtime);
@@ -961,7 +991,7 @@ void kk_linux_localize_im_name(const char *identifier, const char *fallback, con
         if (!strcmp(identifier, "SmartCantonese")) {
             name = pick_ui_lang(ui_lang, "智慧粵語", "智慧粤语", "Smart Cantonese");
         } else if (!strcmp(identifier, "Generic-Relaxhk-cin")) {
-            name = pick_ui_lang(ui_lang, "鬆馳粵拼", "松驰粤拼", "RelaxHK Cantonese (鬆馳粵拼)");
+            name = pick_ui_lang(ui_lang, "鬆馳耶魯", "松驰耶鲁", "RelaxHK Cantonese (鬆馳耶魯)");
         } else if (!strcmp(identifier, "Generic-NewYale-cin")) {
             name = pick_ui_lang(ui_lang, "新耶魯", "新耶鲁", "NewYale Cantonese (新耶魯)");
         } else if (!strcmp(identifier, "Generic-simplex-cin")) {
@@ -1470,6 +1500,7 @@ int kk_linux_get_appearance(KkLinuxSession *sess, KkAppearance *out) {
     snprintf(out->initial_input_mode, sizeof(out->initial_input_mode), "Chinese");
     snprintf(out->ui_language, sizeof(out->ui_language), "zh_HK");
     out->ignore_shift_toggle = 1;
+    out->commit_raw_ascii_on_shift_toggle = 0;
     out->toggle_im_with_ctrl_backslash = 1;
     out->show_floating_bar = 1;
     out->keyboard_follow_cursor = 1;
@@ -1511,6 +1542,7 @@ int kk_linux_get_appearance(KkLinuxSession *sess, KkAppearance *out) {
     appearance_str(&w, out->background_color, sizeof(out->background_color));
     appearance_str(&w, out->text_color, sizeof(out->text_color));
     appearance_i32(&w, &out->last_symbol_table_page);
+    appearance_u8(&w, &out->commit_raw_ascii_on_shift_toggle);
     kk_bytes_free(bytes);
     return 0;
 }

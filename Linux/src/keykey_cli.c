@@ -73,6 +73,16 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+    char selftest_user[64] = {0};
+    if (parity_selftest && !user_dir) {
+        snprintf(selftest_user, sizeof(selftest_user), "/tmp/keykey-parity-XXXXXX");
+        if (!mkdtemp(selftest_user)) {
+            fprintf(stderr, "parity-selftest: cannot create temp user dir\n");
+            return 1;
+        }
+        user_dir = selftest_user;
+    }
+
     KkLinuxSession sess;
     if (kk_linux_session_open(&sess, data_dir, user_dir) != 0) {
         return 1;
@@ -325,6 +335,63 @@ int main(int argc, char **argv) {
         kk_linux_handle_key_ex(&sess, 0, 38, 0, 0, &snap);
         if (!snap.handled || !snap.composing_text || !snap.composing_text[0]) {
             fprintf(stderr, "parity-selftest: non-ASCII keyval did not fall back to the US-ANSI key\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_session_clear(sess.session);
+        sess.alphanumeric = 0;
+        g = kk_linux_plist_open(&sess, NULL);
+        kk_linux_plist_set_bool(g, "IgnoreShiftAsAlphanumericModeToggleKey", 0);
+        kk_linux_plist_set_bool(g, "CommitRawAsciiOnShiftToggle", 0);
+        kk_linux_plist_set_bool(g, "EnablesCapsLockAsAlphanumericModeToggle", 0);
+        kk_linux_plist_set(g, "CandidateListFontSize", "32");
+        kk_linux_plist_write(g);
+        kk_linux_plist_close(g);
+        kk_linux_reload(&sess);
+        kk_session_activate(sess.session, sess.runtime);
+        if (kk_linux_get_appearance(&sess, &appearance) != 0 || appearance.candidate_font_size != 32) {
+            fprintf(stderr, "parity-selftest: CandidateListFontSize 32 did not persist (got %d)\n",
+                    appearance.candidate_font_size);
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_handle_key(&sess, 'n', 0, 0, &snap);
+        kk_linux_handle_key(&sess, 'g', 0, 0, &snap);
+        kk_linux_handle_key(&sess, 'o', 0, 0, &snap);
+        kk_linux_handle_key_ex(&sess, 0xffe1, 0, 1, 0, &snap);
+        kk_linux_handle_key_ex(&sess, 0xffe1, 0, 0, 1, &snap);
+        if (!snap.committed_text || strcmp(snap.committed_text, "我") != 0) {
+            fprintf(stderr, "parity-selftest: default Shift tap did not commit Chinese residue 我 (got %s)\n",
+                    snap.committed_text ? snap.committed_text : "");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        sess.alphanumeric = 0;
+        kk_session_clear(sess.session);
+        g = kk_linux_plist_open(&sess, NULL);
+        kk_linux_plist_set_bool(g, "CommitRawAsciiOnShiftToggle", 1);
+        kk_linux_plist_write(g);
+        kk_linux_plist_close(g);
+        kk_linux_reload(&sess);
+        kk_session_activate(sess.session, sess.runtime);
+        if (kk_linux_get_appearance(&sess, &appearance) != 0 || !appearance.commit_raw_ascii_on_shift_toggle) {
+            fprintf(stderr, "parity-selftest: CommitRawAsciiOnShiftToggle did not reload\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        const char *raw_keys = "github";
+        for (const char *p = raw_keys; *p; p++) {
+            kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+        }
+        kk_linux_handle_key_ex(&sess, 0xffe1, 0, 1, 0, &snap);
+        kk_linux_handle_key_ex(&sess, 0xffe1, 0, 0, 1, &snap);
+        if (!snap.committed_text || strcmp(snap.committed_text, "github") != 0) {
+            fprintf(stderr, "parity-selftest: Shift raw ASCII did not commit github (got %s)\n",
+                    snap.committed_text ? snap.committed_text : "");
             kk_snapshot_free(&snap);
             kk_linux_session_close(&sess);
             return 1;

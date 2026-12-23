@@ -393,6 +393,12 @@ static int hit(Rect r, double x, double y) {
     return r.w > 0 && x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 }
 
+static void raise_popup(GtkWidget *win) {
+    if (win && gtk_widget_get_realized(win)) {
+        gdk_window_raise(gtk_widget_get_window(win));
+    }
+}
+
 static GtkWidget *make_float_window(const char *title) {
     GtkWidget *win = gtk_window_new(GTK_WINDOW_POPUP);
     gtk_window_set_title(GTK_WINDOW(win), title);
@@ -598,8 +604,13 @@ static void on_menu_im(GtkMenuItem *item, gpointer data) {
         ui->cb.select_im(ui->cb.user, id);
         return;
     }
-    kk_linux_set_primary_im(ui->sess, id);
-    refresh_bar(ui);
+    {
+        KkSnapshot snap;
+        kk_snapshot_init(&snap);
+        kk_linux_select_im(ui->sess, id, &snap);
+        kk_ui_apply_snapshot(ui, &snap);
+        kk_snapshot_free(&snap);
+    }
 }
 
 static const char *ui_t(KkUiHost *ui, const char *hk, const char *cn, const char *en) {
@@ -882,7 +893,7 @@ static GdkFilterReturn on_root_button(GdkXEvent *xevent, GdkEvent *event, gpoint
             kk_ui_dismiss_tooltip(ui);
             KkSnapshot snap;
             kk_snapshot_init(&snap);
-            kk_linux_on_global_click(ui->sess, &snap);
+            if (ui->focused) kk_linux_on_global_click(ui->sess, &snap);
             if (snap.state_changed) {
                 gtk_widget_hide(ui->cand);
             }
@@ -1682,6 +1693,7 @@ void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
         refresh_buffer(ui);
         place_near_caret(ui, ui->buffer, 4);
         gtk_widget_show_all(ui->buffer);
+        raise_popup(ui->buffer);
         gtk_window_get_position(GTK_WINDOW(ui->buffer), &ui->caret_x, &ui->caret_y);
         gtk_window_get_size(GTK_WINDOW(ui->buffer), &ui->caret_w, &ui->caret_h);
     } else {
@@ -1691,6 +1703,7 @@ void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
         store_candidates(ui, snap);
         place_near_caret(ui, ui->cand, 6);
         gtk_widget_show_all(ui->cand);
+        raise_popup(ui->cand);
     } else {
         gtk_widget_hide(ui->cand);
     }
@@ -1708,6 +1721,7 @@ void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
                 size_bubble_ex(ui, ui->tooltip, ui->tooltip_area, ui->tip_text, 1);
                 place_near_caret(ui, ui->tooltip, 10);
                 gtk_widget_show_all(ui->tooltip);
+                raise_popup(ui->tooltip);
                 if (ui->tooltip_id) g_source_remove(ui->tooltip_id);
                 ui->tooltip_id = g_timeout_add(10000, hide_tooltip, ui);
             }
@@ -1772,6 +1786,7 @@ void kk_ui_toast(KkUiHost *ui, const char *text) {
     size_bubble_ex(ui, ui->toast, ui->toast_area, ui->toast_text, 0);
     place_toast(ui);
     gtk_widget_show_all(ui->toast);
+    raise_popup(ui->toast);
     if (ui->toast_id) g_source_remove(ui->toast_id);
     ui->toast_id = g_timeout_add(750, hide_toast, ui);
 }

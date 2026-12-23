@@ -8,7 +8,7 @@ Upstream project: [KeyKeyMac](https://github.com/keithligh/KeyKeyMac) · [繁體
 
 KeyKey for Ubuntu reuses the same pure-Rust linguistic engine and `KeyKeyLexicon.klm` lexicon as KeyKeyMac, with a native Ubuntu frontend on **IBus + GTK 3**. Typing stays fully offline.
 
-The default method is **Smart Cantonese (New Yale)**. You can switch to RelaxHK Jyutping, the New Yale character table, Quick/Cangjie, Five-Stroke, and Phonetic.
+The default method is **Smart Cantonese (New Yale)**. You can switch to RelaxHK Cantonese, the New Yale character table, Quick/Cangjie, Five-Stroke, and Phonetic.
 
 The user experience follows KeyKeyMac: a floating status bar, vertical or horizontal candidate window, symbol table, and punctuation keyboard. Preferences have nine tabs: General, Cantonese, Phonetic, Cangjie/Quick, Generic, Appearance, Phrases, Snippets, and About.
 
@@ -16,7 +16,7 @@ The user experience follows KeyKeyMac: a floating status bar, vertical or horizo
 
 The simplest path is a `.deb`. No terminal and no compiler.
 
-1. Download `keykey_1.0.38_amd64.deb`.
+1. Download `keykey_1.0.39_amd64.deb`.
 2. Double-click it in Files.
 3. Ubuntu opens the software installer. Choose **Install** and enter your password.
 4. **Start KeyKey** opens when installation finishes. If it does not, launch it from the app grid.
@@ -40,7 +40,7 @@ sudo apt-get install -y build-essential pkg-config cargo \
 ```bash
 ./Tools/build-linux.sh
 ./Packaging/ubuntu/build-deb.sh
-sudo apt install ./dist/keykey_1.0.38_amd64.deb
+sudo apt install ./dist/keykey_1.0.39_amd64.deb
 ```
 
 ## Try it

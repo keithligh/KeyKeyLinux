@@ -10,7 +10,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | :--- | :---: | :--- |
 | Smart Cantonese (`智慧粵語`, badge `粵`) | yes | present, engine |
 | NewYale default, then Yale, Sidney Lau, EduHK, Jyutping last | yes | present, Cantonese prefs |
-| RelaxHK (`鬆馳粵拼`, `鬆`) | yes | present, engine |
+| RelaxHK (`鬆馳耶魯`, `鬆`) | yes | present, engine |
 | NewYale table (`新耶魯`, `耶`) | yes | present, engine |
 | Quick 5 HK / Cangjie 5 HK (`速` / `倉`) | yes | present, engine |
 | Quick 3 / Cangjie 3 | yes | present, engine |
@@ -63,7 +63,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 ### General
 Enabled modules, primary IM, initial mode, UI language (`zh-HK` / `zh-CN` / `en`), OpenCC simplified output, associated phrases, associated-phrase mode (`Cantonese` / `Written`), custom associated-phrase import/reset with 4 MiB parser and head/tail counts, reverse lookup including custom `.cin`, Shift/Caps/Ctrl+\, Traditional/Simplified shortcut, repeat-last shortcut, One-Key `` ` ``.
 
-Ubuntu: present. Primary IM lists only enabled methods, refuses unchecking the last method, and uses the Mac Preferences names, including `智慧注音` / `Smart Phonetic` and English CinHelper names such as `NewYale Cantonese (新耶魯)`.
+Ubuntu: present. Primary IM lists only enabled methods, refuses unchecking the last method, and uses the Mac Preferences names, including `智慧注音` / `Smart Phonetic` and English CinHelper names such as `NewYale Cantonese (新耶魯)` and `RelaxHK Cantonese (鬆馳耶魯)`. Shift, Caps Lock, and `CommitRawAsciiOnShiftToggle` use the Mac labels and 3-way coordination.
 
 ### Cantonese
 Scheme order with Jyutping last, extra fuzzy lazy sounds, initial abbreviations, mixed abbreviations, numeric tones, space behavior, selection keys, buffer size, punctuation style, dynamic frequency, Esc clears, Shift uppercase, move cursor after selection.
@@ -83,12 +83,12 @@ Ubuntu: present. Generation defaults to 3 unless the primary method is Cangjie 5
 ### Generic
 Module list, import/remove `.cin`, max radical length, punctuation, typing flags, wildcards, 5-Stroke UIOJKL and numpad.
 
-Ubuntu: present. `.cin` open-with is registered. Built-in tables have no `內建` badge, custom tables show `自訂`, and `移除` is disabled for built-in tables. Built-in names follow Mac CinHelper, including English `RelaxHK Cantonese (鬆馳粵拼)` and `NewYale Cantonese (新耶魯)`. Import errors appear under the Import/Remove row. Selection-key and wildcard fields use the Mac placeholders. Language changes keep the selected table and hide the 5-Stroke pane unless `五筆畫` is selected. Importing a `.cin` selects the new table.
+Ubuntu: present. `.cin` open-with is registered. Built-in tables have no `內建` badge, custom tables show `自訂`, and `移除` is disabled for built-in tables. Built-in names follow Mac CinHelper, including English `RelaxHK Cantonese (鬆馳耶魯)` and `NewYale Cantonese (新耶魯)`. RelaxHK and NewYale show the Mac built-in subtitle. Import errors appear under the Import/Remove row. Selection-key and wildcard fields use the Mac placeholders. Language changes keep the selected table and hide the 5-Stroke pane unless `五筆畫` is selected. Importing a `.cin` selects the new table.
 
 ### Appearance
 Orientation, theme Auto/Light/Dark/Classic, font size 10–32, named color presets plus hex, live candidate preview, floating bar, transparent bar, floating buffer, punctuation follows cursor, 750 ms toast, error sound, live typing sandbox.
 
-Ubuntu: present. The sandbox is a normal text field, matching the Mac `TextField`. When KeyKey is the active IBus input source, typing goes through KeyKey. Apply normalizes candidate colors and removes legacy `BackgroundColor` / `TextColor`, matching Mac.
+Ubuntu: present. Candidate font size is clamped to the Mac `11...32` range. The sandbox is a normal text field, matching the Mac `TextField`. When settings are dirty, the Mac Apply Now bar appears above the sandbox. When KeyKey is the active IBus input source, typing goes through KeyKey. Apply normalizes candidate colors and removes legacy `BackgroundColor` / `TextColor`, matching Mac.
 
 ### Phrases
 Filter, Cantonese/Phonetic reading mode, autofill from lexicon (`@CANTO_SCHEME:scheme:char` in Cantonese mode), add with scheme-prefix normalization, reject retired `粵簡:` / `ca:`, edit selected reading, delete, import, export, exclusions restore.
@@ -103,7 +103,7 @@ Ubuntu: present. Custom categories appear above built-in categories, built-in ro
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.38` version, and a release that is not newer reports `目前已是最新版本`.
+Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.39` version, and a release that is not newer reports `目前已是最新版本`.
 
 Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--tab`, `--import-cin`. Save failures show the Mac red banner above the footer. Stepper labels include the live value, matching Mac.
 

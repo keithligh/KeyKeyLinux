@@ -101,6 +101,7 @@ fn encode_appearance(a: &AppearanceSettings) -> Vec<u8> {
     push_str(&mut b, &a.background_color);
     push_str(&mut b, &a.text_color);
     push_i32(&mut b, a.last_symbol_table_page);
+    push_u8(&mut b, a.commit_raw_ascii_on_shift_toggle as u8);
     b
 }
 
@@ -579,6 +580,21 @@ pub extern "C" fn kk_session_residue_text(s: *const KkSession, rt: *const KkRunt
 }
 
 #[no_mangle]
+pub extern "C" fn kk_session_shift_toggle_raw_text(
+    s: *const KkSession,
+    rt: *const KkRuntime,
+) -> KkBytes {
+    catch_unwind(AssertUnwindSafe(|| {
+        if s.is_null() || rt.is_null() {
+            return KkBytes::empty();
+        }
+        let txt = unsafe { (*s).0.shift_toggle_raw_ascii_text(&(*rt).0) };
+        KkBytes::from_string(txt)
+    }))
+    .unwrap_or_else(|_| KkBytes::empty())
+}
+
+#[no_mangle]
 pub extern "C" fn kk_session_test_key(
     s: *mut KkSession,
     rt: *mut KkRuntime,
@@ -1023,6 +1039,17 @@ pub extern "C" fn kk_plist_get_string(
     .unwrap_or_else(|_| KkBytes::empty())
 }
 
+#[no_mangle]
+pub extern "C" fn kk_plist_write(p: *mut KkPlist) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        if p.is_null() {
+            return 0;
+        }
+        unsafe { (*p).0.write() as i32 }
+    }))
+    .unwrap_or(0)
+}
+
 fn decode_string_list(ptr: *const u8, len: usize) -> Vec<String> {
     if ptr.is_null() || len < 4 {
         return Vec::new();
@@ -1104,15 +1131,4 @@ pub extern "C" fn kk_plist_remove(p: *mut KkPlist, k_ptr: *const u8, k_len: usiz
         let k = unsafe { slice_to_str(k_ptr, k_len) };
         unsafe { (*p).0.root_mut().remove_key(k) };
     }));
-}
-
-#[no_mangle]
-pub extern "C" fn kk_plist_write(p: *mut KkPlist) -> i32 {
-    catch_unwind(AssertUnwindSafe(|| {
-        if p.is_null() {
-            return 0;
-        }
-        unsafe { (*p).0.write() as i32 }
-    }))
-    .unwrap_or(0)
 }

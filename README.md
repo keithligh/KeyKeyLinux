@@ -17,7 +17,7 @@
 
 KeyKey for Ubuntu 共用 KeyKeyMac 的純 Rust 語言引擎與 `KeyKeyLexicon.klm` 詞庫，並以 Ubuntu 內建的 **IBus + GTK 3** 做成原生桌面輸入法。打字全程離線。
 
-預設輸入法是 **智慧粵語（新耶魯）**。可隨時切換鬆馳粵拼、新耶魯單字碼表、速成／倉頡、五筆畫與注音。
+預設輸入法是 **智慧粵語（新耶魯）**。可隨時切換鬆馳耶魯、新耶魯單字碼表、速成／倉頡、五筆畫與注音。
 
 使用者體驗以 KeyKeyMac 為準：打字時會出現**浮動狀態列**、直式或橫式候選窗、符號表與標點鍵盤。偏好設定有**九個分頁**：一般、粵語、注音、倉頡/速成、通用、外觀、詞庫、符號、關於。
 
@@ -25,7 +25,7 @@ KeyKey for Ubuntu 共用 KeyKeyMac 的純 Rust 語言引擎與 `KeyKeyLexicon.kl
 
 最簡單的方法是安裝 `.deb`，不必開終端機，也不必自己編譯。
 
-1. 下載 `keykey_1.0.38_amd64.deb`。
+1. 下載 `keykey_1.0.39_amd64.deb`。
 2. 在檔案管理員雙擊這個檔案。
 3. Ubuntu 會開啟軟件安裝畫面。按 **安裝**，然後輸入密碼。
 4. 安裝完成後，會自動開啟 **開始使用 KeyKey**。如果沒有出現，到應用程式列表開啟它。
@@ -49,7 +49,7 @@ sudo apt-get install -y build-essential pkg-config cargo \
 ```bash
 ./Tools/build-linux.sh
 ./Packaging/ubuntu/build-deb.sh
-sudo apt install ./dist/keykey_1.0.38_amd64.deb
+sudo apt install ./dist/keykey_1.0.39_amd64.deb
 ```
 
 ## 試打
@@ -59,7 +59,7 @@ sudo apt install ./dist/keykey_1.0.38_amd64.deb
 | `mgoi` + 空白鍵 | 唔該 |
 | `neihou` + 空白鍵 | 你好 |
 | `hai` + 空白鍵 | 係 |
-| 鬆馳粵拼 `ngo` + `1` | 我 |
+| 鬆馳耶魯 `ngo` + `1` | 我 |
 | 倉頡五代 `a` + 空白鍵 + `1` | 日 |
 
 常用快捷鍵：
