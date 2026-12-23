@@ -513,19 +513,51 @@ static void persist_bar_pos(KkUiHost *ui) {
     kk_linux_plist_close(plist);
 }
 
-static void format_selection_key(char key, char *out, size_t out_len) {
-    switch (key) {
-        case '!': snprintf(out, out_len, "⇧1"); break;
-        case '@': snprintf(out, out_len, "⇧2"); break;
-        case '#': snprintf(out, out_len, "⇧3"); break;
-        case '$': snprintf(out, out_len, "⇧4"); break;
-        case '%': snprintf(out, out_len, "⇧5"); break;
-        case '^': snprintf(out, out_len, "⇧6"); break;
-        case '&': snprintf(out, out_len, "⇧7"); break;
-        case '*': snprintf(out, out_len, "⇧8"); break;
-        case '(': snprintf(out, out_len, "⇧9"); break;
-        case ' ': snprintf(out, out_len, "␣"); break;
-        default: snprintf(out, out_len, "%c", key); break;
+static int selection_key_at(const char *keys, int index, char *out, size_t out_len) {
+    if (!keys || index < 0 || !out || out_len == 0) return 0;
+    const char *p = keys;
+    for (int i = 0; i < index; i++) {
+        if (!*p) return 0;
+        p = g_utf8_next_char(p);
+    }
+    if (!*p) return 0;
+    const char *next = g_utf8_next_char(p);
+    size_t n = (size_t)(next - p);
+    if (n + 1 > out_len) n = out_len - 1;
+    memcpy(out, p, n);
+    out[n] = 0;
+    return 1;
+}
+
+static void format_selection_key(const char *raw, char *out, size_t out_len) {
+    if (!raw || !raw[0]) {
+        if (out_len) out[0] = 0;
+        return;
+    }
+    if (!raw[1]) {
+        switch (raw[0]) {
+            case '!': snprintf(out, out_len, "⇧1"); return;
+            case '@': snprintf(out, out_len, "⇧2"); return;
+            case '#': snprintf(out, out_len, "⇧3"); return;
+            case '$': snprintf(out, out_len, "⇧4"); return;
+            case '%': snprintf(out, out_len, "⇧5"); return;
+            case '^': snprintf(out, out_len, "⇧6"); return;
+            case '&': snprintf(out, out_len, "⇧7"); return;
+            case '*': snprintf(out, out_len, "⇧8"); return;
+            case '(': snprintf(out, out_len, "⇧9"); return;
+            case ' ': snprintf(out, out_len, "␣"); return;
+            default: break;
+        }
+    }
+    snprintf(out, out_len, "%s", raw);
+}
+
+static void candidate_key_label(KkUiHost *ui, int index, char *out, size_t out_len) {
+    char raw[8];
+    if (selection_key_at(ui->cand_keys, index, raw, sizeof(raw))) {
+        format_selection_key(raw, out, out_len);
+    } else {
+        snprintf(out, out_len, "%d", index < 9 ? index + 1 : 0);
     }
 }
 
@@ -985,8 +1017,7 @@ static void layout_candidates(KkUiHost *ui, int *out_w, int *out_h) {
         int x = pad;
         for (int i = 0; i < ui->cand_count; i++) {
             char key[16];
-            if (i < (int)strlen(ui->cand_keys)) format_selection_key(ui->cand_keys[i], key, sizeof(key));
-            else snprintf(key, sizeof(key), "%d", i < 9 ? i + 1 : 0);
+            candidate_key_label(ui, i, key, sizeof(key));
             int kw = 0, kh = 0, cw = 0, ch = 0;
             measure_text(key, key_desc, &kw, &kh);
             measure_text(ui->cand_text[i], font_desc, &cw, &ch);
@@ -1007,8 +1038,7 @@ static void layout_candidates(KkUiHost *ui, int *out_w, int *out_h) {
         int max_w = header_w > 140 ? header_w : 140;
         for (int i = 0; i < ui->cand_count; i++) {
             char key[16];
-            if (i < (int)strlen(ui->cand_keys)) format_selection_key(ui->cand_keys[i], key, sizeof(key));
-            else snprintf(key, sizeof(key), "%d", i < 9 ? i + 1 : 0);
+            candidate_key_label(ui, i, key, sizeof(key));
             int kw = 0, kh = 0, cw = 0, ch = 0;
             measure_text(key, key_desc, &kw, &kh);
             measure_text(ui->cand_text[i], font_desc, &cw, &ch);
@@ -1065,8 +1095,7 @@ static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
             cairo_fill(cr);
         }
         char key[16];
-        if (i < (int)strlen(ui->cand_keys)) format_selection_key(ui->cand_keys[i], key, sizeof(key));
-        else snprintf(key, sizeof(key), "%d", i < 9 ? i + 1 : 0);
+        candidate_key_label(ui, i, key, sizeof(key));
         int kw = 0, kh = 0, cw = 0, ch = 0;
         measure_text(key, key_desc, &kw, &kh);
         measure_text(ui->cand_text[i], font_desc, &cw, &ch);

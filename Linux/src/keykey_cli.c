@@ -396,6 +396,38 @@ int main(int argc, char **argv) {
             kk_linux_session_close(&sess);
             return 1;
         }
+        sess.alphanumeric = 0;
+        kk_session_clear(sess.session);
+        kk_linux_set_primary_im(&sess, "Generic-cj-cin");
+        kk_session_activate(sess.session, sess.runtime);
+        kk_linux_handle_key(&sess, 'g', 0, 0, &snap);
+        kk_linux_handle_key(&sess, 'i', 0, 0, &snap);
+        kk_linux_handle_key(&sess, 't', 0, 0, &snap);
+        kk_linux_handle_key_ex(&sess, 0xff0d, 0, 1, 0, &snap);
+        if (!snap.committed_text || strcmp(snap.committed_text, "git") != 0 || sess.alphanumeric) {
+            fprintf(stderr, "parity-selftest: Cangjie Shift+Return did not commit git in Chinese (got %s)\n",
+                    snap.committed_text ? snap.committed_text : "");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        g = kk_linux_plist_open(&sess, NULL);
+        kk_linux_plist_set(g, "OneKeyTriggerKey", "`");
+        kk_linux_plist_write(g);
+        kk_linux_plist_close(g);
+        kk_linux_reload(&sess);
+        kk_linux_set_primary_im(&sess, "SmartCantonese");
+        kk_session_clear(sess.session);
+        kk_session_activate(sess.session, sess.runtime);
+        sess.alphanumeric = 0;
+        kk_linux_handle_key(&sess, '`', 0, 0, &snap);
+        if (!snap.candidate_visible || !snap.selection_keys || strncmp(snap.selection_keys, "·", strlen("·")) != 0) {
+            fprintf(stderr, "parity-selftest: OneKey masked selection keys were not middle dots (got %s)\n",
+                    snap.selection_keys ? snap.selection_keys : "");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);
