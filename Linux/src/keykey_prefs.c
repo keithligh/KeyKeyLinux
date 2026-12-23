@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.48"
+#define KEYKEY_APP_VERSION "1.0.49"
 
 typedef struct {
     char name[128];
@@ -181,14 +181,10 @@ typedef struct {
     GtkWidget *bg_btn;
     GtkWidget *fg_btn;
     GtkWidget *sandbox;
-    GtkWidget *sandbox_ph;
     GtkWidget *sandbox_apply_bar;
     GtkWidget *sandbox_apply_note;
     GtkWidget *sandbox_apply_btn;
     GtkWidget *gen_subtitle;
-    GtkTextMark *sandbox_preedit_mark;
-    int sandbox_preedit_chars;
-    int sandbox_focused;
     GtkWidget *assoc_status;
     GtkWidget *assoc_imp;
     GtkWidget *assoc_rst;
@@ -221,7 +217,6 @@ typedef struct {
     GtkWidget *snip_up;
     GtkWidget *snip_down;
     GtkWidget *snip_edit_row;
-    KkUiHost *sandbox_ui;
     char *custom_assoc_text;
     int custom_assoc_heads;
     int custom_assoc_tails;
@@ -739,9 +734,6 @@ static void load_custom_assoc_from_disk(PrefsApp *app);
 static int save_custom_assoc_if_dirty(PrefsApp *app);
 static void select_generic_from_cin_path(PrefsApp *app, const char *path);
 static void set_update_status(PrefsApp *app, const char *text, const char *color);
-static gboolean on_sandbox_key(GtkWidget *widget, GdkEventKey *event, gpointer data);
-static void on_sandbox_changed(GtkTextBuffer *buf, gpointer data);
-static gboolean on_sandbox_focus(GtkWidget *widget, GdkEventFocus *event, gpointer data);
 static void on_shift_toggle(GtkToggleButton *button, gpointer data);
 static void on_commit_raw_ascii(GtkToggleButton *button, gpointer data);
 static void on_caps_lock_toggle(GtkToggleButton *button, gpointer data);
@@ -1243,7 +1235,7 @@ static void autofill_phrase_reading(PrefsApp *app);
 static void refresh_snip_item_actions(PrefsApp *app);
 static int selected_snip_item(PrefsApp *app);
 static void on_snip_sel(GtkTreeSelection *sel, gpointer data);
-static void on_snip_item_sel(GtkTreeSelection *sel, gpointer data);
+static void on_snip_item_sel(GtkListBox *box, GtkListBoxRow *row, gpointer data);
 static void refresh_preview(PrefsApp *app);
 
 static void load_all(PrefsApp *app) {
@@ -2611,20 +2603,33 @@ static void on_assoc_reset(GtkButton *b, gpointer data) {
     mark_dirty(app);
 }
 
+static void clear_snip_item_rows(PrefsApp *app) {
+    if (!app->snip_items) return;
+    GList *children = gtk_container_get_children(GTK_CONTAINER(app->snip_items));
+    for (GList *it = children; it; it = it->next) gtk_widget_destroy(GTK_WIDGET(it->data));
+    g_list_free(children);
+}
+
 static void refresh_snip_items(PrefsApp *app) {
-    gtk_list_store_clear(GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(app->snip_items))));
+    clear_snip_item_rows(app);
     if (app->snip_sel < 0 || app->snip_sel >= app->snip_count) {
         if (app->snip_title) gtk_label_set_text(GTK_LABEL(app->snip_title), "");
         if (app->snip_edit_row) gtk_widget_hide(app->snip_edit_row);
         refresh_snip_item_actions(app);
         return;
     }
-    GtkListStore *items = GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(app->snip_items)));
     for (int i = 0; i < app->snips[app->snip_sel].count; i++) {
-        GtkTreeIter iter;
-        gtk_list_store_append(items, &iter);
-        gtk_list_store_set(items, &iter, 0, app->snips[app->snip_sel].items[i], -1);
+        GtkWidget *row = gtk_list_box_row_new();
+        GtkWidget *label = gtk_label_new(app->snips[app->snip_sel].items[i]);
+        gtk_widget_set_halign(label, GTK_ALIGN_START);
+        gtk_widget_set_margin_start(label, 8);
+        gtk_widget_set_margin_end(label, 8);
+        gtk_widget_set_margin_top(label, 3);
+        gtk_widget_set_margin_bottom(label, 3);
+        gtk_container_add(GTK_CONTAINER(row), label);
+        gtk_list_box_insert(GTK_LIST_BOX(app->snip_items), row, -1);
     }
+    gtk_widget_show_all(app->snip_items);
     app->suppress = 1;
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->snip_grid), app->snips[app->snip_sel].is_button_list);
     gtk_widget_set_sensitive(app->snip_grid, !app->snips[app->snip_sel].is_builtin);
@@ -2686,8 +2691,9 @@ static void on_snip_sel(GtkTreeSelection *sel, gpointer data) {
     refresh_snip_items(app);
 }
 
-static void on_snip_item_sel(GtkTreeSelection *sel, gpointer data) {
-    (void)sel;
+static void on_snip_item_sel(GtkListBox *box, GtkListBoxRow *row, gpointer data) {
+    (void)box;
+    (void)row;
     refresh_snip_item_actions((PrefsApp *)data);
 }
 
@@ -2716,14 +2722,10 @@ static void on_snip_add_cat(GtkButton *b, gpointer data) {
 }
 
 static int selected_snip_item(PrefsApp *app) {
-    GtkTreeSelection *sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_items));
-    GtkTreeModel *model;
-    GtkTreeIter iter;
-    if (!gtk_tree_selection_get_selected(sel, &model, &iter)) return -1;
-    GtkTreePath *path = gtk_tree_model_get_path(model, &iter);
-    int idx = path ? gtk_tree_path_get_indices(path)[0] : -1;
-    if (path) gtk_tree_path_free(path);
-    return idx;
+    GtkListBoxRow *row;
+    if (!app->snip_items) return -1;
+    row = gtk_list_box_get_selected_row(GTK_LIST_BOX(app->snip_items));
+    return row ? gtk_list_box_row_get_index(row) : -1;
 }
 
 static void on_snip_del_cat(GtkButton *b, gpointer data) {
@@ -2766,9 +2768,10 @@ static void move_snip_item(PrefsApp *app, int delta) {
     memcpy(cat->items[idx], cat->items[dest], sizeof(tmp));
     memcpy(cat->items[dest], tmp, sizeof(tmp));
     refresh_snip_items(app);
-    GtkTreePath *path = gtk_tree_path_new_from_indices(dest, -1);
-    gtk_tree_selection_select_path(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_items)), path);
-    gtk_tree_path_free(path);
+    {
+        GtkListBoxRow *row = gtk_list_box_get_row_at_index(GTK_LIST_BOX(app->snip_items), dest);
+        if (row) gtk_list_box_select_row(GTK_LIST_BOX(app->snip_items), row);
+    }
     mark_dirty(app);
 }
 
@@ -2838,11 +2841,21 @@ static GtkWidget *scrolled(GtkWidget *child) {
     return sw;
 }
 
+static void expand_tree_column(GtkWidget *view, int index, int expand) {
+    GtkTreeViewColumn *col = gtk_tree_view_get_column(GTK_TREE_VIEW(view), index);
+    if (!col) return;
+    gtk_tree_view_column_set_expand(col, expand);
+    gtk_tree_view_column_set_sizing(col, GTK_TREE_VIEW_COLUMN_AUTOSIZE);
+    gtk_tree_view_column_set_resizable(col, TRUE);
+}
+
 static GtkWidget *tree2(const char *a, const char *b) {
     GtkListStore *store = gtk_list_store_new(3, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_INT);
     GtkWidget *view = gtk_tree_view_new_with_model(GTK_TREE_MODEL(store));
     gtk_tree_view_append_column(GTK_TREE_VIEW(view), gtk_tree_view_column_new_with_attributes(a, gtk_cell_renderer_text_new(), "text", 0, NULL));
     gtk_tree_view_append_column(GTK_TREE_VIEW(view), gtk_tree_view_column_new_with_attributes(b, gtk_cell_renderer_text_new(), "text", 1, NULL));
+    expand_tree_column(view, 0, TRUE);
+    expand_tree_column(view, 1, TRUE);
     g_object_unref(store);
     return view;
 }
@@ -3369,29 +3382,10 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(windows), app->notify, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(windows), app->sound, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "輔助視窗與提示", "辅助窗口与提示", "Floating Windows & Feedback"), windows), FALSE, FALSE, 0);
-    app->sandbox = gtk_text_view_new();
-    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(app->sandbox), GTK_WRAP_NONE);
+    app->sandbox = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(app->sandbox),
+                                   prefs_t(app, "在此處直接切換 KeyKey 測試輸入...", "在此处直接切换 KeyKey 测试输入...", "Type here with KeyKey to test..."));
     gtk_widget_set_size_request(app->sandbox, -1, 32);
-    {
-        GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->sandbox));
-        gtk_text_buffer_create_tag(buf, "kk-preedit", "underline", PANGO_UNDERLINE_SINGLE, NULL);
-        gtk_text_buffer_create_tag(buf, "kk-preedit-hl", "underline", PANGO_UNDERLINE_DOUBLE, NULL);
-        GtkTextIter end;
-        gtk_text_buffer_get_end_iter(buf, &end);
-        app->sandbox_preedit_mark = gtk_text_buffer_create_mark(buf, "kk-sandbox-preedit", &end, TRUE);
-        app->sandbox_ph = gtk_label_new(prefs_t(app, "在此處直接切換 KeyKey 測試輸入...", "在此处直接切换 KeyKey 测试输入...", "Type here with KeyKey to test..."));
-        gtk_widget_set_halign(app->sandbox_ph, GTK_ALIGN_START);
-        gtk_widget_set_valign(app->sandbox_ph, GTK_ALIGN_START);
-        gtk_widget_set_margin_start(app->sandbox_ph, 6);
-        gtk_widget_set_margin_top(app->sandbox_ph, 4);
-        gtk_widget_set_opacity(app->sandbox_ph, 0.45);
-        gtk_widget_set_no_show_all(app->sandbox_ph, TRUE);
-        g_signal_connect(gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->sandbox)), "changed", G_CALLBACK(on_sandbox_changed), app);
-    }
-    gtk_widget_add_events(app->sandbox, GDK_KEY_PRESS_MASK | GDK_FOCUS_CHANGE_MASK);
-    g_signal_connect(app->sandbox, "key-press-event", G_CALLBACK(on_sandbox_key), app);
-    g_signal_connect(app->sandbox, "focus-in-event", G_CALLBACK(on_sandbox_focus), app);
-    g_signal_connect(app->sandbox, "focus-out-event", G_CALLBACK(on_sandbox_focus), app);
     GtkWidget *sandbox_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     app->sandbox_apply_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     gtk_widget_set_no_show_all(app->sandbox_apply_bar, TRUE);
@@ -3406,15 +3400,8 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     g_signal_connect(app->sandbox_apply_btn, "clicked", G_CALLBACK(on_apply), app);
     gtk_box_pack_start(GTK_BOX(app->sandbox_apply_bar), app->sandbox_apply_note, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(app->sandbox_apply_bar), app->sandbox_apply_btn, FALSE, FALSE, 0);
-    GtkWidget *sandbox_overlay = gtk_overlay_new();
-    gtk_container_add(GTK_CONTAINER(sandbox_overlay), app->sandbox);
-    if (app->sandbox_ph) {
-        gtk_overlay_add_overlay(GTK_OVERLAY(sandbox_overlay), app->sandbox_ph);
-        gtk_overlay_set_overlay_pass_through(GTK_OVERLAY(sandbox_overlay), app->sandbox_ph, TRUE);
-        gtk_widget_show(app->sandbox_ph);
-    }
     gtk_box_pack_start(GTK_BOX(sandbox_box), app->sandbox_apply_bar, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(sandbox_box), sandbox_overlay, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(sandbox_box), app->sandbox, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "即時打字測試區", "实时打字测试区", "Live Typing Sandbox"), sandbox_box), FALSE, FALSE, 0);
     refresh_sandbox_apply_bar(app);
     return scrolled(box);
@@ -3511,6 +3498,8 @@ static GtkWidget *build_snippets(PrefsApp *app) {
     g_object_set(badge, "foreground", "#888888", "xalign", 1.0, NULL);
     gtk_tree_view_append_column(GTK_TREE_VIEW(app->snip_list),
                                 gtk_tree_view_column_new_with_attributes("", badge, "text", 1, NULL));
+    expand_tree_column(app->snip_list, 0, TRUE);
+    expand_tree_column(app->snip_list, 1, FALSE);
     g_object_unref(store);
     g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_list)), "changed", G_CALLBACK(on_snip_sel), app);
     gtk_box_pack_start(GTK_BOX(left), scrolled(app->snip_list), TRUE, TRUE, 0);
@@ -3537,13 +3526,10 @@ static GtkWidget *build_snippets(PrefsApp *app) {
     g_signal_connect(app->snip_grid, "toggled", G_CALLBACK(on_snip_grid), app);
     gtk_box_pack_end(GTK_BOX(head), app->snip_grid, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(right), head, FALSE, FALSE, 0);
-    GtkListStore *items = gtk_list_store_new(1, G_TYPE_STRING);
-    app->snip_items = gtk_tree_view_new_with_model(GTK_TREE_MODEL(items));
-    gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(app->snip_items), FALSE);
-    gtk_tree_view_append_column(GTK_TREE_VIEW(app->snip_items),
-                                gtk_tree_view_column_new_with_attributes("", gtk_cell_renderer_text_new(), "text", 0, NULL));
-    g_object_unref(items);
-    g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_items)), "changed", G_CALLBACK(on_snip_item_sel), app);
+    app->snip_items = gtk_list_box_new();
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(app->snip_items), GTK_SELECTION_SINGLE);
+    gtk_widget_set_hexpand(app->snip_items, TRUE);
+    g_signal_connect(app->snip_items, "row-selected", G_CALLBACK(on_snip_item_sel), app);
     gtk_box_pack_start(GTK_BOX(right), scrolled(app->snip_items), TRUE, TRUE, 0);
     app->snip_item = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->snip_item), prefs_t(app, "新增符號或罐頭訊息...", "新增符号或罐头讯息...", "New symbol or snippet..."));
@@ -4228,46 +4214,6 @@ static GtkWidget *build_about(PrefsApp *app) {
     return scrolled(box);
 }
 
-static void sandbox_clear_placeholder(PrefsApp *app) {
-    if (!app->sandbox || !app->sandbox_ph) return;
-    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->sandbox));
-    GtkTextIter start, end;
-    gtk_text_buffer_get_bounds(buf, &start, &end);
-    char *text = gtk_text_buffer_get_text(buf, &start, &end, FALSE);
-    if ((text && text[0]) || app->sandbox_focused) {
-        gtk_label_set_text(GTK_LABEL(app->sandbox_ph), "");
-        gtk_widget_hide(app->sandbox_ph);
-    } else {
-        gtk_label_set_text(GTK_LABEL(app->sandbox_ph),
-                           prefs_t(app, "在此處直接切換 KeyKey 測試輸入...", "在此处直接切换 KeyKey 测试输入...", "Type here with KeyKey to test..."));
-        gtk_widget_show(app->sandbox_ph);
-    }
-    g_free(text);
-}
-
-static void on_sandbox_changed(GtkTextBuffer *buf, gpointer data) {
-    (void)buf;
-    sandbox_clear_placeholder((PrefsApp *)data);
-}
-
-static gboolean on_sandbox_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
-    (void)widget;
-    PrefsApp *app = (PrefsApp *)data;
-    if (event->type == GDK_KEY_PRESS) {
-        app->sandbox_focused = 1;
-        sandbox_clear_placeholder(app);
-    }
-    return FALSE;
-}
-
-static gboolean on_sandbox_focus(GtkWidget *widget, GdkEventFocus *event, gpointer data) {
-    (void)widget;
-    PrefsApp *app = (PrefsApp *)data;
-    app->sandbox_focused = event && event->in ? 1 : 0;
-    sandbox_clear_placeholder(app);
-    return FALSE;
-}
-
 static void refresh_sandbox_apply_bar(PrefsApp *app) {
     if (!app || !app->sandbox_apply_bar) return;
     if (app->sandbox_apply_note) {
@@ -4484,7 +4430,6 @@ int main(int argc, char **argv) {
         gtk_widget_hide(app.error_banner);
     }
     refresh_sandbox_apply_bar(&app);
-    sandbox_clear_placeholder(&app);
     refresh_snips(&app);
     refresh_assoc_controls(&app);
     if (open_tab) {

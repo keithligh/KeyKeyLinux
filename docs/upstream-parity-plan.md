@@ -98,12 +98,12 @@ Ubuntu: present. Reading mode defaults from the primary input method, and the Ca
 ### Symbols
 Built-in categories, custom category add/delete, item add/delete/reorder, button-grid toggle.
 
-Ubuntu: present. Custom categories appear above built-in categories, built-in rows show a separate `內建` badge, and built-in categories hide the Mac add/delete/reorder row.
+Ubuntu: present. Custom categories appear above built-in categories, built-in rows show a separate `內建` badge, and built-in categories hide the Mac add/delete/reorder row. Symbol item rows show the full glyph, including CJK punctuation such as `，` `。` `、`.
 
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.48` version, and a release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key.
+Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.49` version, and a release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key.
 
 Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--tab`, `--import-cin`. Save failures show the Mac red banner above the footer. Stepper labels include the live value once, matching Mac, including `候選字體大小： N pt`. Scrolling a Preferences page leaves combo values unchanged, matching Mac pickers.
 

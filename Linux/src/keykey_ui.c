@@ -1846,7 +1846,8 @@ void kk_ui_dismiss_tooltip(KkUiHost *ui) {
 }
 
 void kk_ui_toast(KkUiHost *ui, const char *text) {
-    if (!ui || !ui->appearance.show_notify_window || !ui->focused) return;
+    if (!ui || !ui->appearance.show_notify_window) return;
+    if (!ui->focused && !ui->im_active) return;
     const char *src = text ? text : "";
     while (*src == ' ' || *src == '\t' || *src == '\n' || *src == '\r') src++;
     snprintf(ui->toast_text, sizeof(ui->toast_text), "%s", src);
