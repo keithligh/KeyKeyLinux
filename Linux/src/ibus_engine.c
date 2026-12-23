@@ -207,7 +207,14 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
     KkSnapshot snap;
     kk_snapshot_init(&snap);
     kk_linux_handle_key_ex(&engine->sess, keyval, keycode, state, is_release, &snap);
-    if (snap.handled) {
+    if (pure_mod && snap.handled && engine->ui) {
+        kk_ui_dismiss_tooltip(engine->ui);
+    }
+    if (snap.handled || snap.state_changed ||
+        (snap.committed_text && snap.committed_text[0]) ||
+        (snap.tool_tip_text && snap.tool_tip_text[0]) ||
+        (snap.status_toast && snap.status_toast[0]) ||
+        snap.beep || snap.open_symbol_window || snap.open_punctuation_keyboard) {
         apply_snapshot(engine, &snap);
     }
     int handled = snap.handled;

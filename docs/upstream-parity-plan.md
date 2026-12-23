@@ -88,7 +88,7 @@ Ubuntu: present. `.cin` open-with is registered.
 ### Appearance
 Orientation, theme Auto/Light/Dark/Classic, font size 10–32, named color presets plus hex, live candidate preview, floating bar, transparent bar, floating buffer, punctuation follows cursor, 750 ms toast, error sound, live typing sandbox.
 
-Ubuntu: present. The sandbox types through the same KeyKey session as the pad, so `mgoi` can be tested inside Preferences.
+Ubuntu: present. The sandbox types through the same KeyKey session as the pad, so `mgoi` can be tested inside Preferences. Composing text is underlined, and Space commits `唔該`.
 
 ### Phrases
 Filter, Cantonese/Phonetic reading mode, autofill from lexicon (`@CANTO_SCHEME:scheme:char` in Cantonese mode), add with scheme-prefix normalization, reject retired `粵簡:` / `ca:`, edit selected reading, delete, import, export, exclusions restore.
@@ -125,7 +125,7 @@ Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, `--ta
 2. Preferences: Mac One-Key `` ` ``, associated-phrase modes, color presets, Cancel/Apply/OK order, independent Cangjie toggles.
 3. IME chrome: Mac punctuation map, 8-column symbol table, named candidate colors, Mac gear menu.
 4. Packaging: notices, `.cin` open-with.
-5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit. This round matched Mac toast placement, tooltip font/wrap, transparent-bar scoping, tooltip dismiss-on-key, and Preferences sandbox pass-through when IBus KeyKey is active. Remaining work is a continued line-by-line re-audit. Do not call the port fully faithful until that audit finds no remaining user-facing mismatch.
+5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit. This round matched Mac Cangjie generation and Appearance orientation segmented controls, Cangjie/Quick punctuation and charset labels, Phrases add-group layout and reading autofill, About Release Notes, pad/sandbox inline preedit, and IBus snapshot application. Remaining work is a continued line-by-line re-audit. Do not call the port fully faithful until that audit finds no remaining user-facing mismatch.
 
 ## 7. Verification
 

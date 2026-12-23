@@ -13,6 +13,8 @@ typedef struct {
     GtkWidget *window;
     GtkWidget *text_view;
     GtkWidget *status;
+    GtkTextMark *preedit_mark;
+    int preedit_chars;
 } PadApp;
 
 static const char *pad_t(PadApp *app, const char *hk, const char *cn, const char *en) {
@@ -24,6 +26,19 @@ static const char *pad_t(PadApp *app, const char *hk, const char *cn, const char
     return hk;
 }
 
+static void clear_preedit(PadApp *app) {
+    if (!app->text_view || !app->preedit_mark || app->preedit_chars <= 0) {
+        return;
+    }
+    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->text_view));
+    GtkTextIter start, end;
+    gtk_text_buffer_get_iter_at_mark(buf, &start, app->preedit_mark);
+    end = start;
+    gtk_text_iter_forward_chars(&end, app->preedit_chars);
+    gtk_text_buffer_delete(buf, &start, &end);
+    app->preedit_chars = 0;
+}
+
 static void insert_committed(PadApp *app, const char *text) {
     if (!text || !text[0]) {
         return;
@@ -32,22 +47,83 @@ static void insert_committed(PadApp *app, const char *text) {
     gtk_text_buffer_insert_at_cursor(buf, text, -1);
 }
 
-static void update_caret(PadApp *app) {
-    if (!app->ui || !app->window) {
+static void show_preedit(PadApp *app, const KkSnapshot *snap) {
+    if (!app->text_view) {
         return;
     }
-    gint x = 0, y = 0, w = 0, h = 0;
-    gtk_window_get_position(GTK_WINDOW(app->window), &x, &y);
-    gtk_window_get_size(GTK_WINDOW(app->window), &w, &h);
-    kk_ui_set_caret(app->ui, x + 28, y + h - 80, 12, 22);
-    (void)w;
-    (void)h;
+    clear_preedit(app);
+    KkAppearance appearance;
+    kk_linux_get_appearance(&app->sess, &appearance);
+    if (appearance.use_floating_input_buffer || !snap->composing_text || !snap->composing_text[0]) {
+        return;
+    }
+    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->text_view));
+    GtkTextIter end;
+    gtk_text_buffer_get_end_iter(buf, &end);
+    gtk_text_buffer_move_mark(buf, app->preedit_mark, &end);
+    GtkTextTagTable *tags = gtk_text_buffer_get_tag_table(buf);
+    GtkTextTag *single = gtk_text_tag_table_lookup(tags, "kk-preedit");
+    GtkTextTag *thick = gtk_text_tag_table_lookup(tags, "kk-preedit-hl");
+    gtk_text_buffer_insert_with_tags(buf, &end, snap->composing_text, -1, single, NULL);
+    guint len = (guint)g_utf8_strlen(snap->composing_text, -1);
+    app->preedit_chars = (int)len;
+    for (uint32_t i = 0; i < snap->highlight_count; i++) {
+        guint start = snap->highlight_starts[i];
+        guint stop = start + snap->highlight_lengths[i];
+        if (stop > len) stop = len;
+        if (start < stop) {
+            GtkTextIter a, b;
+            gtk_text_buffer_get_iter_at_mark(buf, &a, app->preedit_mark);
+            b = a;
+            gtk_text_iter_forward_chars(&a, (gint)start);
+            gtk_text_iter_forward_chars(&b, (gint)stop);
+            gtk_text_buffer_apply_tag(buf, thick, &a, &b);
+        }
+    }
+    if (snap->reading_length_utf16 > 0) {
+        guint start = snap->reading_start_utf16;
+        guint stop = start + snap->reading_length_utf16;
+        if (stop > len) stop = len;
+        if (start < stop) {
+            GtkTextIter a, b;
+            gtk_text_buffer_get_iter_at_mark(buf, &a, app->preedit_mark);
+            b = a;
+            gtk_text_iter_forward_chars(&a, (gint)start);
+            gtk_text_iter_forward_chars(&b, (gint)stop);
+            gtk_text_buffer_apply_tag(buf, thick, &a, &b);
+        }
+    }
+}
+
+static void update_caret(PadApp *app) {
+    if (!app->ui || !app->window || !app->text_view) {
+        return;
+    }
+    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->text_view));
+    GtkTextIter iter;
+    gtk_text_buffer_get_end_iter(buf, &iter);
+    GdkRectangle loc;
+    gtk_text_view_get_iter_location(GTK_TEXT_VIEW(app->text_view), &iter, &loc);
+    gint wx = 0, wy = 0;
+    gtk_text_view_buffer_to_window_coords(GTK_TEXT_VIEW(app->text_view), GTK_TEXT_WINDOW_WIDGET, loc.x, loc.y, &wx, &wy);
+    GdkWindow *gdk_win = gtk_widget_get_window(app->text_view);
+    if (!gdk_win) {
+        gint x = 0, y = 0;
+        gtk_window_get_position(GTK_WINDOW(app->window), &x, &y);
+        kk_ui_set_caret(app->ui, x + 28, y + 120, 12, 22);
+        return;
+    }
+    gint ox = 0, oy = 0;
+    gdk_window_get_origin(gdk_win, &ox, &oy);
+    kk_ui_set_caret(app->ui, ox + wx, oy + wy, loc.width > 0 ? loc.width : 8, loc.height > 0 ? loc.height : 18);
 }
 
 static void apply_snap(PadApp *app, KkSnapshot *snap) {
+    clear_preedit(app);
     if (snap->committed_text && snap->committed_text[0]) {
         insert_committed(app, snap->committed_text);
     }
+    show_preedit(app, snap);
     if (app->ui) {
         update_caret(app);
         kk_ui_apply_snapshot(app->ui, snap);
@@ -178,7 +254,19 @@ static gboolean on_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
     KkSnapshot snap;
     kk_snapshot_init(&snap);
     kk_linux_handle_key_ex(&app->sess, event->keyval, event->hardware_keycode, event->state, event->type == GDK_KEY_RELEASE, &snap);
-    if (snap.handled) {
+    int pure_mod = event->keyval == GDK_KEY_Shift_L || event->keyval == GDK_KEY_Shift_R ||
+                   event->keyval == GDK_KEY_Control_L || event->keyval == GDK_KEY_Control_R ||
+                   event->keyval == GDK_KEY_Alt_L || event->keyval == GDK_KEY_Alt_R ||
+                   event->keyval == GDK_KEY_Super_L || event->keyval == GDK_KEY_Super_R ||
+                   event->keyval == GDK_KEY_Caps_Lock;
+    if (pure_mod && snap.handled && app->ui) {
+        kk_ui_dismiss_tooltip(app->ui);
+    }
+    if (snap.handled || snap.state_changed ||
+        (snap.committed_text && snap.committed_text[0]) ||
+        (snap.tool_tip_text && snap.tool_tip_text[0]) ||
+        (snap.status_toast && snap.status_toast[0]) ||
+        snap.beep || snap.open_symbol_window || snap.open_punctuation_keyboard) {
         apply_snap(app, &snap);
     }
     int handled = snap.handled;
@@ -191,6 +279,12 @@ static void on_clear(GtkButton *button, gpointer data) {
     PadApp *app = (PadApp *)data;
     GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->text_view));
     gtk_text_buffer_set_text(buf, "", -1);
+    app->preedit_chars = 0;
+    if (app->preedit_mark) {
+        GtkTextIter start;
+        gtk_text_buffer_get_start_iter(buf, &start);
+        gtk_text_buffer_move_mark(buf, app->preedit_mark, &start);
+    }
     kk_session_clear(app->sess.session);
     if (app->ui) {
         kk_ui_hide_transient(app->ui);
@@ -253,6 +347,14 @@ int main(int argc, char **argv) {
     app.text_view = gtk_text_view_new();
     gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(app.text_view), GTK_WRAP_WORD_CHAR);
     gtk_widget_set_can_focus(app.text_view, FALSE);
+    {
+        GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app.text_view));
+        gtk_text_buffer_create_tag(buf, "kk-preedit", "underline", PANGO_UNDERLINE_SINGLE, NULL);
+        gtk_text_buffer_create_tag(buf, "kk-preedit-hl", "underline", PANGO_UNDERLINE_DOUBLE, NULL);
+        GtkTextIter end;
+        gtk_text_buffer_get_end_iter(buf, &end);
+        app.preedit_mark = gtk_text_buffer_create_mark(buf, "kk-preedit-mark", &end, TRUE);
+    }
     gtk_container_add(GTK_CONTAINER(scroll), app.text_view);
     gtk_box_pack_start(GTK_BOX(root), scroll, TRUE, TRUE, 0);
 

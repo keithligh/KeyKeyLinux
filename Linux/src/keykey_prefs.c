@@ -81,6 +81,12 @@ typedef struct {
     GtkWidget *trad_unicode;
 
     GtkWidget *cj_gen;
+    GtkWidget *cj_gen3;
+    GtkWidget *cj_gen5;
+    GtkWidget *horiz_v;
+    GtkWidget *horiz_h;
+    GtkWidget *notes_btn;
+    char release_url[512];
     GtkWidget *cj_frame;
     GtkWidget *sx_frame;
     GtkWidget *sx_assoc;
@@ -152,6 +158,9 @@ typedef struct {
     GtkWidget *phrase_text;
     GtkWidget *phrase_reading;
     GtkWidget *phrase_mode;
+    GtkWidget *phrase_add;
+    GtkWidget *phrase_edit;
+    GtkWidget *phrase_del;
     GtkWidget *phrase_count;
     GtkWidget *excl_btn;
     GtkWidget *excl_list;
@@ -159,6 +168,8 @@ typedef struct {
     GtkWidget *bg_btn;
     GtkWidget *fg_btn;
     GtkWidget *sandbox;
+    GtkTextMark *sandbox_preedit_mark;
+    int sandbox_preedit_chars;
     GtkWidget *assoc_status;
     GtkWidget *download_btn;
     char latest_ver[64];
@@ -567,6 +578,7 @@ static void load_cj_pane(PrefsApp *app);
 static void refresh_generic_list(PrefsApp *app);
 static void load_generic_pane(PrefsApp *app);
 static void refresh_phrases(PrefsApp *app);
+static void refresh_phrase_actions(PrefsApp *app);
 static void refresh_snips(PrefsApp *app);
 static void on_snip_sel(GtkTreeSelection *sel, gpointer data);
 static void refresh_preview(PrefsApp *app);
@@ -684,6 +696,9 @@ static void load_all(PrefsApp *app) {
 
     char *style = kk_linux_plist_get(g, "OneDimensionalCandidatePanelStyle", "vertical");
     combo_set(app->horiz, !strcmp(style, "horizontal") ? "horizontal" : "vertical");
+    if (app->horiz_v && app->horiz_h) {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(!strcmp(style, "horizontal") ? app->horiz_h : app->horiz_v), TRUE);
+    }
     free(style);
     char *theme = kk_linux_plist_get(g, "Win11ThemeMode", "Auto");
     combo_set(app->theme, theme);
@@ -904,6 +919,9 @@ static int save_all(PrefsApp *app) {
 static void load_cj_pane(PrefsApp *app) {
     app->suppress = 1;
     int gen = gtk_combo_box_get_active(GTK_COMBO_BOX(app->cj_gen)) == 0 ? 3 : 5;
+    if (app->cj_gen3 && app->cj_gen5) {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(gen == 3 ? app->cj_gen3 : app->cj_gen5), TRUE);
+    }
     if (app->cj_frame) {
         gtk_frame_set_label(GTK_FRAME(app->cj_frame), gen == 5
             ? prefs_t(app, "倉頡五代（香港）", "仓颉五代（香港）", "Cangjie 5 (HK)")
@@ -955,6 +973,20 @@ static void on_cj_gen(GtkComboBox *combo, gpointer data) {
     PrefsApp *app = (PrefsApp *)data;
     load_cj_pane(app);
     mark_dirty(app);
+}
+
+static void on_cj_gen_radio(GtkToggleButton *btn, gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    if (app->suppress || !gtk_toggle_button_get_active(btn)) return;
+    int idx = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(btn), "kk-gen"));
+    gtk_combo_box_set_active(GTK_COMBO_BOX(app->cj_gen), idx);
+}
+
+static void on_horiz_radio(GtkToggleButton *btn, gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    if (app->suppress || !gtk_toggle_button_get_active(btn)) return;
+    const char *id = (const char *)g_object_get_data(G_OBJECT(btn), "kk-horiz");
+    combo_set(app->horiz, id);
 }
 
 static void on_general_assoc(GtkToggleButton *btn, gpointer data) {
@@ -1192,6 +1224,7 @@ static void refresh_phrases(PrefsApp *app) {
         snprintf(label, sizeof(label), prefs_t(app, "管理已排除詞彙 (%d)", "管理已排除词汇 (%d)", "Exclusions (%d)"), en);
         gtk_button_set_label(GTK_BUTTON(app->excl_btn), label);
     }
+    refresh_phrase_actions(app);
 }
 
 static void on_phrase_filter(GtkEditable *e, gpointer data) {
@@ -1201,10 +1234,9 @@ static void on_phrase_filter(GtkEditable *e, gpointer data) {
 
 static void autofill_phrase_reading(PrefsApp *app) {
     const char *phrase = gtk_entry_get_text(GTK_ENTRY(app->phrase_text));
+    while (*phrase == ' ' || *phrase == '\t') phrase++;
     if (!phrase[0]) {
-        return;
-    }
-    if (gtk_entry_get_text(GTK_ENTRY(app->phrase_reading))[0]) {
+        gtk_entry_set_text(GTK_ENTRY(app->phrase_reading), "");
         return;
     }
     const char *mode = app->phrase_mode ? combo_id(app->phrase_mode) : "Cantonese";
@@ -1235,9 +1267,28 @@ static void autofill_phrase_reading(PrefsApp *app) {
     g_string_free(joined, TRUE);
 }
 
+static void refresh_phrase_actions(PrefsApp *app) {
+    if (app->phrase_add) {
+        const char *phrase = gtk_entry_get_text(GTK_ENTRY(app->phrase_text));
+        while (*phrase == ' ' || *phrase == '\t') phrase++;
+        gtk_widget_set_sensitive(app->phrase_add, phrase[0] != 0);
+    }
+    GtkTreeSelection *sel = app->phrase_list ? gtk_tree_view_get_selection(GTK_TREE_VIEW(app->phrase_list)) : NULL;
+    int has_sel = sel && gtk_tree_selection_get_selected(sel, NULL, NULL);
+    if (app->phrase_edit) gtk_widget_set_sensitive(app->phrase_edit, has_sel);
+    if (app->phrase_del) gtk_widget_set_sensitive(app->phrase_del, has_sel);
+}
+
 static void on_phrase_text_changed(GtkEditable *e, gpointer data) {
     (void)e;
-    autofill_phrase_reading((PrefsApp *)data);
+    PrefsApp *app = (PrefsApp *)data;
+    autofill_phrase_reading(app);
+    refresh_phrase_actions(app);
+}
+
+static void on_phrase_sel(GtkTreeSelection *sel, gpointer data) {
+    (void)sel;
+    refresh_phrase_actions((PrefsApp *)data);
 }
 
 static void on_phrase_mode_changed(GtkComboBox *box, gpointer data) {
@@ -1478,7 +1529,7 @@ static void refresh_assoc_status(PrefsApp *app) {
 static void on_assoc_import(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
-    GtkWidget *dialog = gtk_file_chooser_dialog_new(prefs_t(app, "匯入自訂聯想詞表", "导入自定义联想词表", "Import Custom Associated Phrases"), GTK_WINDOW(app->window),
+    GtkWidget *dialog = gtk_file_chooser_dialog_new(prefs_t(app, "匯入自訂聯想詞表（支援 .txt / .tsv / .csv，UTF-8 / UTF-16 / Big5）", "导入自定义联想词表（支持 .txt / .tsv / .csv，UTF-8 / UTF-16 / Big5）", "Import Custom Associated Phrases Table (.txt / .tsv / .csv, UTF-8 / UTF-16 / Big5)"), GTK_WINDOW(app->window),
                                                     GTK_FILE_CHOOSER_ACTION_OPEN,
                                                     prefs_t(app, "取消", "取消", "Cancel"), GTK_RESPONSE_CANCEL,
                                                     prefs_t(app, "匯入", "导入", "Import"), GTK_RESPONSE_ACCEPT, NULL);
@@ -1941,9 +1992,23 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->cj_gen), prefs_t(app, "第五代（香港標準）", "第五代（香港标准）", "5th Generation (Hong Kong)"));
     gtk_combo_box_set_active(GTK_COMBO_BOX(app->cj_gen), 1);
     g_signal_connect(app->cj_gen, "changed", G_CALLBACK(on_cj_gen), app);
+    gtk_widget_set_no_show_all(app->cj_gen, TRUE);
     GtkWidget *gen_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_pack_start(GTK_BOX(gen_row), gtk_label_new(prefs_t(app, "倉頡 / 速成世代：", "仓颉 / 速成世代：", "Cangjie / Quick Generation:")), FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(gen_row), app->cj_gen, TRUE, TRUE, 0);
+    GtkWidget *gen3 = gtk_radio_button_new_with_label(NULL, prefs_t(app, "第三代（經典標準）", "第三代（经典标准）", "3rd Generation (Classic)"));
+    GtkWidget *gen5 = gtk_radio_button_new_with_label_from_widget(GTK_RADIO_BUTTON(gen3), prefs_t(app, "第五代（香港標準）", "第五代（香港标准）", "5th Generation (Hong Kong)"));
+    gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(gen3), FALSE);
+    gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(gen5), FALSE);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(gen5), TRUE);
+    g_object_set_data(G_OBJECT(gen3), "kk-gen", GINT_TO_POINTER(0));
+    g_object_set_data(G_OBJECT(gen5), "kk-gen", GINT_TO_POINTER(1));
+    app->cj_gen3 = gen3;
+    app->cj_gen5 = gen5;
+    g_signal_connect(gen3, "toggled", G_CALLBACK(on_cj_gen_radio), app);
+    g_signal_connect(gen5, "toggled", G_CALLBACK(on_cj_gen_radio), app);
+    gtk_box_pack_start(GTK_BOX(gen_row), gen3, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(gen_row), gen5, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(gen_row), app->cj_gen, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), gen_row, FALSE, FALSE, 0);
     GtkWidget *cj = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     app->cj_max = check(prefs_t(app, "達最大字根數時自動送出", "达最大字根数时自动送出", "Auto-Commit at Maximum Radical Length"), app);
@@ -1960,8 +2025,14 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(cj), app->cj_clear, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(cj), app->cj_wild, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(cj), app->cj_shift, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(cj), app->cj_punct, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(cj), app->cj_charset, FALSE, FALSE, 0);
+    GtkWidget *cj_punct_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_pack_start(GTK_BOX(cj_punct_row), gtk_label_new(prefs_t(app, "標點符號寬度：", "标点符号宽度：", "Punctuation Style:")), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(cj_punct_row), app->cj_punct, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(cj), cj_punct_row, FALSE, FALSE, 0);
+    GtkWidget *cj_charset_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_pack_start(GTK_BOX(cj_charset_row), gtk_label_new(prefs_t(app, "輸出字元集範圍：", "输出字符集范围：", "Character Set:")), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(cj_charset_row), app->cj_charset, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(cj), cj_charset_row, FALSE, FALSE, 0);
     app->cj_frame = group_box(prefs_t(app, "倉頡五代（香港）", "仓颉五代（香港）", "Cangjie 5 (HK)"), cj);
     gtk_box_pack_start(GTK_BOX(box), app->cj_frame, FALSE, FALSE, 0);
     GtkWidget *sx = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
@@ -1977,8 +2048,14 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(sx), app->sx_auto, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(sx), app->sx_clear, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(sx), app->sx_shift, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(sx), app->sx_punct, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(sx), app->sx_charset, FALSE, FALSE, 0);
+    GtkWidget *sx_punct_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_pack_start(GTK_BOX(sx_punct_row), gtk_label_new(prefs_t(app, "標點符號寬度：", "标点符号宽度：", "Punctuation Style:")), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(sx_punct_row), app->sx_punct, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(sx), sx_punct_row, FALSE, FALSE, 0);
+    GtkWidget *sx_charset_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_pack_start(GTK_BOX(sx_charset_row), gtk_label_new(prefs_t(app, "輸出字元集範圍：", "输出字符集范围：", "Character Set:")), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(sx_charset_row), app->sx_charset, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(sx), sx_charset_row, FALSE, FALSE, 0);
     app->sx_assoc = check(prefs_t(app, "啟用聯想詞（選字後按 Shift + 1–9 選詞）", "启用联想词（选字后按 Shift + 1–9 选词）", "Enable Associated Phrases (Shift + 1–9)"), app);
     g_signal_connect(app->sx_assoc, "toggled", G_CALLBACK(on_sx_assoc), app);
     gtk_box_pack_start(GTK_BOX(sx), app->sx_assoc, FALSE, FALSE, 0);
@@ -2091,6 +2168,7 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->horiz), "vertical", prefs_t(app, "直式候選窗 (經典 KeyKey)", "竖式候选窗 (经典 KeyKey)", "Vertical (Classic KeyKey)"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->horiz), "horizontal", prefs_t(app, "橫式候選窗 (現代 macOS)", "横式候选窗 (现代 macOS)", "Horizontal (Modern macOS)"));
     g_signal_connect(app->horiz, "changed", G_CALLBACK(on_preview_changed), app);
+    gtk_widget_set_no_show_all(app->horiz, TRUE);
     app->theme = combo(app);
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Auto", prefs_t(app, "跟隨系統主題", "跟随系统主题", "Follow System Theme"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Light", prefs_t(app, "淺色主題 (Light)", "浅色主题 (Light)", "Light"));
@@ -2140,7 +2218,19 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
     gtk_grid_set_column_spacing(GTK_GRID(grid), 10);
-    labeled_row(grid, 0, prefs_t(app, "排列方向：", "排列方向：", "Orientation:"), app->horiz);
+    GtkWidget *horiz_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    app->horiz_v = gtk_radio_button_new_with_label(NULL, prefs_t(app, "直式候選窗 (經典 KeyKey)", "竖式候选窗 (经典 KeyKey)", "Vertical (Classic KeyKey)"));
+    app->horiz_h = gtk_radio_button_new_with_label_from_widget(GTK_RADIO_BUTTON(app->horiz_v), prefs_t(app, "橫式候選窗 (現代 macOS)", "横式候选窗 (现代 macOS)", "Horizontal (Modern macOS)"));
+    gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(app->horiz_v), FALSE);
+    gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(app->horiz_h), FALSE);
+    g_object_set_data(G_OBJECT(app->horiz_v), "kk-horiz", "vertical");
+    g_object_set_data(G_OBJECT(app->horiz_h), "kk-horiz", "horizontal");
+    g_signal_connect(app->horiz_v, "toggled", G_CALLBACK(on_horiz_radio), app);
+    g_signal_connect(app->horiz_h, "toggled", G_CALLBACK(on_horiz_radio), app);
+    gtk_box_pack_start(GTK_BOX(horiz_box), app->horiz_v, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(horiz_box), app->horiz_h, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(horiz_box), app->horiz, FALSE, FALSE, 0);
+    labeled_row(grid, 0, prefs_t(app, "排列方向：", "排列方向：", "Orientation:"), horiz_box);
     labeled_row(grid, 1, prefs_t(app, "佈景主題：", "主题模式：", "Theme Mode:"), app->theme);
     labeled_row(grid, 2, prefs_t(app, "候選字體大小：", "候选字体大小：", "Candidate Font Size:"), app->font_size);
     labeled_row(grid, 3, prefs_t(app, "選取反白色彩：", "选中高亮色彩：", "Text Highlight:"), hi_row);
@@ -2167,8 +2257,18 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(windows), app->notify, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(windows), app->sound, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "輔助視窗與提示", "辅助窗口与提示", "Floating Windows & Feedback"), windows), FALSE, FALSE, 0);
-    app->sandbox = gtk_entry_new();
-    gtk_entry_set_placeholder_text(GTK_ENTRY(app->sandbox), prefs_t(app, "在此處直接切換 KeyKey 測試輸入...", "在此处直接切换 KeyKey 测试输入...", "Type here with KeyKey to test..."));
+    app->sandbox = gtk_text_view_new();
+    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(app->sandbox), GTK_WRAP_NONE);
+    gtk_widget_set_size_request(app->sandbox, -1, 32);
+    {
+        GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->sandbox));
+        gtk_text_buffer_create_tag(buf, "kk-preedit", "underline", PANGO_UNDERLINE_SINGLE, NULL);
+        gtk_text_buffer_create_tag(buf, "kk-preedit-hl", "underline", PANGO_UNDERLINE_DOUBLE, NULL);
+        GtkTextIter end;
+        gtk_text_buffer_get_end_iter(buf, &end);
+        app->sandbox_preedit_mark = gtk_text_buffer_create_mark(buf, "kk-sandbox-preedit", &end, TRUE);
+        gtk_text_buffer_set_text(buf, prefs_t(app, "在此處直接切換 KeyKey 測試輸入...", "在此处直接切换 KeyKey 测试输入...", "Type here with KeyKey to test..."), -1);
+    }
     gtk_widget_add_events(app->sandbox, GDK_KEY_PRESS_MASK | GDK_KEY_RELEASE_MASK | GDK_FOCUS_CHANGE_MASK);
     g_signal_connect(app->sandbox, "key-press-event", G_CALLBACK(on_sandbox_key), app);
     g_signal_connect(app->sandbox, "key-release-event", G_CALLBACK(on_sandbox_key), app);
@@ -2209,34 +2309,46 @@ static GtkWidget *build_phrases(PrefsApp *app) {
     app->phrase_list = tree2(prefs_t(app, "詞彙", "词汇", "Phrase"), prefs_t(app, "讀音", "读音", "Reading"));
     g_signal_connect(app->phrase_list, "row-activated", G_CALLBACK(on_phrase_row), app);
     gtk_box_pack_start(GTK_BOX(box), scrolled(app->phrase_list), TRUE, TRUE, 0);
+    GtkWidget *add_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     app->phrase_text = gtk_entry_new();
     app->phrase_reading = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->phrase_text), prefs_t(app, "詞彙（如：真係）", "词汇（如：真係）", "Phrase"));
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->phrase_reading), prefs_t(app, "讀音（自動填入或手動修改）", "读音（自动填入或手动修改）", "Reading"));
     GtkWidget *add = gtk_button_new_with_label(prefs_t(app, "新增", "新增", "Add"));
-    GtkWidget *edit = gtk_button_new_with_label(prefs_t(app, "編輯選取詞彙...", "编辑选取词汇...", "Edit Selected..."));
-    GtkWidget *del = gtk_button_new_with_label(prefs_t(app, "刪除選取詞彙", "删除选取词汇", "Delete Selected"));
-    GtkWidget *imp = gtk_button_new_with_label(prefs_t(app, "匯入詞庫...", "导入词库...", "Import..."));
-    GtkWidget *exp = gtk_button_new_with_label(prefs_t(app, "匯出詞庫...", "导出词库...", "Export..."));
+    app->phrase_add = add;
+    gtk_widget_set_sensitive(add, FALSE);
     g_signal_connect(app->phrase_text, "changed", G_CALLBACK(on_phrase_text_changed), app);
     g_signal_connect(add, "clicked", G_CALLBACK(on_phrase_add), app);
-    g_signal_connect(edit, "clicked", G_CALLBACK(on_phrase_edit), app);
-    g_signal_connect(del, "clicked", G_CALLBACK(on_phrase_del), app);
-    g_signal_connect(imp, "clicked", G_CALLBACK(on_phrase_import), app);
-    g_signal_connect(exp, "clicked", G_CALLBACK(on_phrase_export), app);
+    gtk_box_pack_start(GTK_BOX(row), gtk_label_new(prefs_t(app, "讀音模式：", "读音模式：", "Mode:")), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(row), app->phrase_mode, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(row), app->phrase_text, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(row), app->phrase_reading, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(row), add, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(row), edit, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(row), del, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(row), imp, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(row), exp, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(box), row, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(add_box), row, FALSE, FALSE, 0);
+    GtkWidget *act = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *edit = gtk_button_new_with_label(prefs_t(app, "編輯選取詞彙...", "编辑选取词汇...", "Edit Selected..."));
+    GtkWidget *del = gtk_button_new_with_label(prefs_t(app, "刪除選取詞彙", "删除选取词汇", "Delete Selected"));
+    app->phrase_edit = edit;
+    app->phrase_del = del;
+    gtk_widget_set_sensitive(edit, FALSE);
+    gtk_widget_set_sensitive(del, FALSE);
+    g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->phrase_list)), "changed", G_CALLBACK(on_phrase_sel), app);
+    GtkWidget *imp = gtk_button_new_with_label(prefs_t(app, "匯入詞庫...", "导入词库...", "Import..."));
+    GtkWidget *exp = gtk_button_new_with_label(prefs_t(app, "匯出詞庫...", "导出词库...", "Export..."));
+    g_signal_connect(edit, "clicked", G_CALLBACK(on_phrase_edit), app);
+    g_signal_connect(del, "clicked", G_CALLBACK(on_phrase_del), app);
+    g_signal_connect(imp, "clicked", G_CALLBACK(on_phrase_import), app);
+    g_signal_connect(exp, "clicked", G_CALLBACK(on_phrase_export), app);
+    gtk_box_pack_start(GTK_BOX(act), edit, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(act), del, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(act), exp, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(act), imp, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(add_box), act, FALSE, FALSE, 0);
     app->phrase_status = gtk_label_new("");
     gtk_widget_set_halign(app->phrase_status, GTK_ALIGN_START);
-    gtk_box_pack_start(GTK_BOX(box), app->phrase_status, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(add_box), app->phrase_status, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "新增使用者詞彙", "新增用户词汇", "Add User Phrase"), add_box), FALSE, FALSE, 0);
     app->excl_list = tree2(prefs_t(app, "詞彙", "词汇", "Phrase"), prefs_t(app, "讀音", "读音", "Reading"));
     g_object_ref_sink(app->excl_list);
     return box;
@@ -2503,7 +2615,8 @@ static void on_check_update(GtkButton *b, gpointer data) {
     PrefsApp *app = (PrefsApp *)data;
     app->pkg_url[0] = app->sums_url[0] = app->asset_name[0] = app->latest_ver[0] = 0;
     if (app->download_btn) gtk_widget_set_sensitive(app->download_btn, FALSE);
-    gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "正在檢查 GitHub Releases…", "正在检查 GitHub Releases…", "Checking GitHub Releases…"));
+    if (app->notes_btn) gtk_widget_hide(app->notes_btn);
+    gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "正在檢查 GitHub Releases...", "正在检查 GitHub Releases...", "Checking GitHub Releases..."));
     while (gtk_events_pending()) gtk_main_iteration();
     gchar *out = NULL;
     gint status = 0;
@@ -2517,6 +2630,7 @@ static void on_check_update(GtkButton *b, gpointer data) {
     }
     char latest[64] = {0};
     extract_json_string_after(out, "\"tag_name\"", latest, sizeof(latest));
+    extract_json_string_after(out, "\"html_url\"", app->release_url, sizeof(app->release_url));
     if (!latest[0]) {
         gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "未能讀取版本資料。", "未能读取版本资料。", "Unable to read version information."));
         g_free(out);
@@ -2525,7 +2639,7 @@ static void on_check_update(GtkButton *b, gpointer data) {
     const char *ver = latest[0] == 'v' || latest[0] == 'V' ? latest + 1 : latest;
     snprintf(app->latest_ver, sizeof(app->latest_ver), "%s", ver);
     if (!strcmp(ver, "1.0.30")) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "目前已是最新版本 (v1.0.30)。", "目前已是最新版本 (v1.0.30)。", "You already have the latest version (v1.0.30)."));
+        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "目前已是最新版本 (v1.0.30)。", "目前已是最新版本 (v1.0.30)。", "You are up to date (v1.0.30)."));
         g_free(out);
         return;
     }
@@ -2538,8 +2652,12 @@ static void on_check_update(GtkButton *b, gpointer data) {
     g_free(out);
     char msg[200];
     if (app->pkg_url[0] && app->sums_url[0]) {
-        snprintf(msg, sizeof(msg), prefs_t(app, "發現新版本：v%s。可下載並驗證安裝檔。", "发现新版本：v%s。可下载并验证安装包。", "New version available: v%s. You can download and verify the installer."), ver);
+        snprintf(msg, sizeof(msg), prefs_t(app, "發現新版本：v%s", "发现新版本：v%s", "New version available: v%s"), ver);
         if (app->download_btn) gtk_widget_set_sensitive(app->download_btn, TRUE);
+        if (app->notes_btn) {
+            if (app->release_url[0]) gtk_link_button_set_uri(GTK_LINK_BUTTON(app->notes_btn), app->release_url);
+            gtk_widget_show(app->notes_btn);
+        }
     } else {
         snprintf(msg, sizeof(msg), prefs_t(app, "發現新版本：v%s，但發行頁缺少安裝檔或 SHA256SUMS.txt。", "发现新版本：v%s，但发行页缺少安装包或 SHA256SUMS.txt。", "New version available: v%s, but the release is missing the installer or SHA256SUMS.txt."), ver);
     }
@@ -2670,6 +2788,9 @@ static GtkWidget *build_about(PrefsApp *app) {
     app->download_btn = gtk_button_new_with_label(prefs_t(app, "下載並驗證安裝檔", "下载并验证安装包", "Download & Verify Installer"));
     gtk_widget_set_sensitive(app->download_btn, FALSE);
     g_signal_connect(app->download_btn, "clicked", G_CALLBACK(on_download_update), app);
+    app->notes_btn = gtk_link_button_new_with_label("https://github.com/keithligh/KeyKeyUbuntu/releases",
+                                                    prefs_t(app, "檢視發佈說明", "查看发布说明", "Release Notes"));
+    gtk_widget_set_no_show_all(app->notes_btn, TRUE);
     app->update_status = gtk_label_new(prefs_t(app, "輸入法核心程序完全不聯網。", "输入法核心程序完全不联网。", "The input method process stays offline."));
     gtk_label_set_line_wrap(GTK_LABEL(app->update_status), TRUE);
     gtk_widget_set_halign(app->update_status, GTK_ALIGN_START);
@@ -2677,6 +2798,7 @@ static GtkWidget *build_about(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(upd_box), app->update_status, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(upd_box), upd, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(upd_box), app->download_btn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(upd_box), app->notes_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "手動檢查更新（含強制 SHA-256 校驗）", "手动检查更新（含强制 SHA-256 校验）", "Manual Software Update (Mandatory SHA-256 Verification)"), upd_box), FALSE, FALSE, 0);
 
     GtkWidget *notice_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
@@ -2698,22 +2820,74 @@ static GtkWidget *build_about(PrefsApp *app) {
     return scrolled(box);
 }
 
+static void sandbox_clear_placeholder(PrefsApp *app) {
+    if (!app->sandbox) return;
+    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->sandbox));
+    GtkTextIter start, end;
+    gtk_text_buffer_get_bounds(buf, &start, &end);
+    char *text = gtk_text_buffer_get_text(buf, &start, &end, FALSE);
+    const char *ph = prefs_t(app, "在此處直接切換 KeyKey 測試輸入...", "在此处直接切换 KeyKey 测试输入...", "Type here with KeyKey to test...");
+    if (text && !strcmp(text, ph)) {
+        gtk_text_buffer_set_text(buf, "", -1);
+        if (app->sandbox_preedit_mark) {
+            gtk_text_buffer_get_start_iter(buf, &start);
+            gtk_text_buffer_move_mark(buf, app->sandbox_preedit_mark, &start);
+        }
+    }
+    g_free(text);
+}
+
 static void sandbox_insert(PrefsApp *app, const char *text) {
     if (!text || !text[0] || !app->sandbox) return;
-    GtkEditable *edit = GTK_EDITABLE(app->sandbox);
-    gint pos = gtk_editable_get_position(edit);
-    gtk_editable_insert_text(edit, text, -1, &pos);
-    gtk_editable_set_position(edit, pos);
+    sandbox_clear_placeholder(app);
+    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->sandbox));
+    GtkTextIter end;
+    gtk_text_buffer_get_end_iter(buf, &end);
+    gtk_text_buffer_insert(buf, &end, text, -1);
+}
+
+static void sandbox_clear_preedit(PrefsApp *app) {
+    if (!app->sandbox || !app->sandbox_preedit_mark || app->sandbox_preedit_chars <= 0) return;
+    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->sandbox));
+    GtkTextIter start, end;
+    gtk_text_buffer_get_iter_at_mark(buf, &start, app->sandbox_preedit_mark);
+    end = start;
+    gtk_text_iter_forward_chars(&end, app->sandbox_preedit_chars);
+    gtk_text_buffer_delete(buf, &start, &end);
+    app->sandbox_preedit_chars = 0;
 }
 
 static void sandbox_apply_snap(PrefsApp *app, KkSnapshot *snap) {
+    sandbox_clear_preedit(app);
     if (snap->committed_text && snap->committed_text[0]) {
         sandbox_insert(app, snap->committed_text);
     }
+    KkAppearance appearance;
+    kk_linux_get_appearance(&app->sess, &appearance);
+    if (!appearance.use_floating_input_buffer && snap->composing_text && snap->composing_text[0]) {
+        sandbox_clear_placeholder(app);
+        GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->sandbox));
+        GtkTextIter end;
+        gtk_text_buffer_get_end_iter(buf, &end);
+        gtk_text_buffer_move_mark(buf, app->sandbox_preedit_mark, &end);
+        GtkTextTag *single = gtk_text_tag_table_lookup(gtk_text_buffer_get_tag_table(buf), "kk-preedit");
+        gtk_text_buffer_insert_with_tags(buf, &end, snap->composing_text, -1, single, NULL);
+        app->sandbox_preedit_chars = (int)g_utf8_strlen(snap->composing_text, -1);
+    }
     if (app->sandbox_ui) {
-        gint x = 0, y = 0;
-        gtk_window_get_position(GTK_WINDOW(app->window), &x, &y);
-        kk_ui_set_caret(app->sandbox_ui, x + 40, y + 520, 12, 22);
+        gint ox = 0, oy = 0, sx = 0, sy = 0;
+        GdkWindow *gdk_win = app->sandbox ? gtk_widget_get_window(app->sandbox) : NULL;
+        if (gdk_win) {
+            gdk_window_get_origin(gdk_win, &ox, &oy);
+            GtkAllocation alloc;
+            gtk_widget_get_allocation(app->sandbox, &alloc);
+            sx = alloc.width > 40 ? 24 : 8;
+            sy = alloc.height;
+        } else {
+            gtk_window_get_position(GTK_WINDOW(app->window), &ox, &oy);
+            sy = 520;
+        }
+        kk_ui_set_caret(app->sandbox_ui, ox + sx, oy + sy, 12, 22);
         kk_ui_apply_snapshot(app->sandbox_ui, snap);
     }
 }
@@ -2802,6 +2976,7 @@ static gboolean on_sandbox_key(GtkWidget *widget, GdkEventKey *event, gpointer d
     if (keykey_ibus_active()) {
         return FALSE;
     }
+    if (event->type == GDK_KEY_PRESS) sandbox_clear_placeholder(app);
     if ((event->state & GDK_CONTROL_MASK) &&
         (event->keyval == GDK_KEY_c || event->keyval == GDK_KEY_v || event->keyval == GDK_KEY_x ||
          event->keyval == GDK_KEY_a || event->keyval == GDK_KEY_z)) {
@@ -2826,7 +3001,21 @@ static gboolean on_sandbox_key(GtkWidget *widget, GdkEventKey *event, gpointer d
     KkSnapshot snap;
     kk_snapshot_init(&snap);
     kk_linux_handle_key_ex(&app->sess, event->keyval, event->hardware_keycode, event->state, event->type == GDK_KEY_RELEASE, &snap);
-    if (snap.handled) sandbox_apply_snap(app, &snap);
+    int pure_mod = event->keyval == GDK_KEY_Shift_L || event->keyval == GDK_KEY_Shift_R ||
+                   event->keyval == GDK_KEY_Control_L || event->keyval == GDK_KEY_Control_R ||
+                   event->keyval == GDK_KEY_Alt_L || event->keyval == GDK_KEY_Alt_R ||
+                   event->keyval == GDK_KEY_Super_L || event->keyval == GDK_KEY_Super_R ||
+                   event->keyval == GDK_KEY_Caps_Lock;
+    if (pure_mod && snap.handled && app->sandbox_ui) {
+        kk_ui_dismiss_tooltip(app->sandbox_ui);
+    }
+    if (snap.handled || snap.state_changed ||
+        (snap.committed_text && snap.committed_text[0]) ||
+        (snap.tool_tip_text && snap.tool_tip_text[0]) ||
+        (snap.status_toast && snap.status_toast[0]) ||
+        snap.beep || snap.open_symbol_window || snap.open_punctuation_keyboard) {
+        sandbox_apply_snap(app, &snap);
+    }
     int handled = snap.handled;
     kk_snapshot_free(&snap);
     return handled ? TRUE : FALSE;
@@ -2836,6 +3025,7 @@ static gboolean on_sandbox_focus(GtkWidget *widget, GdkEventFocus *event, gpoint
     (void)widget;
     (void)event;
     PrefsApp *app = (PrefsApp *)data;
+    sandbox_clear_placeholder(app);
     if (app->sandbox_ui) {
         if (keykey_ibus_active()) {
             kk_ui_set_focused(app->sandbox_ui, 0);
