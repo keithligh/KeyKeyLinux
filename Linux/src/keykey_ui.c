@@ -1,7 +1,10 @@
-/* KeyKey GTK chrome: floating bar, candidate panel, symbols, punctuation keyboard. */
+/* KeyKey GTK chrome drawn to match KeyKeyMac / KeyKeyWin panels. */
 #include "keykey_ui.h"
 
+#include <cairo.h>
 #include <gtk/gtk.h>
+#include <math.h>
+#include <pango/pangocairo.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,7 +14,6 @@ typedef struct {
     const char *glyph;
 } PunctKey;
 
-/* Windows 46-key map from PunctuationKeyboardWindow.cpp (BIKeyboardForm parity). */
 static const PunctKey WIN_PUNCT_ROWS[][13] = {
     {{"1", "┌"}, {"2", "┬"}, {"3", "┐"}, {"4", "〝"}, {"5", "〞"}, {"6", "‘"}, {"7", "’"},
      {"8", "“"}, {"9", "”"}, {"0", "『"}, {"-", "』"}, {"=", "「"}, {"\\", "」"}},
@@ -24,7 +26,6 @@ static const PunctKey WIN_PUNCT_ROWS[][13] = {
 };
 static const int WIN_PUNCT_ROW_LEN[] = {13, 12, 11, 10};
 
-/* Mac 4x13 map from PunctuationKeyboardPanel.swift. */
 static const PunctKey MAC_PUNCT_ROWS[][13] = {
     {{"`", "～"}, {"1", "！"}, {"2", "＠"}, {"3", "＃"}, {"4", "＄"}, {"5", "％"}, {"6", "︿"},
      {"7", "＆"}, {"8", "＊"}, {"9", "（"}, {"0", "）"}, {"-", "—"}, {"=", "＝"}},
@@ -37,63 +38,81 @@ static const PunctKey MAC_PUNCT_ROWS[][13] = {
 };
 static const int MAC_PUNCT_ROW_LEN[] = {13, 13, 11, 10};
 
+typedef struct {
+    double r, g, b, a;
+} Rgba;
+
+typedef struct {
+    Rgba bg, border, fg, secondary, header_bg, header_fg, hi, hi_fg, live, pill, pill_fg, accent;
+} Palette;
+
+typedef struct {
+    int x, y, w, h;
+} Rect;
+
 struct KkUiHost {
     KkLinuxSession *sess;
     KkUiCallbacks cb;
     KkAppearance appearance;
     GtkWidget *bar;
-    GtkWidget *bar_box;
-    GtkWidget *im_btn;
-    GtkWidget *alpha_btn;
-    GtkWidget *width_btn;
-    GtkWidget *simp_btn;
-    GtkWidget *sym_btn;
-    GtkWidget *kbd_btn;
-    GtkWidget *gear_btn;
+    GtkWidget *bar_area;
     GtkWidget *cand;
-    GtkWidget *cand_box;
-    GtkWidget *cand_header;
-    GtkWidget *cand_items;
-    GtkWidget *cand_page;
+    GtkWidget *cand_area;
     GtkWidget *buffer;
-    GtkWidget *buffer_label;
+    GtkWidget *buffer_area;
     GtkWidget *tooltip;
-    GtkWidget *tooltip_label;
+    GtkWidget *tooltip_area;
     GtkWidget *toast;
-    GtkWidget *toast_label;
+    GtkWidget *toast_area;
     GtkWidget *symbols;
     GtkWidget *symbol_combo;
-    GtkWidget *symbol_flow;
+    GtkWidget *symbol_area;
     GtkWidget *punct;
-    GtkWidget *punct_grid;
+    GtkWidget *punct_area;
     GtkWidget *punct_layout;
     int punct_mac;
     int symbol_sel;
+    int symbol_page_off;
     GtkCssProvider *css;
     guint toast_id;
     guint tooltip_id;
-    int caret_x;
-    int caret_y;
-    int caret_w;
-    int caret_h;
+    int caret_x, caret_y, caret_w, caret_h;
     int focused;
     int dragging;
-    int drag_x;
-    int drag_y;
+    int drag_x, drag_y;
+    int bar_moved;
     KkSymbolCategory *cats;
     int cat_count;
+    char cand_header[256];
+    char cand_text[32][160];
+    char cand_keys[40];
+    int cand_count;
+    int cand_hi;
+    int cand_locked;
+    int cand_horizontal;
+    int cand_page;
+    int cand_pages;
+    Rect cand_rects[32];
+    Rect cand_prev, cand_next;
+    Rect bar_im, bar_alpha, bar_width, bar_simp, bar_sym, bar_kbd, bar_gear;
+    char buffer_text[512];
+    uint32_t buffer_cursor;
+    char tip_text[512];
+    char toast_text[256];
+    Rect punct_rects[52];
+    int punct_count;
+    Rect symbol_rects[40];
+    int symbol_visible;
 };
 
 int kk_ui_handle_symbol_key(KkUiHost *ui, uint32_t keyval, uint32_t state);
 const char *kk_ui_punctuation_for_key(KkUiHost *ui, uint32_t keyval);
+static void popup_gear_menu(KkUiHost *ui);
+static void refresh_bar(KkUiHost *ui);
 
 static int is_dark_theme(const KkAppearance *a) {
-    if (!strcmp(a->theme_mode, "Dark") || !strcmp(a->theme_mode, "Classic")) {
-        return 1;
-    }
-    if (!strcmp(a->theme_mode, "Light")) {
-        return 0;
-    }
+    if (!strcmp(a->theme_mode, "Dark") || !strcmp(a->theme_mode, "Classic")) return 1;
+    if (!strcmp(a->theme_mode, "Light")) return 0;
     GtkSettings *settings = gtk_settings_get_default();
     gchar *name = NULL;
     gboolean prefer_dark = FALSE;
@@ -105,65 +124,112 @@ static int is_dark_theme(const KkAppearance *a) {
     return dark;
 }
 
-static void theme_colors(const KkAppearance *a, char *bg, char *fg, char *hi, char *border, char *pill) {
-    int dark = is_dark_theme(a);
-    if (!strcmp(a->theme_mode, "Classic")) {
-        strcpy(bg, "#1b1224");
-        strcpy(fg, "#f4e9ff");
-        strcpy(hi, "#5b2d86");
-        strcpy(border, "#7a4aa8");
-        strcpy(pill, "#2a1b38");
-    } else if (dark) {
-        strcpy(bg, "#1e1e22");
-        strcpy(fg, "#f3f3f6");
-        strcpy(hi, "#3d6df2");
-        strcpy(border, "#3a3a44");
-        strcpy(pill, "#2a2a32");
-    } else {
-        strcpy(bg, "#f7f4ef");
-        strcpy(fg, "#24182e");
-        strcpy(hi, "#5b2d86");
-        strcpy(border, "#d5c7e0");
-        strcpy(pill, "#ece4f3");
-    }
-    if (a->background_color[0] == '#') {
-        snprintf(bg, 16, "%s", a->background_color);
-    }
-    if (a->text_color[0] == '#') {
-        snprintf(fg, 16, "%s", a->text_color);
-    }
-    if (a->highlight_color[0] == '#') {
-        snprintf(hi, 16, "%s", a->highlight_color);
-    }
+static int parse_hex(const char *hex, Rgba *out) {
+    if (!hex || hex[0] != '#' || strlen(hex) < 7) return 0;
+    unsigned r = 0, g = 0, b = 0;
+    if (sscanf(hex + 1, "%02x%02x%02x", &r, &g, &b) != 3) return 0;
+    out->r = r / 255.0;
+    out->g = g / 255.0;
+    out->b = b / 255.0;
+    out->a = 1.0;
+    return 1;
 }
 
-static void apply_css(KkUiHost *ui) {
-    char bg[16], fg[16], hi[16], border[16], pill[16];
-    theme_colors(&ui->appearance, bg, fg, hi, border, pill);
-    int font = ui->appearance.candidate_font_size;
-    if (font < 10) font = 10;
-    if (font > 32) font = 32;
-    double alpha = ui->appearance.transparent_status_bar ? 0.82 : 0.97;
-    char css[4608];
-    snprintf(css, sizeof(css),
-             ".kk-bar { background: %s; border: 1px solid %s; border-radius: 10px; padding: 4px 6px; opacity: %.2f; }"
-             ".kk-bar button { background: %s; color: %s; border: none; border-radius: 6px; padding: 2px 8px; min-height: 22px; }"
-             ".kk-bar button.kk-on { background: %s; color: #ffffff; }"
-             ".kk-cand { background: %s; color: %s; border: 1px solid %s; border-radius: 8px; padding: 6px; }"
-             ".kk-cand-header { color: %s; font-size: %dpx; font-weight: 600; padding: 2px 4px; }"
-             ".kk-cand button { background: transparent; color: %s; border: none; border-radius: 5px; padding: 3px 8px; font-size: %dpx; }"
-             ".kk-cand button.kk-hi { background: %s; color: #ffffff; }"
-             ".kk-cand button.kk-live { background: %s; color: %s; }"
-             ".kk-tip, .kk-toast, .kk-buffer { background: %s; color: %s; border: 1px solid %s; border-radius: 8px; padding: 6px 10px; }"
-             ".kk-panel { background: %s; color: %s; }"
-             ".kk-panel button { font-size: 16px; }"
-             "button.kk-hi { background: %s; color: #ffffff; }",
-             bg, border, alpha, pill, fg, hi,
-             bg, fg, border, fg, font > 11 ? font - 1 : 11,
-             fg, font, hi, pill, fg,
-             bg, fg, border,
-             bg, fg, hi);
-    gtk_css_provider_load_from_data(ui->css, css, -1, NULL);
+static Palette resolve_palette(const KkAppearance *a) {
+    Palette p;
+    int dark = is_dark_theme(a);
+    if (!strcmp(a->theme_mode, "Classic")) {
+        p.bg = (Rgba){0.17, 0.11, 0.28, 0.96};
+        p.border = (Rgba){0.48, 0.34, 0.72, 0.90};
+        p.fg = (Rgba){1, 1, 1, 1};
+        p.secondary = (Rgba){0.82, 0.76, 0.94, 1};
+        p.header_bg = (Rgba){0.25, 0.16, 0.40, 1};
+        p.header_fg = (Rgba){1.0, 0.88, 0.42, 1};
+        p.hi = (Rgba){0.56, 0.24, 0.82, 1};
+        p.hi_fg = (Rgba){1, 1, 1, 1};
+        p.live = (Rgba){0.34, 0.22, 0.52, 0.85};
+        p.pill = (Rgba){0.30, 0.20, 0.48, 1};
+        p.pill_fg = (Rgba){1, 1, 1, 1};
+        p.accent = (Rgba){0.98, 0.78, 0.24, 1};
+    } else if (dark) {
+        p.bg = (Rgba){0.14, 0.14, 0.16, 0.96};
+        p.border = (Rgba){0.32, 0.32, 0.32, 0.85};
+        p.fg = (Rgba){0.95, 0.95, 0.95, 1};
+        p.secondary = (Rgba){0.65, 0.65, 0.65, 1};
+        p.header_bg = (Rgba){0.19, 0.19, 0.22, 1};
+        p.header_fg = (Rgba){0.52, 0.78, 1.0, 1};
+        p.hi = (Rgba){0.24, 0.43, 0.95, 1};
+        p.hi_fg = (Rgba){1, 1, 1, 1};
+        p.live = (Rgba){0.26, 0.26, 0.26, 0.90};
+        p.pill = (Rgba){0.24, 0.24, 0.24, 1};
+        p.pill_fg = (Rgba){0.94, 0.94, 0.94, 1};
+        p.accent = p.hi;
+    } else {
+        p.bg = (Rgba){0.98, 0.98, 0.99, 0.97};
+        p.border = (Rgba){0.78, 0.78, 0.78, 0.90};
+        p.fg = (Rgba){0.10, 0.10, 0.10, 1};
+        p.secondary = (Rgba){0.45, 0.45, 0.45, 1};
+        p.header_bg = (Rgba){0.93, 0.94, 0.97, 1};
+        p.header_fg = (Rgba){0.14, 0.36, 0.72, 1};
+        p.hi = (Rgba){0.20, 0.45, 0.90, 1};
+        p.hi_fg = (Rgba){1, 1, 1, 1};
+        p.live = (Rgba){0.86, 0.90, 0.98, 0.90};
+        p.pill = (Rgba){0.92, 0.92, 0.92, 1};
+        p.pill_fg = (Rgba){0.14, 0.14, 0.14, 1};
+        p.accent = p.hi;
+    }
+    parse_hex(a->background_color, &p.bg);
+    parse_hex(a->text_color, &p.fg);
+    parse_hex(a->text_color, &p.pill_fg);
+    parse_hex(a->highlight_color, &p.hi);
+    parse_hex(a->highlight_color, &p.accent);
+    if (a->transparent_status_bar) p.bg.a = 0.80;
+    return p;
+}
+
+static void set_rgba(cairo_t *cr, Rgba c) {
+    cairo_set_source_rgba(cr, c.r, c.g, c.b, c.a);
+}
+
+static void rounded_rect(cairo_t *cr, double x, double y, double w, double h, double r) {
+    if (r * 2 > w) r = w / 2;
+    if (r * 2 > h) r = h / 2;
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, x + w - r, y + r, r, -M_PI_2, 0);
+    cairo_arc(cr, x + w - r, y + h - r, r, 0, M_PI_2);
+    cairo_arc(cr, x + r, y + h - r, r, M_PI_2, M_PI);
+    cairo_arc(cr, x + r, y + r, r, M_PI, 3 * M_PI_2);
+    cairo_close_path(cr);
+}
+
+static void measure_text(const char *text, const char *font, int *w, int *h) {
+    PangoFontDescription *desc = pango_font_description_from_string(font);
+    cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
+    cairo_t *cr = cairo_create(surf);
+    PangoLayout *layout = pango_cairo_create_layout(cr);
+    pango_layout_set_font_description(layout, desc);
+    pango_layout_set_text(layout, text ? text : "", -1);
+    pango_layout_get_pixel_size(layout, w, h);
+    g_object_unref(layout);
+    cairo_destroy(cr);
+    cairo_surface_destroy(surf);
+    pango_font_description_free(desc);
+}
+
+static void draw_text(cairo_t *cr, const char *text, const char *font, Rgba color, double x, double y) {
+    PangoLayout *layout = pango_cairo_create_layout(cr);
+    PangoFontDescription *desc = pango_font_description_from_string(font);
+    pango_layout_set_font_description(layout, desc);
+    pango_layout_set_text(layout, text ? text : "", -1);
+    set_rgba(cr, color);
+    cairo_move_to(cr, x, y);
+    pango_cairo_show_layout(cr, layout);
+    g_object_unref(layout);
+    pango_font_description_free(desc);
+}
+
+static int hit(Rect r, double x, double y) {
+    return r.w > 0 && x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 }
 
 static GtkWidget *make_float_window(const char *title) {
@@ -176,30 +242,27 @@ static GtkWidget *make_float_window(const char *title) {
     gtk_window_set_accept_focus(GTK_WINDOW(win), FALSE);
     gtk_window_set_type_hint(GTK_WINDOW(win), GDK_WINDOW_TYPE_HINT_UTILITY);
     gtk_window_set_resizable(GTK_WINDOW(win), FALSE);
+    gtk_widget_set_app_paintable(win, TRUE);
+    GdkScreen *screen = gtk_widget_get_screen(win);
+    GdkVisual *visual = gdk_screen_get_rgba_visual(screen);
+    if (visual) gtk_widget_set_visual(win, visual);
     return win;
 }
 
 static void clamp_to_monitor(GtkWidget *win, int *x, int *y) {
     int ww = 280, wh = 180;
-    GtkRequisition req;
-    gtk_widget_get_preferred_size(win, NULL, &req);
-    if (req.width > 1) ww = req.width;
-    if (req.height > 1) wh = req.height;
-    if (gtk_widget_get_realized(win)) {
-        gtk_window_get_size(GTK_WINDOW(win), &ww, &wh);
+    if (gtk_widget_get_realized(win)) gtk_window_get_size(GTK_WINDOW(win), &ww, &wh);
+    else {
+        GtkRequisition req;
+        gtk_widget_get_preferred_size(win, NULL, &req);
+        if (req.width > 1) ww = req.width;
+        if (req.height > 1) wh = req.height;
     }
     GdkDisplay *display = gdk_display_get_default();
-    GdkMonitor *mon = NULL;
-    if (display) {
-        mon = gdk_display_get_monitor_at_point(display, *x, *y);
-        if (!mon) {
-            mon = gdk_display_get_primary_monitor(display);
-        }
-    }
+    GdkMonitor *mon = display ? gdk_display_get_monitor_at_point(display, *x, *y) : NULL;
+    if (!mon && display) mon = gdk_display_get_primary_monitor(display);
     GdkRectangle geo = {0, 0, 1280, 800};
-    if (mon) {
-        gdk_monitor_get_workarea(mon, &geo);
-    }
+    if (mon) gdk_monitor_get_workarea(mon, &geo);
     if (*x < geo.x + 8) *x = geo.x + 8;
     if (*y < geo.y + 8) *y = geo.y + 8;
     if (*x + ww > geo.x + geo.width - 8) *x = geo.x + geo.width - ww - 8;
@@ -241,73 +304,52 @@ static void persist_bar_pos(KkUiHost *ui) {
     kk_linux_plist_close(plist);
 }
 
-static gboolean on_bar_press(GtkWidget *widget, GdkEventButton *event, gpointer data) {
-    (void)widget;
-    KkUiHost *ui = (KkUiHost *)data;
-    if (event->button == 1) {
-        ui->dragging = 1;
-        ui->drag_x = (int)event->x_root;
-        ui->drag_y = (int)event->y_root;
+static void format_selection_key(char key, char *out, size_t out_len) {
+    switch (key) {
+        case '!': snprintf(out, out_len, "⇧1"); break;
+        case '@': snprintf(out, out_len, "⇧2"); break;
+        case '#': snprintf(out, out_len, "⇧3"); break;
+        case '$': snprintf(out, out_len, "⇧4"); break;
+        case '%': snprintf(out, out_len, "⇧5"); break;
+        case '^': snprintf(out, out_len, "⇧6"); break;
+        case '&': snprintf(out, out_len, "⇧7"); break;
+        case '*': snprintf(out, out_len, "⇧8"); break;
+        case '(': snprintf(out, out_len, "⇧9"); break;
+        case ' ': snprintf(out, out_len, "␣"); break;
+        default: snprintf(out, out_len, "%c", key); break;
     }
-    return FALSE;
 }
 
-static gboolean on_bar_motion(GtkWidget *widget, GdkEventMotion *event, gpointer data) {
-    (void)widget;
-    KkUiHost *ui = (KkUiHost *)data;
-    if (!ui->dragging) {
-        return FALSE;
-    }
-    int dx = (int)event->x_root - ui->drag_x;
-    int dy = (int)event->y_root - ui->drag_y;
-    if (dx * dx + dy * dy < 9) {
-        return FALSE;
-    }
-    int x = 0, y = 0;
-    gtk_window_get_position(GTK_WINDOW(ui->bar), &x, &y);
-    gtk_window_move(GTK_WINDOW(ui->bar), x + dx, y + dy);
-    ui->drag_x = (int)event->x_root;
-    ui->drag_y = (int)event->y_root;
-    return TRUE;
-}
-
-static gboolean on_bar_release(GtkWidget *widget, GdkEventButton *event, gpointer data) {
-    (void)widget;
-    (void)event;
-    KkUiHost *ui = (KkUiHost *)data;
-    if (ui->dragging) {
-        ui->dragging = 0;
-        persist_bar_pos(ui);
-    }
-    return FALSE;
-}
-
-static void on_cycle(GtkButton *button, gpointer data) {
-    (void)button;
-    KkUiHost *ui = (KkUiHost *)data;
+static void on_cycle(KkUiHost *ui) {
     if (ui->cb.cycle_im) ui->cb.cycle_im(ui->cb.user);
 }
-static void on_alpha(GtkButton *button, gpointer data) {
-    (void)button;
-    KkUiHost *ui = (KkUiHost *)data;
+static void on_alpha_host(KkUiHost *ui) {
     if (ui->cb.toggle_alpha) ui->cb.toggle_alpha(ui->cb.user);
 }
-static void on_width(GtkButton *button, gpointer data) {
-    (void)button;
-    KkUiHost *ui = (KkUiHost *)data;
+static void on_width_host(KkUiHost *ui) {
     if (ui->cb.toggle_width) ui->cb.toggle_width(ui->cb.user);
 }
-static void on_simp(GtkButton *button, gpointer data) {
-    (void)button;
-    KkUiHost *ui = (KkUiHost *)data;
+static void on_simp_host(KkUiHost *ui) {
     if (ui->cb.toggle_simplified) ui->cb.toggle_simplified(ui->cb.user);
 }
-static void on_sym(GtkButton *button, gpointer data) {
-    (void)button;
+static void on_alpha(GtkMenuItem *item, gpointer data) {
+    (void)item;
+    on_alpha_host((KkUiHost *)data);
+}
+static void on_width(GtkMenuItem *item, gpointer data) {
+    (void)item;
+    on_width_host((KkUiHost *)data);
+}
+static void on_simp(GtkMenuItem *item, gpointer data) {
+    (void)item;
+    on_simp_host((KkUiHost *)data);
+}
+static void on_sym(GtkMenuItem *item, gpointer data) {
+    (void)item;
     kk_ui_toggle_symbols((KkUiHost *)data);
 }
-static void on_kbd(GtkButton *button, gpointer data) {
-    (void)button;
+static void on_kbd(GtkMenuItem *item, gpointer data) {
+    (void)item;
     kk_ui_toggle_punctuation((KkUiHost *)data);
 }
 
@@ -325,15 +367,11 @@ static void on_menu_pad(GtkMenuItem *item, gpointer data) {
     KkUiHost *ui = (KkUiHost *)data;
     if (ui->cb.open_pad) ui->cb.open_pad(ui->cb.user);
 }
-
-static void refresh_bar_labels(KkUiHost *ui);
-
 static void on_menu_reverse(GtkMenuItem *item, gpointer data) {
     KkUiHost *ui = (KkUiHost *)data;
     const char *id = (const char *)g_object_get_data(G_OBJECT(item), "kk-rev");
     kk_linux_set_reverse_lookup(ui->sess, id ? id : "");
 }
-
 static void on_menu_float(GtkCheckMenuItem *item, gpointer data) {
     KkUiHost *ui = (KkUiHost *)data;
     int show = gtk_check_menu_item_get_active(item);
@@ -345,29 +383,23 @@ static void on_menu_float(GtkCheckMenuItem *item, gpointer data) {
     kk_ui_refresh_appearance(ui);
     kk_ui_set_focused(ui, ui->focused);
 }
-
 static void on_menu_im(GtkMenuItem *item, gpointer data) {
     KkUiHost *ui = (KkUiHost *)data;
     const char *id = (const char *)g_object_get_data(G_OBJECT(item), "kk-im");
     if (id) {
         kk_linux_set_primary_im(ui->sess, id);
-        if (ui->cb.cycle_im) {
-            /* Refresh chrome through the host after a direct IM pick. */
-        }
-        refresh_bar_labels(ui);
+        refresh_bar(ui);
     }
 }
 
-static void on_gear(GtkButton *button, gpointer data) {
-    (void)button;
-    KkUiHost *ui = (KkUiHost *)data;
+static void popup_gear_menu(KkUiHost *ui) {
     GtkWidget *menu = gtk_menu_new();
     KkImInfo ims[32];
     int n = kk_linux_available_ims(ui->sess, ims, 32);
     char *primary = kk_bytes_to_cstr(kk_runtime_primary_im(ui->sess->runtime));
     for (int i = 0; i < n; i++) {
         GtkWidget *item = gtk_check_menu_item_new_with_label(ims[i].localized_name);
-        gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(item), !strcmp(ims[i].identifier, primary));
+        gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(item), primary && !strcmp(ims[i].identifier, primary));
         g_object_set_data_full(G_OBJECT(item), "kk-im", g_strdup(ims[i].identifier), g_free);
         g_signal_connect(item, "activate", G_CALLBACK(on_menu_im), ui);
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
@@ -460,302 +492,391 @@ static void on_gear(GtkButton *button, gpointer data) {
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), prefs);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), pad);
     gtk_widget_show_all(menu);
-    gtk_menu_popup_at_widget(GTK_MENU(menu), ui->gear_btn, GDK_GRAVITY_SOUTH_WEST, GDK_GRAVITY_NORTH_WEST, NULL);
+    gtk_menu_popup_at_widget(GTK_MENU(menu), ui->bar, GDK_GRAVITY_SOUTH_WEST, GDK_GRAVITY_NORTH_WEST, NULL);
 }
 
-static void refresh_bar_labels(KkUiHost *ui) {
+static void layout_bar(KkUiHost *ui, int *out_w, int *out_h) {
     char *im = kk_linux_primary_im_localized(ui->sess);
     const char *label = im && im[0] ? im : "KeyKey";
+    char mini[16] = {0};
     if (ui->appearance.floating_bar_mini_mode && g_utf8_strlen(label, -1) > 2) {
-        gchar *mini = g_utf8_substring(label, 0, 2);
-        gtk_button_set_label(GTK_BUTTON(ui->im_btn), mini);
-        g_free(mini);
-    } else {
-        gtk_button_set_label(GTK_BUTTON(ui->im_btn), label);
+        gchar *cut = g_utf8_substring(label, 0, 2);
+        snprintf(mini, sizeof(mini), "%s", cut);
+        g_free(cut);
+        label = mini;
     }
+    int tw = 0, th = 0;
+    measure_text(label, "Sans Bold 12", &tw, &th);
+    int x = 8 + 22 + 6;
+    int pill_h = 22, pill_y = 5;
+    int im_w = tw + 14;
+    if (im_w < 36) im_w = 36;
+    ui->bar_im = (Rect){x, pill_y, im_w, pill_h};
+    x += im_w + 4;
+    ui->bar_alpha = (Rect){0, 0, 0, 0};
+    if (!ui->appearance.caps_lock_alphanumeric) {
+        ui->bar_alpha = (Rect){x, pill_y, 26, pill_h};
+        x += 30;
+    }
+    ui->bar_width = (Rect){x, pill_y, 26, pill_h};
+    x += 30;
+    ui->bar_simp = ui->bar_sym = ui->bar_kbd = (Rect){0, 0, 0, 0};
+    if (!ui->appearance.floating_bar_mini_mode) {
+        ui->bar_simp = (Rect){x, pill_y, 26, pill_h}; x += 30;
+        ui->bar_sym = (Rect){x, pill_y, 26, pill_h}; x += 30;
+        ui->bar_kbd = (Rect){x, pill_y, 26, pill_h}; x += 30;
+    }
+    ui->bar_gear = (Rect){x, pill_y, 26, pill_h};
+    x += 26 + 8;
+    *out_w = x;
+    *out_h = 32;
     free(im);
-    gtk_button_set_label(GTK_BUTTON(ui->alpha_btn), ui->sess->alphanumeric ? "英" : "中");
-    gtk_button_set_label(GTK_BUTTON(ui->width_btn), ui->sess->full_width ? "全" : "半");
-    gtk_button_set_label(GTK_BUTTON(ui->simp_btn), kk_linux_is_sc(ui->sess) ? "簡" : "繁");
-    gtk_widget_set_visible(ui->alpha_btn, !ui->appearance.caps_lock_alphanumeric);
-    gtk_widget_set_visible(ui->simp_btn, !ui->appearance.floating_bar_mini_mode);
-    gtk_widget_set_visible(ui->sym_btn, !ui->appearance.floating_bar_mini_mode);
-    gtk_widget_set_visible(ui->kbd_btn, !ui->appearance.floating_bar_mini_mode);
-    GtkStyleContext *alpha = gtk_widget_get_style_context(ui->alpha_btn);
-    if (!ui->sess->alphanumeric) gtk_style_context_add_class(alpha, "kk-on");
-    else gtk_style_context_remove_class(alpha, "kk-on");
 }
 
-static void clear_container(GtkWidget *box) {
-    GList *children = gtk_container_get_children(GTK_CONTAINER(box));
-    for (GList *it = children; it; it = it->next) {
-        gtk_widget_destroy(GTK_WIDGET(it->data));
+static void draw_pill(cairo_t *cr, Rect r, const char *text, int active, Palette pal) {
+    if (r.w <= 0) return;
+    rounded_rect(cr, r.x, r.y, r.w, r.h, 5);
+    set_rgba(cr, active ? pal.hi : pal.pill);
+    cairo_fill(cr);
+    int tw = 0, th = 0;
+    measure_text(text, "Sans Bold 11", &tw, &th);
+    draw_text(cr, text, "Sans Bold 11", active ? pal.hi_fg : pal.pill_fg,
+              r.x + (r.w - tw) * 0.5, r.y + (r.h - th) * 0.5);
+}
+
+static gboolean on_bar_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
+    (void)widget;
+    KkUiHost *ui = (KkUiHost *)data;
+    Palette pal = resolve_palette(&ui->appearance);
+    GtkAllocation alloc;
+    gtk_widget_get_allocation(ui->bar_area, &alloc);
+    rounded_rect(cr, 0.5, 0.5, alloc.width - 1, alloc.height - 1, 9);
+    set_rgba(cr, pal.bg);
+    cairo_fill_preserve(cr);
+    set_rgba(cr, pal.border);
+    cairo_set_line_width(cr, 1);
+    cairo_stroke(cr);
+    rounded_rect(cr, 8, 6, 20, 20, 4);
+    set_rgba(cr, pal.hi);
+    cairo_fill(cr);
+    draw_text(cr, "K", "Sans Bold 12", pal.hi_fg, 13, 8);
+    char *im = kk_linux_primary_im_localized(ui->sess);
+    const char *label = im && im[0] ? im : "KeyKey";
+    char mini[16] = {0};
+    if (ui->appearance.floating_bar_mini_mode && g_utf8_strlen(label, -1) > 2) {
+        gchar *cut = g_utf8_substring(label, 0, 2);
+        snprintf(mini, sizeof(mini), "%s", cut);
+        g_free(cut);
+        label = mini;
     }
-    g_list_free(children);
+    draw_pill(cr, ui->bar_im, label, 0, pal);
+    free(im);
+    if (ui->bar_alpha.w) draw_pill(cr, ui->bar_alpha, ui->sess->alphanumeric ? "英" : "中", !ui->sess->alphanumeric, pal);
+    const char *width = !strcmp(ui->appearance.ui_language, "en")
+        ? (ui->sess->full_width ? "F" : "H")
+        : (ui->sess->full_width ? "全" : "半");
+    draw_pill(cr, ui->bar_width, width, ui->sess->full_width, pal);
+    if (ui->bar_simp.w) draw_pill(cr, ui->bar_simp, kk_linux_is_sc(ui->sess) ? "簡" : "繁", kk_linux_is_sc(ui->sess), pal);
+    if (ui->bar_sym.w) draw_pill(cr, ui->bar_sym, "☺", 0, pal);
+    if (ui->bar_kbd.w) draw_pill(cr, ui->bar_kbd, "⌨", 0, pal);
+    draw_pill(cr, ui->bar_gear, "⚙", 0, pal);
+    return FALSE;
 }
 
-static void on_cand_clicked(GtkButton *button, gpointer data) {
-    KkUiHost *ui = (KkUiHost *)data;
-    uint32_t idx = (uint32_t)GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(button), "kk-idx"));
-    if (ui->cb.select_candidate) ui->cb.select_candidate(ui->cb.user, idx);
+static void refresh_bar(KkUiHost *ui) {
+    int w = 240, h = 32;
+    layout_bar(ui, &w, &h);
+    gtk_widget_set_size_request(ui->bar_area, w, h);
+    gtk_window_resize(GTK_WINDOW(ui->bar), w, h);
+    gtk_widget_queue_draw(ui->bar_area);
 }
 
-static void on_page_prev(GtkButton *button, gpointer data) {
-    (void)button;
+static gboolean on_bar_press(GtkWidget *widget, GdkEventButton *event, gpointer data) {
+    (void)widget;
     KkUiHost *ui = (KkUiHost *)data;
-    if (ui->cb.change_page) ui->cb.change_page(ui->cb.user, 0);
-}
-static void on_page_next(GtkButton *button, gpointer data) {
-    (void)button;
-    KkUiHost *ui = (KkUiHost *)data;
-    if (ui->cb.change_page) ui->cb.change_page(ui->cb.user, 1);
-}
-
-static void format_selection_key(char key, char *out, size_t out_len) {
-    switch (key) {
-        case '!': snprintf(out, out_len, "⇧1"); break;
-        case '@': snprintf(out, out_len, "⇧2"); break;
-        case '#': snprintf(out, out_len, "⇧3"); break;
-        case '$': snprintf(out, out_len, "⇧4"); break;
-        case '%': snprintf(out, out_len, "⇧5"); break;
-        case '^': snprintf(out, out_len, "⇧6"); break;
-        case '&': snprintf(out, out_len, "⇧7"); break;
-        case '*': snprintf(out, out_len, "⇧8"); break;
-        case '(': snprintf(out, out_len, "⇧9"); break;
-        case ' ': snprintf(out, out_len, "␣"); break;
-        default: snprintf(out, out_len, "%c", key); break;
+    if (event->button == 3) {
+        popup_gear_menu(ui);
+        return TRUE;
     }
+    if (event->button == 1) {
+        ui->dragging = 1;
+        ui->bar_moved = 0;
+        ui->drag_x = (int)event->x_root;
+        ui->drag_y = (int)event->y_root;
+    }
+    return TRUE;
 }
 
-static void rebuild_candidates(KkUiHost *ui, const KkSnapshot *snap) {
-    clear_container(ui->cand_items);
-    gtk_orientable_set_orientation(GTK_ORIENTABLE(ui->cand_items),
-                                   (snap->candidate_horizontal || ui->appearance.horizontal_candidate_panel)
-                                       ? GTK_ORIENTATION_HORIZONTAL
-                                       : GTK_ORIENTATION_VERTICAL);
-    if (snap->candidate_header && snap->candidate_header[0]) {
-        gtk_label_set_text(GTK_LABEL(ui->cand_header), snap->candidate_header);
-        gtk_widget_show(ui->cand_header);
+static gboolean on_bar_motion(GtkWidget *widget, GdkEventMotion *event, gpointer data) {
+    (void)widget;
+    KkUiHost *ui = (KkUiHost *)data;
+    if (!ui->dragging) return FALSE;
+    int dx = (int)event->x_root - ui->drag_x;
+    int dy = (int)event->y_root - ui->drag_y;
+    if (dx * dx + dy * dy < 9) return TRUE;
+    ui->bar_moved = 1;
+    int x = 0, y = 0;
+    gtk_window_get_position(GTK_WINDOW(ui->bar), &x, &y);
+    gtk_window_move(GTK_WINDOW(ui->bar), x + dx, y + dy);
+    ui->drag_x = (int)event->x_root;
+    ui->drag_y = (int)event->y_root;
+    return TRUE;
+}
+
+static gboolean on_bar_release(GtkWidget *widget, GdkEventButton *event, gpointer data) {
+    (void)widget;
+    KkUiHost *ui = (KkUiHost *)data;
+    if (ui->dragging) {
+        ui->dragging = 0;
+        if (ui->bar_moved) {
+            persist_bar_pos(ui);
+            return TRUE;
+        }
+    }
+    if (event->button != 1) return TRUE;
+    if (hit(ui->bar_im, event->x, event->y)) on_cycle(ui);
+    else if (hit(ui->bar_alpha, event->x, event->y)) on_alpha_host(ui);
+    else if (hit(ui->bar_width, event->x, event->y)) on_width_host(ui);
+    else if (hit(ui->bar_simp, event->x, event->y)) on_simp_host(ui);
+    else if (hit(ui->bar_sym, event->x, event->y)) kk_ui_toggle_symbols(ui);
+    else if (hit(ui->bar_kbd, event->x, event->y)) kk_ui_toggle_punctuation(ui);
+    else if (hit(ui->bar_gear, event->x, event->y)) popup_gear_menu(ui);
+    return TRUE;
+}
+
+static void layout_candidates(KkUiHost *ui, int *out_w, int *out_h) {
+    int font = ui->appearance.candidate_font_size;
+    if (font < 11) font = 11;
+    if (font > 32) font = 32;
+    char font_desc[32], key_desc[32], header_desc[32];
+    snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
+    snprintf(key_desc, sizeof(key_desc), "Sans Bold %d", font > 12 ? font - 2 : 10);
+    snprintf(header_desc, sizeof(header_desc), "Sans  %d", font > 12 ? font - 1 : 11);
+    int pad = 8;
+    int line_h = font + 14;
+    int y = pad;
+    int header_w = 0;
+    if (ui->cand_header[0]) {
+        int hw = 0, hh = 0;
+        measure_text(ui->cand_header, header_desc, &hw, &hh);
+        header_w = hw + pad * 2 + 8;
+        y += hh + 10;
+    }
+    int horizontal = ui->cand_horizontal || ui->appearance.horizontal_candidate_panel;
+    if (horizontal) {
+        int x = pad;
+        for (int i = 0; i < ui->cand_count; i++) {
+            char key[16];
+            char sel = i < (int)strlen(ui->cand_keys) ? ui->cand_keys[i] : '?';
+            format_selection_key(sel, key, sizeof(key));
+            int kw = 0, kh = 0, cw = 0, ch = 0;
+            measure_text(key, key_desc, &kw, &kh);
+            measure_text(ui->cand_text[i], font_desc, &cw, &ch);
+            int w = kw + cw + 20;
+            ui->cand_rects[i] = (Rect){x, y, w, line_h};
+            x += w + 4;
+        }
+        int total_w = header_w > x + pad ? header_w : x + pad;
+        ui->cand_prev = ui->cand_next = (Rect){0, 0, 0, 0};
+        if (ui->cand_pages > 1) {
+            ui->cand_prev = (Rect){total_w, y + 2, 20, line_h - 4};
+            ui->cand_next = (Rect){total_w + 50, y + 2, 20, line_h - 4};
+            total_w += 74 + pad;
+        }
+        *out_w = total_w < 120 ? 120 : total_w;
+        *out_h = y + line_h + pad;
     } else {
-        gtk_widget_hide(ui->cand_header);
-    }
-    const char *sel = snap->selection_keys && snap->selection_keys[0] ? snap->selection_keys : "1234567890";
-    for (uint32_t i = 0; i < snap->candidate_count; i++) {
-        char key = i < strlen(sel) ? sel[i] : '?';
-        char key_label[16];
-        format_selection_key(key, key_label, sizeof(key_label));
-        char label[256];
-        snprintf(label, sizeof(label), "%s  %s", key_label, snap->candidates[i] ? snap->candidates[i] : "");
-        GtkWidget *btn = gtk_button_new_with_label(label);
-        g_object_set_data(G_OBJECT(btn), "kk-idx", GUINT_TO_POINTER(i));
-        g_signal_connect(btn, "clicked", G_CALLBACK(on_cand_clicked), ui);
-        if (i == snap->highlighted_candidate_index) {
-            gtk_style_context_add_class(gtk_widget_get_style_context(btn),
-                                        snap->candidate_in_control ? "kk-hi" : "kk-live");
+        int max_w = header_w > 140 ? header_w : 140;
+        for (int i = 0; i < ui->cand_count; i++) {
+            char key[16];
+            char sel = i < (int)strlen(ui->cand_keys) ? ui->cand_keys[i] : '?';
+            format_selection_key(sel, key, sizeof(key));
+            int kw = 0, kh = 0, cw = 0, ch = 0;
+            measure_text(key, key_desc, &kw, &kh);
+            measure_text(ui->cand_text[i], font_desc, &cw, &ch);
+            int row = kw + cw + 34 + pad * 2;
+            if (row > max_w) max_w = row;
         }
-        gtk_box_pack_start(GTK_BOX(ui->cand_items), btn, FALSE, FALSE, 0);
-    }
-    char page[64];
-    snprintf(page, sizeof(page), "%u / %u", snap->current_page + 1, snap->page_count ? snap->page_count : 1);
-    gtk_label_set_text(GTK_LABEL(ui->cand_page), page);
-    gtk_widget_show_all(ui->cand_items);
-}
-
-static void on_symbol_pick(GtkButton *button, gpointer data) {
-    KkUiHost *ui = (KkUiHost *)data;
-    const char *text = (const char *)g_object_get_data(G_OBJECT(button), "kk-text");
-    if (text && ui->cb.commit_text) {
-        ui->cb.commit_text(ui->cb.user, text);
-    }
-}
-
-static void highlight_symbol_sel(KkUiHost *ui) {
-    GList *children = gtk_container_get_children(GTK_CONTAINER(ui->symbol_flow));
-    int i = 0;
-    for (GList *it = children; it; it = it->next, i++) {
-        GtkWidget *child = GTK_WIDGET(it->data);
-        GtkWidget *btn = gtk_bin_get_child(GTK_BIN(child));
-        if (!btn) btn = child;
-        GtkStyleContext *ctx = gtk_widget_get_style_context(btn);
-        if (i == ui->symbol_sel) gtk_style_context_add_class(ctx, "kk-hi");
-        else gtk_style_context_remove_class(ctx, "kk-hi");
-    }
-    g_list_free(children);
-}
-
-static void fill_symbol_page(KkUiHost *ui, int page) {
-    clear_container(ui->symbol_flow);
-    if (page < 0 || page >= ui->cat_count) {
-        return;
-    }
-    KkSymbolCategory *cat = &ui->cats[page];
-    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(ui->symbol_flow), cat->is_button_list ? 8 : 1);
-    for (uint32_t i = 0; i < cat->count; i++) {
-        const char *label = cat->labels[i] && cat->labels[i][0] ? cat->labels[i] : cat->items[i];
-        GtkWidget *btn = gtk_button_new_with_label(label);
-        gtk_widget_set_tooltip_text(btn, cat->items[i]);
-        if (!cat->is_button_list) {
-            gtk_widget_set_halign(btn, GTK_ALIGN_FILL);
-            gtk_widget_set_hexpand(btn, TRUE);
+        for (int i = 0; i < ui->cand_count; i++) {
+            ui->cand_rects[i] = (Rect){pad, y, max_w - pad * 2, line_h};
+            y += line_h + 2;
         }
-        g_object_set_data_full(G_OBJECT(btn), "kk-text", g_strdup(cat->items[i]), g_free);
-        g_signal_connect(btn, "clicked", G_CALLBACK(on_symbol_pick), ui);
-        gtk_container_add(GTK_CONTAINER(ui->symbol_flow), btn);
+        ui->cand_prev = ui->cand_next = (Rect){0, 0, 0, 0};
+        if (ui->cand_pages > 1) {
+            ui->cand_prev = (Rect){pad, y + 2, 24, 22};
+            ui->cand_next = (Rect){max_w - pad - 24, y + 2, 24, 22};
+            y += 28;
+        }
+        *out_w = max_w;
+        *out_h = y + pad;
     }
-    if (ui->symbol_sel < 0 || (uint32_t)ui->symbol_sel >= cat->count) ui->symbol_sel = 0;
-    gtk_widget_show_all(ui->symbol_flow);
-    highlight_symbol_sel(ui);
 }
 
-static void on_symbol_cat(GtkComboBox *combo, gpointer data) {
-    KkUiHost *ui = (KkUiHost *)data;
-    int page = gtk_combo_box_get_active(combo);
-    fill_symbol_page(ui, page);
-    KkPlist *plist = kk_linux_plist_open(ui->sess, NULL);
-    char buf[16];
-    snprintf(buf, sizeof(buf), "%d", page);
-    kk_linux_plist_set(plist, "LastSymbolTablePage", buf);
-    kk_linux_plist_write(plist);
-    kk_linux_plist_close(plist);
-}
-
-static gboolean on_symbols_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
+static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     (void)widget;
     KkUiHost *ui = (KkUiHost *)data;
-    if (event->type != GDK_KEY_PRESS) return FALSE;
-    return kk_ui_handle_symbol_key(ui, event->keyval, event->state) ? TRUE : FALSE;
-}
-
-static gboolean on_punct_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
-    (void)widget;
-    KkUiHost *ui = (KkUiHost *)data;
-    if (event->type != GDK_KEY_PRESS) return FALSE;
-    if (event->keyval == GDK_KEY_Escape) {
-        gtk_widget_hide(ui->punct);
-        return TRUE;
+    Palette pal = resolve_palette(&ui->appearance);
+    GtkAllocation alloc;
+    gtk_widget_get_allocation(ui->cand_area, &alloc);
+    rounded_rect(cr, 0.5, 0.5, alloc.width - 1, alloc.height - 1, 9);
+    set_rgba(cr, pal.bg);
+    cairo_fill_preserve(cr);
+    set_rgba(cr, pal.border);
+    cairo_set_line_width(cr, 1);
+    cairo_stroke(cr);
+    int font = ui->appearance.candidate_font_size;
+    if (font < 11) font = 11;
+    char font_desc[32], key_desc[32], header_desc[32];
+    snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
+    snprintf(key_desc, sizeof(key_desc), "Sans Bold %d", font > 12 ? font - 2 : 10);
+    snprintf(header_desc, sizeof(header_desc), "Sans %d", font > 12 ? font - 1 : 11);
+    if (ui->cand_header[0]) {
+        int hh = 0, hw = 0;
+        measure_text(ui->cand_header, header_desc, &hw, &hh);
+        rounded_rect(cr, 1, 1, alloc.width - 2, hh + 10, 8);
+        set_rgba(cr, pal.header_bg);
+        cairo_fill(cr);
+        draw_text(cr, ui->cand_header, header_desc, pal.header_fg, 12, 5);
     }
-    const char *glyph = kk_ui_punctuation_for_key(ui, event->keyval);
-    if (glyph && ui->cb.commit_text) {
-        ui->cb.commit_text(ui->cb.user, glyph);
-        return TRUE;
+    for (int i = 0; i < ui->cand_count; i++) {
+        Rect r = ui->cand_rects[i];
+        int highlighted = i == ui->cand_hi;
+        if (highlighted) {
+            rounded_rect(cr, r.x, r.y, r.w, r.h, 6);
+            set_rgba(cr, ui->cand_locked ? pal.hi : pal.live);
+            cairo_fill(cr);
+        }
+        char key[16];
+        char sel = i < (int)strlen(ui->cand_keys) ? ui->cand_keys[i] : '?';
+        format_selection_key(sel, key, sizeof(key));
+        int kw = 0, kh = 0, cw = 0, ch = 0;
+        measure_text(key, key_desc, &kw, &kh);
+        measure_text(ui->cand_text[i], font_desc, &cw, &ch);
+        Rgba text = (highlighted && ui->cand_locked) ? pal.hi_fg : pal.fg;
+        Rgba keyc = (highlighted && ui->cand_locked) ? pal.hi_fg : pal.secondary;
+        draw_text(cr, key, key_desc, keyc, r.x + 8, r.y + (r.h - kh) * 0.5);
+        draw_text(cr, ui->cand_text[i], font_desc, text, r.x + 8 + kw + 6, r.y + (r.h - ch) * 0.5);
+    }
+    if (ui->cand_pages > 1) {
+        char page[32];
+        snprintf(page, sizeof(page), "%d/%d", ui->cand_page + 1, ui->cand_pages);
+        draw_text(cr, "◀", "Sans 11", pal.secondary, ui->cand_prev.x + 4, ui->cand_prev.y + 3);
+        draw_text(cr, "▶", "Sans 11", pal.secondary, ui->cand_next.x + 4, ui->cand_next.y + 3);
+        int pw = 0, ph = 0;
+        measure_text(page, "Sans 11", &pw, &ph);
+        double mid = (ui->cand_prev.x + ui->cand_prev.w + ui->cand_next.x - pw) * 0.5;
+        draw_text(cr, page, "Sans 11", pal.secondary, mid, ui->cand_prev.y + 3);
     }
     return FALSE;
 }
 
-static void ensure_symbols(KkUiHost *ui) {
-    if (ui->symbols) {
-        return;
-    }
-    ui->symbols = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_title(GTK_WINDOW(ui->symbols), "KeyKey 符號表");
-    gtk_window_set_default_size(GTK_WINDOW(ui->symbols), 420, 320);
-    gtk_window_set_keep_above(GTK_WINDOW(ui->symbols), TRUE);
-    gtk_window_set_type_hint(GTK_WINDOW(ui->symbols), GDK_WINDOW_TYPE_HINT_UTILITY);
-    g_signal_connect(ui->symbols, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete), NULL);
-    g_signal_connect(ui->symbols, "key-press-event", G_CALLBACK(on_symbols_key), ui);
-    GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-    gtk_container_set_border_width(GTK_CONTAINER(root), 10);
-    gtk_container_add(GTK_CONTAINER(ui->symbols), root);
-    ui->symbol_combo = gtk_combo_box_text_new();
-    g_signal_connect(ui->symbol_combo, "changed", G_CALLBACK(on_symbol_cat), ui);
-    gtk_box_pack_start(GTK_BOX(root), ui->symbol_combo, FALSE, FALSE, 0);
-    GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
-    gtk_widget_set_vexpand(scroll, TRUE);
-    ui->symbol_flow = gtk_flow_box_new();
-    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(ui->symbol_flow), 8);
-    gtk_container_add(GTK_CONTAINER(scroll), ui->symbol_flow);
-    gtk_box_pack_start(GTK_BOX(root), scroll, TRUE, TRUE, 0);
-}
-
-static void reload_symbols(KkUiHost *ui) {
-    ensure_symbols(ui);
-    kk_linux_symbol_categories_free(ui->cats, ui->cat_count);
-    ui->cats = NULL;
-    ui->cat_count = 0;
-    kk_linux_symbol_categories(ui->sess, &ui->cats, &ui->cat_count);
-    gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(ui->symbol_combo));
-    for (int i = 0; i < ui->cat_count; i++) {
-        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ui->symbol_combo), ui->cats[i].name);
-    }
-    int page = ui->appearance.last_symbol_table_page;
-    if (page < 0 || page >= ui->cat_count) {
-        page = 0;
-    }
-    gtk_combo_box_set_active(GTK_COMBO_BOX(ui->symbol_combo), page);
-}
-
-static void on_punct_pick(GtkButton *button, gpointer data) {
+static gboolean on_cand_press(GtkWidget *widget, GdkEventButton *event, gpointer data) {
+    (void)widget;
     KkUiHost *ui = (KkUiHost *)data;
-    const char *text = gtk_button_get_label(button);
-    if (text && ui->cb.commit_text) {
-        ui->cb.commit_text(ui->cb.user, text);
+    if (hit(ui->cand_prev, event->x, event->y)) {
+        if (ui->cb.change_page) ui->cb.change_page(ui->cb.user, 0);
+        return TRUE;
     }
-}
-
-static const PunctKey *punct_rows(KkUiHost *ui, int row) {
-    return ui->punct_mac ? MAC_PUNCT_ROWS[row] : WIN_PUNCT_ROWS[row];
-}
-
-static int punct_row_len(KkUiHost *ui, int row) {
-    return ui->punct_mac ? MAC_PUNCT_ROW_LEN[row] : WIN_PUNCT_ROW_LEN[row];
-}
-
-static void rebuild_punct_grid(KkUiHost *ui) {
-    if (!ui->punct_grid) return;
-    clear_container(ui->punct_grid);
-    for (int r = 0; r < 4; r++) {
-        const PunctKey *row = punct_rows(ui, r);
-        for (int c = 0; c < punct_row_len(ui, r); c++) {
-            GtkWidget *btn = gtk_button_new_with_label(row[c].glyph);
-            gtk_widget_set_tooltip_text(btn, row[c].key);
-            gtk_widget_set_size_request(btn, 40, 36);
-            g_signal_connect(btn, "clicked", G_CALLBACK(on_punct_pick), ui);
-            gtk_grid_attach(GTK_GRID(ui->punct_grid), btn, c, r + 1, 1, 1);
+    if (hit(ui->cand_next, event->x, event->y)) {
+        if (ui->cb.change_page) ui->cb.change_page(ui->cb.user, 1);
+        return TRUE;
+    }
+    for (int i = 0; i < ui->cand_count; i++) {
+        if (hit(ui->cand_rects[i], event->x, event->y)) {
+            if (ui->cb.select_candidate) ui->cb.select_candidate(ui->cb.user, (uint32_t)i);
+            return TRUE;
         }
     }
-    gtk_widget_show_all(ui->punct_grid);
+    return TRUE;
 }
 
-static void on_punct_layout(GtkComboBox *combo, gpointer data) {
-    KkUiHost *ui = (KkUiHost *)data;
-    ui->punct_mac = gtk_combo_box_get_active(combo) == 1;
-    KkPlist *plist = kk_linux_plist_open(ui->sess, NULL);
-    kk_linux_plist_set(plist, "PunctuationKeyboardLayout", ui->punct_mac ? "Mac" : "Windows");
-    kk_linux_plist_write(plist);
-    kk_linux_plist_close(plist);
-    rebuild_punct_grid(ui);
-}
-
-static void ensure_punct(KkUiHost *ui) {
-    if (ui->punct) {
-        return;
+static void store_candidates(KkUiHost *ui, const KkSnapshot *snap) {
+    snprintf(ui->cand_header, sizeof(ui->cand_header), "%s",
+             snap->candidate_header ? snap->candidate_header : "");
+    snprintf(ui->cand_keys, sizeof(ui->cand_keys), "%s",
+             snap->selection_keys && snap->selection_keys[0] ? snap->selection_keys : "1234567890");
+    ui->cand_count = snap->candidate_count > 32 ? 32 : (int)snap->candidate_count;
+    ui->cand_hi = (int)snap->highlighted_candidate_index;
+    ui->cand_locked = snap->candidate_in_control;
+    ui->cand_horizontal = snap->candidate_horizontal;
+    ui->cand_page = (int)snap->current_page;
+    ui->cand_pages = snap->page_count ? (int)snap->page_count : 1;
+    for (int i = 0; i < ui->cand_count; i++) {
+        snprintf(ui->cand_text[i], sizeof(ui->cand_text[i]), "%s",
+                 snap->candidates[i] ? snap->candidates[i] : "");
     }
-    KkPlist *plist = kk_linux_plist_open(ui->sess, NULL);
-    char *layout = kk_linux_plist_get(plist, "PunctuationKeyboardLayout", "Windows");
-    ui->punct_mac = layout && !strcmp(layout, "Mac");
-    free(layout);
-    kk_linux_plist_close(plist);
+    int w = 120, h = 40;
+    layout_candidates(ui, &w, &h);
+    gtk_widget_set_size_request(ui->cand_area, w, h);
+    gtk_window_resize(GTK_WINDOW(ui->cand), w, h);
+    gtk_widget_queue_draw(ui->cand_area);
+}
 
-    ui->punct = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_title(GTK_WINDOW(ui->punct), "標點符號鍵盤");
-    gtk_window_set_keep_above(GTK_WINDOW(ui->punct), TRUE);
-    gtk_window_set_type_hint(GTK_WINDOW(ui->punct), GDK_WINDOW_TYPE_HINT_UTILITY);
-    g_signal_connect(ui->punct, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete), NULL);
-    g_signal_connect(ui->punct, "key-press-event", G_CALLBACK(on_punct_key), ui);
-    GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_container_set_border_width(GTK_CONTAINER(root), 10);
-    gtk_container_add(GTK_CONTAINER(ui->punct), root);
-    ui->punct_layout = gtk_combo_box_text_new();
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ui->punct_layout), "經典 46 鍵（Windows）");
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ui->punct_layout), "粵語標點（macOS）");
-    gtk_combo_box_set_active(GTK_COMBO_BOX(ui->punct_layout), ui->punct_mac ? 1 : 0);
-    g_signal_connect(ui->punct_layout, "changed", G_CALLBACK(on_punct_layout), ui);
-    gtk_box_pack_start(GTK_BOX(root), ui->punct_layout, FALSE, FALSE, 0);
-    ui->punct_grid = gtk_grid_new();
-    gtk_grid_set_row_spacing(GTK_GRID(ui->punct_grid), 4);
-    gtk_grid_set_column_spacing(GTK_GRID(ui->punct_grid), 4);
-    gtk_box_pack_start(GTK_BOX(root), ui->punct_grid, FALSE, FALSE, 0);
-    rebuild_punct_grid(ui);
+static gboolean on_buffer_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
+    (void)widget;
+    KkUiHost *ui = (KkUiHost *)data;
+    Palette pal = resolve_palette(&ui->appearance);
+    GtkAllocation alloc;
+    gtk_widget_get_allocation(ui->buffer_area, &alloc);
+    rounded_rect(cr, 0.5, 0.5, alloc.width - 1, alloc.height - 1, 7);
+    set_rgba(cr, pal.bg);
+    cairo_fill_preserve(cr);
+    set_rgba(cr, pal.border);
+    cairo_stroke(cr);
+    draw_text(cr, ui->buffer_text, "Sans 15", pal.fg, 10, 6);
+    const char *p = ui->buffer_text;
+    uint32_t left = ui->buffer_cursor;
+    while (*p && left > 0) {
+        p = g_utf8_next_char(p);
+        left--;
+    }
+    char prefix[512];
+    size_t n = (size_t)(p - ui->buffer_text);
+    if (n >= sizeof(prefix)) n = sizeof(prefix) - 1;
+    memcpy(prefix, ui->buffer_text, n);
+    prefix[n] = 0;
+    int pw = 0, ph = 0;
+    measure_text(prefix, "Sans 15", &pw, &ph);
+    set_rgba(cr, pal.accent);
+    cairo_rectangle(cr, 10 + pw, 5, 1.5, alloc.height - 10);
+    cairo_fill(cr);
+    (void)ph;
+    return FALSE;
+}
+
+static void refresh_buffer(KkUiHost *ui) {
+    int tw = 0, th = 0;
+    measure_text(ui->buffer_text, "Sans 15", &tw, &th);
+    int w = tw + 24;
+    int h = th + 14;
+    if (w < 48) w = 48;
+    gtk_widget_set_size_request(ui->buffer_area, w, h);
+    gtk_window_resize(GTK_WINDOW(ui->buffer), w, h);
+    gtk_widget_queue_draw(ui->buffer_area);
+}
+
+static gboolean on_bubble_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
+    KkUiHost *ui = (KkUiHost *)data;
+    Palette pal = resolve_palette(&ui->appearance);
+    GtkAllocation alloc;
+    gtk_widget_get_allocation(widget, &alloc);
+    rounded_rect(cr, 0.5, 0.5, alloc.width - 1, alloc.height - 1, 8);
+    set_rgba(cr, pal.bg);
+    cairo_fill_preserve(cr);
+    set_rgba(cr, pal.border);
+    cairo_stroke(cr);
+    const char *text = widget == ui->tooltip_area ? ui->tip_text : ui->toast_text;
+    draw_text(cr, text, "Sans 13", pal.fg, 12, 7);
+    return FALSE;
+}
+
+static void size_bubble(GtkWidget *win, GtkWidget *area, const char *text) {
+    int tw = 0, th = 0;
+    measure_text(text, "Sans 13", &tw, &th);
+    int w = tw + 24, h = th + 14;
+    gtk_widget_set_size_request(area, w, h);
+    gtk_window_resize(GTK_WINDOW(win), w, h);
+    gtk_widget_queue_draw(area);
 }
 
 static gboolean hide_toast(gpointer data) {
@@ -784,88 +905,306 @@ static gboolean on_tooltip_click(GtkWidget *widget, GdkEventButton *event, gpoin
     return TRUE;
 }
 
+static const PunctKey *punct_rows(KkUiHost *ui, int row) {
+    return ui->punct_mac ? MAC_PUNCT_ROWS[row] : WIN_PUNCT_ROWS[row];
+}
+static int punct_row_len(KkUiHost *ui, int row) {
+    return ui->punct_mac ? MAC_PUNCT_ROW_LEN[row] : WIN_PUNCT_ROW_LEN[row];
+}
+
+static void layout_punct(KkUiHost *ui, int *out_w, int *out_h) {
+    int btn_w = 39, btn_h = 36, gap = 3;
+    ui->punct_count = 0;
+    int max_w = 0;
+    for (int r = 0; r < 4; r++) {
+        int x = 8 + r * 14;
+        int y = 36 + r * (btn_h + 6);
+        for (int c = 0; c < punct_row_len(ui, r); c++) {
+            ui->punct_rects[ui->punct_count++] = (Rect){x, y, btn_w, btn_h};
+            x += btn_w + gap;
+        }
+        if (x + 8 > max_w) max_w = x + 8;
+    }
+    *out_w = max_w < 420 ? 420 : max_w;
+    *out_h = 36 + 4 * (btn_h + 6) + 10;
+}
+
+static gboolean on_punct_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
+    (void)widget;
+    KkUiHost *ui = (KkUiHost *)data;
+    Palette pal = resolve_palette(&ui->appearance);
+    GtkAllocation alloc;
+    gtk_widget_get_allocation(ui->punct_area, &alloc);
+    set_rgba(cr, pal.bg);
+    cairo_paint(cr);
+    int idx = 0;
+    for (int r = 0; r < 4; r++) {
+        const PunctKey *row = punct_rows(ui, r);
+        for (int c = 0; c < punct_row_len(ui, r); c++, idx++) {
+            Rect rc = ui->punct_rects[idx];
+            rounded_rect(cr, rc.x, rc.y, rc.w, rc.h, 5);
+            set_rgba(cr, pal.pill);
+            cairo_fill_preserve(cr);
+            set_rgba(cr, pal.border);
+            cairo_stroke(cr);
+            int tw = 0, th = 0;
+            measure_text(row[c].glyph, "Sans 15", &tw, &th);
+            draw_text(cr, row[c].glyph, "Sans 15", pal.fg, rc.x + (rc.w - tw) * 0.5, rc.y + (rc.h - th) * 0.5);
+        }
+    }
+    (void)alloc;
+    return FALSE;
+}
+
+static gboolean on_punct_press(GtkWidget *widget, GdkEventButton *event, gpointer data) {
+    (void)widget;
+    KkUiHost *ui = (KkUiHost *)data;
+    int idx = 0;
+    for (int r = 0; r < 4; r++) {
+        const PunctKey *row = punct_rows(ui, r);
+        for (int c = 0; c < punct_row_len(ui, r); c++, idx++) {
+            if (hit(ui->punct_rects[idx], event->x, event->y) && ui->cb.commit_text) {
+                ui->cb.commit_text(ui->cb.user, row[c].glyph);
+                return TRUE;
+            }
+        }
+    }
+    return TRUE;
+}
+
+static void on_punct_layout(GtkComboBox *combo, gpointer data) {
+    KkUiHost *ui = (KkUiHost *)data;
+    ui->punct_mac = gtk_combo_box_get_active(combo) == 1;
+    KkPlist *plist = kk_linux_plist_open(ui->sess, NULL);
+    kk_linux_plist_set(plist, "PunctuationKeyboardLayout", ui->punct_mac ? "Mac" : "Windows");
+    kk_linux_plist_write(plist);
+    kk_linux_plist_close(plist);
+    int w = 0, h = 0;
+    layout_punct(ui, &w, &h);
+    gtk_widget_set_size_request(ui->punct_area, w, h);
+    gtk_widget_queue_draw(ui->punct_area);
+}
+
+static gboolean on_punct_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
+    (void)widget;
+    KkUiHost *ui = (KkUiHost *)data;
+    if (event->type != GDK_KEY_PRESS) return FALSE;
+    if (event->keyval == GDK_KEY_Escape) {
+        gtk_widget_hide(ui->punct);
+        return TRUE;
+    }
+    const char *glyph = kk_ui_punctuation_for_key(ui, event->keyval);
+    if (glyph && ui->cb.commit_text) {
+        ui->cb.commit_text(ui->cb.user, glyph);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void ensure_punct(KkUiHost *ui) {
+    if (ui->punct) return;
+    KkPlist *plist = kk_linux_plist_open(ui->sess, NULL);
+    char *layout = kk_linux_plist_get(plist, "PunctuationKeyboardLayout", "Windows");
+    ui->punct_mac = layout && !strcmp(layout, "Mac");
+    free(layout);
+    kk_linux_plist_close(plist);
+    ui->punct = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_window_set_title(GTK_WINDOW(ui->punct), "標點符號鍵盤");
+    gtk_window_set_keep_above(GTK_WINDOW(ui->punct), TRUE);
+    gtk_window_set_type_hint(GTK_WINDOW(ui->punct), GDK_WINDOW_TYPE_HINT_UTILITY);
+    g_signal_connect(ui->punct, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete), NULL);
+    g_signal_connect(ui->punct, "key-press-event", G_CALLBACK(on_punct_key), ui);
+    GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_container_add(GTK_CONTAINER(ui->punct), root);
+    ui->punct_layout = gtk_combo_box_text_new();
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ui->punct_layout), "經典 46 鍵（Windows）");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ui->punct_layout), "粵語標點（macOS）");
+    gtk_combo_box_set_active(GTK_COMBO_BOX(ui->punct_layout), ui->punct_mac ? 1 : 0);
+    g_signal_connect(ui->punct_layout, "changed", G_CALLBACK(on_punct_layout), ui);
+    gtk_box_pack_start(GTK_BOX(root), ui->punct_layout, FALSE, FALSE, 0);
+    ui->punct_area = gtk_drawing_area_new();
+    gtk_widget_add_events(ui->punct_area, GDK_BUTTON_PRESS_MASK);
+    g_signal_connect(ui->punct_area, "draw", G_CALLBACK(on_punct_draw), ui);
+    g_signal_connect(ui->punct_area, "button-press-event", G_CALLBACK(on_punct_press), ui);
+    gtk_box_pack_start(GTK_BOX(root), ui->punct_area, TRUE, TRUE, 0);
+    int w = 0, h = 0;
+    layout_punct(ui, &w, &h);
+    gtk_widget_set_size_request(ui->punct_area, w, h);
+}
+
+static int current_symbol_page(KkUiHost *ui) {
+    int page = ui->symbol_combo ? gtk_combo_box_get_active(GTK_COMBO_BOX(ui->symbol_combo)) : 0;
+    if (page < 0 || page >= ui->cat_count) page = 0;
+    return page;
+}
+
+static void layout_symbols(KkUiHost *ui) {
+    ui->symbol_visible = 0;
+    if (ui->cat_count <= 0) return;
+    KkSymbolCategory *cat = &ui->cats[current_symbol_page(ui)];
+    int cols = cat->is_button_list ? 10 : 1;
+    int per = cat->is_button_list ? 40 : 7;
+    if (ui->symbol_page_off < 0) ui->symbol_page_off = 0;
+    if (ui->symbol_page_off >= (int)cat->count) ui->symbol_page_off = 0;
+    int end = ui->symbol_page_off + per;
+    if (end > (int)cat->count) end = (int)cat->count;
+    int cell_w = cat->is_button_list ? 28 : 280;
+    int cell_h = cat->is_button_list ? 26 : 24;
+    for (int i = ui->symbol_page_off; i < end; i++) {
+        int slot = i - ui->symbol_page_off;
+        int col = cat->is_button_list ? slot % cols : 0;
+        int row = cat->is_button_list ? slot / cols : slot;
+        ui->symbol_rects[ui->symbol_visible++] = (Rect){8 + col * (cell_w + 3), 8 + row * (cell_h + 3), cell_w, cell_h};
+    }
+    int w = cat->is_button_list ? 8 + 10 * 31 : 296;
+    int h = cat->is_button_list ? 8 + 4 * 29 + 28 : 8 + 7 * 27 + 36;
+    gtk_widget_set_size_request(ui->symbol_area, w, h);
+    gtk_widget_queue_draw(ui->symbol_area);
+}
+
+static gboolean on_symbol_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
+    (void)widget;
+    KkUiHost *ui = (KkUiHost *)data;
+    Palette pal = resolve_palette(&ui->appearance);
+    set_rgba(cr, pal.bg);
+    cairo_paint(cr);
+    if (ui->cat_count <= 0) return FALSE;
+    KkSymbolCategory *cat = &ui->cats[current_symbol_page(ui)];
+    for (int i = 0; i < ui->symbol_visible; i++) {
+        int idx = ui->symbol_page_off + i;
+        if (idx >= (int)cat->count) break;
+        Rect r = ui->symbol_rects[i];
+        rounded_rect(cr, r.x, r.y, r.w, r.h, 4);
+        set_rgba(cr, idx == ui->symbol_sel ? pal.hi : pal.pill);
+        cairo_fill(cr);
+        const char *label = cat->labels[idx] && cat->labels[idx][0] ? cat->labels[idx] : cat->items[idx];
+        int tw = 0, th = 0;
+        measure_text(label, "Sans 13", &tw, &th);
+        double tx = cat->is_button_list ? r.x + (r.w - tw) * 0.5 : r.x + 8;
+        draw_text(cr, label, "Sans 13", idx == ui->symbol_sel ? pal.hi_fg : pal.fg, tx, r.y + (r.h - th) * 0.5);
+    }
+    return FALSE;
+}
+
+static gboolean on_symbol_press(GtkWidget *widget, GdkEventButton *event, gpointer data) {
+    (void)widget;
+    KkUiHost *ui = (KkUiHost *)data;
+    if (ui->cat_count <= 0) return TRUE;
+    KkSymbolCategory *cat = &ui->cats[current_symbol_page(ui)];
+    for (int i = 0; i < ui->symbol_visible; i++) {
+        if (hit(ui->symbol_rects[i], event->x, event->y)) {
+            int idx = ui->symbol_page_off + i;
+            ui->symbol_sel = idx;
+            if (idx < (int)cat->count && ui->cb.commit_text) {
+                ui->cb.commit_text(ui->cb.user, cat->items[idx]);
+            }
+            gtk_widget_queue_draw(ui->symbol_area);
+            return TRUE;
+        }
+    }
+    return TRUE;
+}
+
+static void on_symbol_cat(GtkComboBox *combo, gpointer data) {
+    KkUiHost *ui = (KkUiHost *)data;
+    int page = gtk_combo_box_get_active(combo);
+    ui->symbol_sel = 0;
+    ui->symbol_page_off = 0;
+    layout_symbols(ui);
+    KkPlist *plist = kk_linux_plist_open(ui->sess, NULL);
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%d", page);
+    kk_linux_plist_set(plist, "LastSymbolTablePage", buf);
+    kk_linux_plist_write(plist);
+    kk_linux_plist_close(plist);
+}
+
+static gboolean on_symbols_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
+    (void)widget;
+    KkUiHost *ui = (KkUiHost *)data;
+    if (event->type != GDK_KEY_PRESS) return FALSE;
+    return kk_ui_handle_symbol_key(ui, event->keyval, event->state) ? TRUE : FALSE;
+}
+
+static void ensure_symbols(KkUiHost *ui) {
+    if (ui->symbols) return;
+    ui->symbols = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_window_set_title(GTK_WINDOW(ui->symbols), "符號與罐頭訊息表");
+    gtk_window_set_keep_above(GTK_WINDOW(ui->symbols), TRUE);
+    gtk_window_set_accept_focus(GTK_WINDOW(ui->symbols), TRUE);
+    gtk_window_set_type_hint(GTK_WINDOW(ui->symbols), GDK_WINDOW_TYPE_HINT_UTILITY);
+    g_signal_connect(ui->symbols, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete), NULL);
+    g_signal_connect(ui->symbols, "key-press-event", G_CALLBACK(on_symbols_key), ui);
+    GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    gtk_container_set_border_width(GTK_CONTAINER(root), 8);
+    gtk_container_add(GTK_CONTAINER(ui->symbols), root);
+    ui->symbol_combo = gtk_combo_box_text_new();
+    g_signal_connect(ui->symbol_combo, "changed", G_CALLBACK(on_symbol_cat), ui);
+    gtk_box_pack_start(GTK_BOX(root), ui->symbol_combo, FALSE, FALSE, 0);
+    ui->symbol_area = gtk_drawing_area_new();
+    gtk_widget_add_events(ui->symbol_area, GDK_BUTTON_PRESS_MASK);
+    g_signal_connect(ui->symbol_area, "draw", G_CALLBACK(on_symbol_draw), ui);
+    g_signal_connect(ui->symbol_area, "button-press-event", G_CALLBACK(on_symbol_press), ui);
+    gtk_box_pack_start(GTK_BOX(root), ui->symbol_area, TRUE, TRUE, 0);
+}
+
+static void reload_symbols(KkUiHost *ui) {
+    ensure_symbols(ui);
+    kk_linux_symbol_categories_free(ui->cats, ui->cat_count);
+    ui->cats = NULL;
+    ui->cat_count = 0;
+    kk_linux_symbol_categories(ui->sess, &ui->cats, &ui->cat_count);
+    gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(ui->symbol_combo));
+    for (int i = 0; i < ui->cat_count; i++) {
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ui->symbol_combo), ui->cats[i].name);
+    }
+    int page = ui->appearance.last_symbol_table_page;
+    if (page < 0 || page >= ui->cat_count) page = 0;
+    gtk_combo_box_set_active(GTK_COMBO_BOX(ui->symbol_combo), page);
+    ui->symbol_sel = 0;
+    ui->symbol_page_off = 0;
+    layout_symbols(ui);
+}
+
 KkUiHost *kk_ui_create(KkLinuxSession *sess, const KkUiCallbacks *cb) {
     KkUiHost *ui = (KkUiHost *)calloc(1, sizeof(KkUiHost));
     ui->sess = sess;
-    if (cb) {
-        ui->cb = *cb;
-    }
+    if (cb) ui->cb = *cb;
     kk_linux_get_appearance(sess, &ui->appearance);
     ui->css = gtk_css_provider_new();
-    gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
-                                              GTK_STYLE_PROVIDER(ui->css),
-                                              GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-    apply_css(ui);
 
     ui->bar = make_float_window("KeyKey");
-    gtk_style_context_add_class(gtk_widget_get_style_context(ui->bar), "kk-bar");
-    ui->bar_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-    gtk_container_add(GTK_CONTAINER(ui->bar), ui->bar_box);
-    GtkWidget *emblem = gtk_label_new("鑰");
-    gtk_box_pack_start(GTK_BOX(ui->bar_box), emblem, FALSE, FALSE, 2);
-    ui->im_btn = gtk_button_new_with_label("智慧粵語");
-    ui->alpha_btn = gtk_button_new_with_label("中");
-    ui->width_btn = gtk_button_new_with_label("半");
-    ui->simp_btn = gtk_button_new_with_label("繁");
-    ui->sym_btn = gtk_button_new_with_label("☺");
-    ui->kbd_btn = gtk_button_new_with_label("⌨");
-    ui->gear_btn = gtk_button_new_with_label("⚙");
-    g_signal_connect(ui->im_btn, "clicked", G_CALLBACK(on_cycle), ui);
-    g_signal_connect(ui->alpha_btn, "clicked", G_CALLBACK(on_alpha), ui);
-    g_signal_connect(ui->width_btn, "clicked", G_CALLBACK(on_width), ui);
-    g_signal_connect(ui->simp_btn, "clicked", G_CALLBACK(on_simp), ui);
-    g_signal_connect(ui->sym_btn, "clicked", G_CALLBACK(on_sym), ui);
-    g_signal_connect(ui->kbd_btn, "clicked", G_CALLBACK(on_kbd), ui);
-    g_signal_connect(ui->gear_btn, "clicked", G_CALLBACK(on_gear), ui);
-    gtk_box_pack_start(GTK_BOX(ui->bar_box), ui->im_btn, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(ui->bar_box), ui->alpha_btn, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(ui->bar_box), ui->width_btn, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(ui->bar_box), ui->simp_btn, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(ui->bar_box), ui->sym_btn, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(ui->bar_box), ui->kbd_btn, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(ui->bar_box), ui->gear_btn, FALSE, FALSE, 0);
-    gtk_widget_add_events(ui->bar, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK);
-    g_signal_connect(ui->bar, "button-press-event", G_CALLBACK(on_bar_press), ui);
-    g_signal_connect(ui->bar, "motion-notify-event", G_CALLBACK(on_bar_motion), ui);
-    g_signal_connect(ui->bar, "button-release-event", G_CALLBACK(on_bar_release), ui);
+    ui->bar_area = gtk_drawing_area_new();
+    gtk_widget_add_events(ui->bar_area, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK);
+    g_signal_connect(ui->bar_area, "draw", G_CALLBACK(on_bar_draw), ui);
+    g_signal_connect(ui->bar_area, "button-press-event", G_CALLBACK(on_bar_press), ui);
+    g_signal_connect(ui->bar_area, "motion-notify-event", G_CALLBACK(on_bar_motion), ui);
+    g_signal_connect(ui->bar_area, "button-release-event", G_CALLBACK(on_bar_release), ui);
+    gtk_container_add(GTK_CONTAINER(ui->bar), ui->bar_area);
 
     ui->cand = make_float_window("KeyKey Candidates");
-    gtk_style_context_add_class(gtk_widget_get_style_context(ui->cand), "kk-cand");
-    ui->cand_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-    gtk_container_add(GTK_CONTAINER(ui->cand), ui->cand_box);
-    ui->cand_header = gtk_label_new("");
-    gtk_widget_set_halign(ui->cand_header, GTK_ALIGN_START);
-    gtk_style_context_add_class(gtk_widget_get_style_context(ui->cand_header), "kk-cand-header");
-    ui->cand_items = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-    GtkWidget *pager = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    GtkWidget *prev = gtk_button_new_with_label("‹");
-    GtkWidget *next = gtk_button_new_with_label("›");
-    ui->cand_page = gtk_label_new("1 / 1");
-    g_signal_connect(prev, "clicked", G_CALLBACK(on_page_prev), ui);
-    g_signal_connect(next, "clicked", G_CALLBACK(on_page_next), ui);
-    gtk_box_pack_start(GTK_BOX(pager), prev, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(pager), ui->cand_page, TRUE, TRUE, 0);
-    gtk_box_pack_start(GTK_BOX(pager), next, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(ui->cand_box), ui->cand_header, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(ui->cand_box), ui->cand_items, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(ui->cand_box), pager, FALSE, FALSE, 0);
+    ui->cand_area = gtk_drawing_area_new();
+    gtk_widget_add_events(ui->cand_area, GDK_BUTTON_PRESS_MASK);
+    g_signal_connect(ui->cand_area, "draw", G_CALLBACK(on_cand_draw), ui);
+    g_signal_connect(ui->cand_area, "button-press-event", G_CALLBACK(on_cand_press), ui);
+    gtk_container_add(GTK_CONTAINER(ui->cand), ui->cand_area);
 
     ui->buffer = make_float_window("KeyKey Buffer");
-    gtk_style_context_add_class(gtk_widget_get_style_context(ui->buffer), "kk-buffer");
-    ui->buffer_label = gtk_label_new("");
-    gtk_container_add(GTK_CONTAINER(ui->buffer), ui->buffer_label);
+    ui->buffer_area = gtk_drawing_area_new();
+    g_signal_connect(ui->buffer_area, "draw", G_CALLBACK(on_buffer_draw), ui);
+    gtk_container_add(GTK_CONTAINER(ui->buffer), ui->buffer_area);
 
     ui->tooltip = make_float_window("KeyKey Tip");
-    gtk_style_context_add_class(gtk_widget_get_style_context(ui->tooltip), "kk-tip");
-    ui->tooltip_label = gtk_label_new("");
-    gtk_container_add(GTK_CONTAINER(ui->tooltip), ui->tooltip_label);
-    gtk_widget_add_events(ui->tooltip, GDK_BUTTON_PRESS_MASK);
-    g_signal_connect(ui->tooltip, "button-press-event", G_CALLBACK(on_tooltip_click), ui);
+    ui->tooltip_area = gtk_drawing_area_new();
+    gtk_widget_add_events(ui->tooltip_area, GDK_BUTTON_PRESS_MASK);
+    g_signal_connect(ui->tooltip_area, "draw", G_CALLBACK(on_bubble_draw), ui);
+    g_signal_connect(ui->tooltip_area, "button-press-event", G_CALLBACK(on_tooltip_click), ui);
+    gtk_container_add(GTK_CONTAINER(ui->tooltip), ui->tooltip_area);
 
     ui->toast = make_float_window("KeyKey Toast");
-    gtk_style_context_add_class(gtk_widget_get_style_context(ui->toast), "kk-toast");
-    ui->toast_label = gtk_label_new("");
-    gtk_container_add(GTK_CONTAINER(ui->toast), ui->toast_label);
+    ui->toast_area = gtk_drawing_area_new();
+    g_signal_connect(ui->toast_area, "draw", G_CALLBACK(on_bubble_draw), ui);
+    gtk_container_add(GTK_CONTAINER(ui->toast), ui->toast_area);
 
     if (ui->appearance.floating_bar_pos_x >= 0 && ui->appearance.floating_bar_pos_y >= 0) {
         gtk_window_move(GTK_WINDOW(ui->bar), ui->appearance.floating_bar_pos_x, ui->appearance.floating_bar_pos_y);
@@ -881,20 +1220,14 @@ KkUiHost *kk_ui_create(KkLinuxSession *sess, const KkUiCallbacks *cb) {
         }
         gtk_window_move(GTK_WINDOW(ui->bar), x, y);
     }
-    refresh_bar_labels(ui);
+    refresh_bar(ui);
     return ui;
 }
 
 void kk_ui_destroy(KkUiHost *ui) {
-    if (!ui) {
-        return;
-    }
-    if (ui->toast_id) {
-        g_source_remove(ui->toast_id);
-    }
-    if (ui->tooltip_id) {
-        g_source_remove(ui->tooltip_id);
-    }
+    if (!ui) return;
+    if (ui->toast_id) g_source_remove(ui->toast_id);
+    if (ui->tooltip_id) g_source_remove(ui->tooltip_id);
     kk_linux_symbol_categories_free(ui->cats, ui->cat_count);
     gtk_widget_destroy(ui->bar);
     gtk_widget_destroy(ui->cand);
@@ -909,8 +1242,9 @@ void kk_ui_destroy(KkUiHost *ui) {
 
 void kk_ui_refresh_appearance(KkUiHost *ui) {
     kk_linux_get_appearance(ui->sess, &ui->appearance);
-    apply_css(ui);
-    refresh_bar_labels(ui);
+    refresh_bar(ui);
+    gtk_widget_queue_draw(ui->cand_area);
+    gtk_widget_queue_draw(ui->buffer_area);
 }
 
 void kk_ui_set_caret(KkUiHost *ui, int x, int y, int w, int h) {
@@ -925,13 +1259,11 @@ void kk_ui_set_focused(KkUiHost *ui, int focused) {
     kk_ui_refresh_appearance(ui);
     if (ui->appearance.show_floating_bar) {
         gtk_widget_show_all(ui->bar);
-        refresh_bar_labels(ui);
+        refresh_bar(ui);
     } else {
         gtk_widget_hide(ui->bar);
     }
-    if (!focused) {
-        kk_ui_hide_transient(ui);
-    }
+    if (!focused) kk_ui_hide_transient(ui);
 }
 
 void kk_ui_hide_transient(KkUiHost *ui) {
@@ -941,41 +1273,35 @@ void kk_ui_hide_transient(KkUiHost *ui) {
 }
 
 void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
-    refresh_bar_labels(ui);
+    refresh_bar(ui);
     if (ui->focused && ui->appearance.show_floating_bar) {
         gtk_widget_show_all(ui->bar);
-        refresh_bar_labels(ui);
+        refresh_bar(ui);
     }
-    if (snap->open_symbol_window) {
-        kk_ui_toggle_symbols(ui);
-    }
-    if (snap->open_punctuation_keyboard) {
-        kk_ui_toggle_punctuation(ui);
-    }
+    if (snap->open_symbol_window) kk_ui_toggle_symbols(ui);
+    if (snap->open_punctuation_keyboard) kk_ui_toggle_punctuation(ui);
     if (ui->appearance.use_floating_input_buffer && snap->composing_text && snap->composing_text[0]) {
-        gtk_label_set_text(GTK_LABEL(ui->buffer_label), snap->composing_text);
+        snprintf(ui->buffer_text, sizeof(ui->buffer_text), "%s", snap->composing_text);
+        ui->buffer_cursor = snap->cursor_index_utf16;
+        refresh_buffer(ui);
         place_near_caret(ui, ui->buffer, 1);
         gtk_widget_show_all(ui->buffer);
     } else {
         gtk_widget_hide(ui->buffer);
     }
     if (snap->candidate_visible && snap->candidate_count > 0) {
-        rebuild_candidates(ui, snap);
+        store_candidates(ui, snap);
         place_near_caret(ui, ui->cand, 1);
         gtk_widget_show_all(ui->cand);
-        if (!(snap->candidate_header && snap->candidate_header[0])) {
-            gtk_widget_hide(ui->cand_header);
-        }
     } else {
         gtk_widget_hide(ui->cand);
     }
     if (snap->tool_tip_text && snap->tool_tip_text[0]) {
-        gtk_label_set_text(GTK_LABEL(ui->tooltip_label), snap->tool_tip_text);
+        snprintf(ui->tip_text, sizeof(ui->tip_text), "%s", snap->tool_tip_text);
+        size_bubble(ui->tooltip, ui->tooltip_area, ui->tip_text);
         place_near_caret(ui, ui->tooltip, 0);
         gtk_widget_show_all(ui->tooltip);
-        if (ui->tooltip_id) {
-            g_source_remove(ui->tooltip_id);
-        }
+        if (ui->tooltip_id) g_source_remove(ui->tooltip_id);
         ui->tooltip_id = g_timeout_add(10000, hide_tooltip, ui);
     } else if (snap->handled) {
         if (ui->tooltip_id) {
@@ -1006,10 +1332,10 @@ void kk_ui_toggle_symbols(KkUiHost *ui) {
         gtk_widget_hide(ui->symbols);
         return;
     }
-    if (ui->appearance.keyboard_follow_cursor) {
-        place_near_caret(ui, ui->symbols, 1);
-    }
+    if (ui->appearance.keyboard_follow_cursor) place_near_caret(ui, ui->symbols, 1);
     gtk_widget_show_all(ui->symbols);
+    gtk_window_present(GTK_WINDOW(ui->symbols));
+    gtk_widget_grab_focus(ui->symbols);
 }
 
 void kk_ui_toggle_punctuation(KkUiHost *ui) {
@@ -1018,19 +1344,16 @@ void kk_ui_toggle_punctuation(KkUiHost *ui) {
         gtk_widget_hide(ui->punct);
         return;
     }
-    if (ui->appearance.keyboard_follow_cursor) {
-        place_near_caret(ui, ui->punct, 1);
-    }
+    if (ui->appearance.keyboard_follow_cursor) place_near_caret(ui, ui->punct, 1);
     gtk_widget_show_all(ui->punct);
 }
 
 void kk_ui_toast(KkUiHost *ui, const char *text) {
-    gtk_label_set_text(GTK_LABEL(ui->toast_label), text ? text : "");
+    snprintf(ui->toast_text, sizeof(ui->toast_text), "%s", text ? text : "");
+    size_bubble(ui->toast, ui->toast_area, ui->toast_text);
     place_near_caret(ui, ui->toast, 1);
     gtk_widget_show_all(ui->toast);
-    if (ui->toast_id) {
-        g_source_remove(ui->toast_id);
-    }
+    if (ui->toast_id) g_source_remove(ui->toast_id);
     ui->toast_id = g_timeout_add(750, hide_toast, ui);
 }
 
@@ -1044,16 +1367,15 @@ int kk_ui_punctuation_visible(KkUiHost *ui) {
 
 int kk_ui_handle_symbol_key(KkUiHost *ui, uint32_t keyval, uint32_t state) {
     if (!kk_ui_symbols_visible(ui) || ui->cat_count <= 0) return 0;
-    int page = gtk_combo_box_get_active(GTK_COMBO_BOX(ui->symbol_combo));
-    if (page < 0 || page >= ui->cat_count) page = 0;
+    int page = current_symbol_page(ui);
     KkSymbolCategory *cat = &ui->cats[page];
     int total = (int)cat->count;
-    int cols = cat->is_button_list ? 8 : 1;
+    int cols = cat->is_button_list ? 10 : 1;
+    int per = cat->is_button_list ? 40 : 7;
     int shift = (state & GDK_SHIFT_MASK) ? 1 : 0;
     int alt = (state & GDK_MOD1_MASK) ? 1 : 0;
     int ctrl = (state & GDK_CONTROL_MASK) ? 1 : 0;
     if (ctrl) return 0;
-
     if (keyval == GDK_KEY_Escape) {
         gtk_widget_hide(ui->symbols);
         return 1;
@@ -1083,31 +1405,29 @@ int kk_ui_handle_symbol_key(KkUiHost *ui, uint32_t keyval, uint32_t state) {
     else if (keyval == GDK_KEY_Right) cur = (cur + 1) % total;
     else if (keyval == GDK_KEY_Up) cur = cur >= cols ? cur - cols : 0;
     else if (keyval == GDK_KEY_Down) cur = cur + cols < total ? cur + cols : total - 1;
-    else if (keyval == GDK_KEY_Page_Up) cur = cur >= 32 ? cur - 32 : 0;
-    else if (keyval == GDK_KEY_Page_Down) cur = cur + 32 < total ? cur + 32 : total - 1;
+    else if (keyval == GDK_KEY_Page_Up) cur = cur >= per ? cur - per : 0;
+    else if (keyval == GDK_KEY_Page_Down) cur = cur + per < total ? cur + per : total - 1;
     else if (keyval == GDK_KEY_Home) cur = 0;
     else if (keyval == GDK_KEY_End) cur = total - 1;
     else return 0;
     ui->symbol_sel = cur;
-    highlight_symbol_sel(ui);
+    if (cur < ui->symbol_page_off) ui->symbol_page_off = cat->is_button_list ? (cur / per) * per : cur;
+    else if (cur >= ui->symbol_page_off + per) {
+        ui->symbol_page_off = cat->is_button_list ? (cur / per) * per : cur - per + 1;
+    }
+    layout_symbols(ui);
     return 1;
 }
 
 const char *kk_ui_punctuation_for_key(KkUiHost *ui, uint32_t keyval) {
     char key = 0;
-    if (keyval >= 'a' && keyval <= 'z') {
-        key = (char)(keyval - 'a' + 'A');
-    } else if (keyval >= 0x20 && keyval <= 0x7e) {
-        key = (char)keyval;
-    } else {
-        return NULL;
-    }
+    if (keyval >= 'a' && keyval <= 'z') key = (char)(keyval - 'a' + 'A');
+    else if (keyval >= 0x20 && keyval <= 0x7e) key = (char)keyval;
+    else return NULL;
     for (int r = 0; r < 4; r++) {
         const PunctKey *row = punct_rows(ui, r);
         for (int c = 0; c < punct_row_len(ui, r); c++) {
-            if (row[c].key && row[c].key[0] == key && row[c].key[1] == 0) {
-                return row[c].glyph;
-            }
+            if (row[c].key && row[c].key[0] == key && row[c].key[1] == 0) return row[c].glyph;
         }
     }
     return NULL;

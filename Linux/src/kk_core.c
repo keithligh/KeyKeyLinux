@@ -508,6 +508,25 @@ void kk_linux_handle_key(KkLinuxSession *sess,
         return;
     }
 
+    if (keyval == XK_CAPS_LOCK) {
+        if (!is_release && appearance.caps_lock_alphanumeric) {
+            if (kk_session_is_composing(sess->session) || kk_session_is_candidate_visible(sess->session)) {
+                char *residue = kk_bytes_to_cstr(kk_session_residue_text(sess->session, sess->runtime));
+                if (residue && residue[0]) {
+                    free(out->committed_text);
+                    out->committed_text = residue;
+                } else {
+                    free(residue);
+                }
+                kk_session_clear(sess->session);
+            }
+            sess->alphanumeric = (state & ST_LOCK) ? 1 : 0;
+            out->handled = 1;
+            out->state_changed = 1;
+        }
+        return;
+    }
+
     if (is_release || is_modifier_key(keyval)) {
         return;
     }

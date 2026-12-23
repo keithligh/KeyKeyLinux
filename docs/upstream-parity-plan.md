@@ -25,7 +25,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | :--- | :--- | :--- |
 | Switch OS input source to KeyKey | Mac Ctrl+Space / Win+Space | platform: Super+Space |
 | Shift tap Chinese/English, 300 ms, opt-in, off by default | both | present |
-| Caps Lock Chinese/English, opt-in | both | partial |
+| Caps Lock Chinese/English, opt-in | both | present: Caps Lock key flushes residue and follows lock state |
 | Cycle enabled methods | Ctrl+\ | present |
 | Half / full width | Shift+Space | present |
 | Direct candidate select | 1–9, 0 | present |
@@ -50,9 +50,9 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | Window | Required behavior | Ubuntu |
 | :--- | :--- | :--- |
 | Floating bar | IM name, 中/英, 半/全, 繁/簡, symbols, keyboard, gear menu, drag, saved `FloatingBarPosX/Y`, stays while KeyKey is selected, hide 中/英 when Caps Lock drives mode, mini mode keeps 半/全 | present |
-| Candidate panel | vertical/horizontal, header preedit, paging, click select, `⇧1`–`⇧9`, `␣`, locked vs live highlight, clamp to monitor | partial: GTK list, not drawn panel |
+| Candidate panel | vertical/horizontal, header preedit, paging, click select, `⇧1`–`⇧9`, `␣`, locked vs live highlight, clamp to monitor | present: Cairo-drawn panel |
 | Inline preedit | single underline, double underline for highlight and reading ranges | present |
-| Floating input buffer | used when `ShouldUseFloatingInputBuffer` | partial: caret drawing incomplete |
+| Floating input buffer | used when `ShouldUseFloatingInputBuffer` | present: drawn text, underline, and caret |
 | Reverse-lookup tooltip | 10 s, dismiss on next key or click | present |
 | Mode toast | 750 ms, only if `ShouldUseNotifyWindow` | present |
 | Symbol table | 18 categories, last page remembered, grid or list | present |
@@ -128,7 +128,7 @@ Window chrome: OK / Cancel / Apply, Apply only when dirty, Cancel reloads, `--ta
 2. Preferences: phrase mode and scheme-aware autofill, custom associated-phrase parser, reverse lookup for custom `.cin`, One-Key `~`, mini mode, SHA-256 update download.
 3. IME chrome: reverse-lookup menu, floating-bar toggle, symbol keyboard navigation, both punctuation layouts, tooltip click dismiss, password/PIN passthrough.
 4. Packaging: notices, `.cin` open-with.
-5. Remaining honest gaps: candidate panel and floating windows are GTK widgets rather than the Mac/Win drawn panels; Caps Lock mode switching is still partial; the appearance sandbox does not embed its own IME session. Do not call the port faithful until those remaining `partial` rows are closed.
+5. Remaining honest gaps: input-method names and some combo values still follow the engine locale rather than a full Preferences string table; the appearance sandbox uses KeyKey only after KeyKey is the active input source; Cairo chrome is a Linux drawing of the Mac/Win panels, not AppKit or Direct2D. Do not call the port fully faithful until those remaining gaps are closed.
 
 ## 7. Verification
 
