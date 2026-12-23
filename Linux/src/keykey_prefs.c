@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.47"
+#define KEYKEY_APP_VERSION "1.0.48"
 
 typedef struct {
     char name[128];
@@ -1414,7 +1414,7 @@ static void load_all(PrefsApp *app) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->show_bar), kk_linux_plist_get_bool(g, "ShouldShowFloatingBar", 1));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->trans_bar), kk_linux_plist_get_bool(g, "ShouldUseTransparentStatusBar", 0));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->float_buf), kk_linux_plist_get_bool(g, "ShouldUseFloatingInputBuffer", 0));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->follow_cursor), kk_linux_plist_get_bool(g, "ShouldKeyboardFollowCursor", 1));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->follow_cursor), kk_linux_plist_keyboard_follow_cursor(g));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->notify), kk_linux_plist_get_bool(g, "ShouldUseNotifyWindow", 0));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sound), kk_linux_plist_get_bool(g, "ShouldPlaySoundOnTypingError", 1));
 
@@ -1538,7 +1538,8 @@ static int save_all(PrefsApp *app) {
     kk_linux_plist_set_bool(g, "ShouldShowFloatingBar", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->show_bar)));
     kk_linux_plist_set_bool(g, "ShouldUseTransparentStatusBar", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->trans_bar)));
     kk_linux_plist_set_bool(g, "ShouldUseFloatingInputBuffer", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->float_buf)));
-    kk_linux_plist_set_bool(g, "ShouldKeyboardFollowCursor", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->follow_cursor)));
+    kk_linux_plist_set_bool(g, "KeyboardFormShouldFollowCursor", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->follow_cursor)));
+    kk_linux_plist_remove(g, "ShouldKeyboardFollowCursor");
     kk_linux_plist_set_bool(g, "ShouldUseNotifyWindow", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->notify)));
     kk_linux_plist_set_bool(g, "ShouldPlaySoundOnTypingError", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->sound)));
 

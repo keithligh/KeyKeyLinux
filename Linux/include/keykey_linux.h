@@ -165,6 +165,7 @@ void kk_linux_plist_path(KkLinuxSession *sess, const char *suffix, char *out, si
 KkPlist *kk_linux_plist_open(KkLinuxSession *sess, const char *suffix);
 char *kk_linux_plist_get(KkPlist *plist, const char *key, const char *fallback);
 int  kk_linux_plist_get_bool(KkPlist *plist, const char *key, int fallback);
+int  kk_linux_plist_keyboard_follow_cursor(KkPlist *plist);
 int  kk_linux_plist_get_int(KkPlist *plist, const char *key, int fallback);
 void kk_linux_plist_set(KkPlist *plist, const char *key, const char *value);
 void kk_linux_plist_set_bool(KkPlist *plist, const char *key, int value);

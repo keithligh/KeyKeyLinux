@@ -539,6 +539,25 @@ int main(int argc, char **argv) {
         kk_session_clear(sess.session);
         kk_session_activate(sess.session, sess.runtime);
         sess.alphanumeric = 0;
+        {
+            KkPlist *follow = kk_linux_plist_open(&sess, NULL);
+            kk_linux_plist_set_bool(follow, "ShouldKeyboardFollowCursor", 0);
+            kk_linux_plist_set_bool(follow, "KeyboardFormShouldFollowCursor", 1);
+            kk_linux_plist_write(follow);
+            kk_linux_plist_close(follow);
+            kk_linux_reload(&sess);
+            KkAppearance follow_app;
+            kk_linux_get_appearance(&sess, &follow_app);
+            follow = kk_linux_plist_open(&sess, NULL);
+            if (!follow_app.keyboard_follow_cursor || !kk_linux_plist_keyboard_follow_cursor(follow)) {
+                fprintf(stderr, "parity-selftest: KeyboardFormShouldFollowCursor did not take precedence over the legacy key\n");
+                kk_linux_plist_close(follow);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_plist_close(follow);
+        }
         kk_linux_handle_key_ex(&sess, 'm', 50, 0, 0, &snap);
         kk_linux_handle_key_ex(&sess, 'z', 52, 12, 0, &snap);
         if (!snap.open_symbol_window) {

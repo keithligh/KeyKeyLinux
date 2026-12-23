@@ -1883,6 +1883,18 @@ char *kk_linux_plist_get(KkPlist *plist, const char *key, const char *fallback) 
     return kk_bytes_to_cstr(bytes);
 }
 
+int kk_linux_plist_keyboard_follow_cursor(KkPlist *plist) {
+    /* KeyKeyMac Preferences and the shared engine prefer KeyboardFormShouldFollowCursor. */
+    char *canonical = kk_linux_plist_get(plist, "KeyboardFormShouldFollowCursor", NULL);
+    if (canonical && canonical[0]) {
+        int on = !strcasecmp(canonical, "true") || !strcmp(canonical, "1");
+        free(canonical);
+        return on;
+    }
+    free(canonical);
+    return kk_linux_plist_get_bool(plist, "ShouldKeyboardFollowCursor", 1);
+}
+
 int kk_linux_plist_get_bool(KkPlist *plist, const char *key, int fallback) {
     char *v = kk_linux_plist_get(plist, key, NULL);
     int out = fallback;
