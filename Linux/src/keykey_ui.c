@@ -101,7 +101,8 @@ struct KkUiHost {
     char toast_text[256];
     Rect punct_rects[52];
     int punct_count;
-    Rect symbol_rects[256];
+    Rect *symbol_rects;
+    int symbol_rect_cap;
     int symbol_visible;
     int root_filter_installed;
 };
@@ -1495,7 +1496,12 @@ static void layout_symbols(KkUiHost *ui) {
     int cell_h = cat->is_button_list ? 32 : 26;
     int gap = cat->is_button_list ? 4 : 4;
     int max_items = (int)cat->count;
-    if (max_items > 256) max_items = 256;
+    if (max_items > ui->symbol_rect_cap) {
+        Rect *grown = (Rect *)realloc(ui->symbol_rects, (size_t)max_items * sizeof(Rect));
+        if (!grown) return;
+        ui->symbol_rects = grown;
+        ui->symbol_rect_cap = max_items;
+    }
     for (int i = 0; i < max_items; i++) {
         int col = cat->is_button_list ? i % cols : 0;
         int row = cat->is_button_list ? i / cols : i;
@@ -1718,6 +1724,7 @@ void kk_ui_destroy(KkUiHost *ui) {
     if (ui->toast_id) g_source_remove(ui->toast_id);
     if (ui->tooltip_id) g_source_remove(ui->tooltip_id);
     kk_linux_symbol_categories_free(ui->cats, ui->cat_count);
+    free(ui->symbol_rects);
     gtk_widget_destroy(ui->bar);
     gtk_widget_destroy(ui->cand);
     gtk_widget_destroy(ui->buffer);

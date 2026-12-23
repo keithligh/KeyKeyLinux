@@ -3,7 +3,7 @@
   <name>org.freedesktop.IBus.KeyKey</name>
   <description>KeyKey Cantonese-first Traditional Chinese IME</description>
   <exec>@LIBEXECDIR@/ibus-engine-keykey --ibus</exec>
-  <version>1.0.56</version>
+  <version>1.0.57</version>
   <author>Keith Li &lt;https://keithli.com&gt;</author>
   <license>MIT</license>
   <homepage>https://keithli.com</homepage>

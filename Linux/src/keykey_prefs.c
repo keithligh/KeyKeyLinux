@@ -17,15 +17,15 @@
 
 #define MAX_MODS 48
 #define MAX_GENERIC 64
-#define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.56"
+#define KEYKEY_APP_VERSION "1.0.57"
 
 typedef struct {
     char name[128];
     int is_button_list;
     int is_builtin;
-    char items[64][256];
+    char **items;
     int count;
+    int cap;
 } SnipCat;
 
 typedef struct {
@@ -206,8 +206,9 @@ typedef struct {
     char sums_url[512];
     char asset_name[128];
 
-    SnipCat snips[MAX_SNIP];
+    SnipCat *snips;
     int snip_count;
+    int snip_cap;
     int snip_sel;
     GtkWidget *snip_list;
     GtkWidget *snip_items;
@@ -1300,8 +1301,76 @@ static void xml_escape(const char *in, char *out, size_t out_len) {
     out[o] = 0;
 }
 
-static void load_snips(PrefsApp *app) {
+static int extract_plist_string(const char *line, char *out, size_t out_len) {
+    const char *a;
+    const char *b;
+    size_t n;
+    if (!line || !out || out_len == 0) return 0;
+    a = strstr(line, "<string>");
+    b = a ? strstr(a, "</string>") : NULL;
+    if (!a || !b || b < a + 8) return 0;
+    n = (size_t)(b - (a + 8));
+    if (n >= out_len) n = out_len - 1;
+    memcpy(out, a + 8, n);
+    out[n] = 0;
+    return 1;
+}
+
+static int read_plist_string(FILE *f, const char *line, char *out, size_t out_len) {
+    char next[1024];
+    if (extract_plist_string(line, out, out_len)) return 1;
+    if (!f || !fgets(next, sizeof(next), f)) return 0;
+    return extract_plist_string(next, out, out_len);
+}
+
+static void snip_free_cat(SnipCat *cat) {
+    if (!cat) return;
+    for (int i = 0; i < cat->count; i++) free(cat->items[i]);
+    free(cat->items);
+    cat->items = NULL;
+    cat->count = 0;
+    cat->cap = 0;
+}
+
+static void snip_clear_all(PrefsApp *app) {
+    if (!app) return;
+    for (int i = 0; i < app->snip_count; i++) snip_free_cat(&app->snips[i]);
+    free(app->snips);
+    app->snips = NULL;
     app->snip_count = 0;
+    app->snip_cap = 0;
+}
+
+static SnipCat *snip_append_cat(PrefsApp *app) {
+    if (app->snip_count >= app->snip_cap) {
+        int next = app->snip_cap ? app->snip_cap * 2 : 16;
+        SnipCat *grown = (SnipCat *)realloc(app->snips, (size_t)next * sizeof(SnipCat));
+        if (!grown) return NULL;
+        app->snips = grown;
+        app->snip_cap = next;
+    }
+    SnipCat *cur = &app->snips[app->snip_count++];
+    memset(cur, 0, sizeof(*cur));
+    return cur;
+}
+
+static int snip_append_item(SnipCat *cat, const char *text) {
+    if (!cat) return 0;
+    if (cat->count >= cat->cap) {
+        int next = cat->cap ? cat->cap * 2 : 16;
+        char **grown = (char **)realloc(cat->items, (size_t)next * sizeof(char *));
+        if (!grown) return 0;
+        cat->items = grown;
+        cat->cap = next;
+    }
+    cat->items[cat->count] = strdup(text ? text : "");
+    if (!cat->items[cat->count]) return 0;
+    cat->count++;
+    return 1;
+}
+
+static void load_snips(PrefsApp *app) {
+    snip_clear_all(app);
     char path[4200];
     snprintf(path, sizeof(path), "%s/UserCannedMessages.plist", app->sess.user_dir);
     FILE *f = fopen(path, "r");
@@ -1311,23 +1380,18 @@ static void load_snips(PrefsApp *app) {
         int in_messages = 0;
         while (fgets(line, sizeof(line), f)) {
             if (strstr(line, "<key>Name</key>")) {
-                if (fgets(line, sizeof(line), f)) {
-                    char *a = strstr(line, "<string>");
-                    char *b = strstr(line, "</string>");
-                    if (a && b && app->snip_count < MAX_SNIP) {
-                        char name[128] = {0};
-                        size_t n = (size_t)(b - (a + 8));
-                        if (n >= sizeof(name)) n = sizeof(name) - 1;
-                        memcpy(name, a + 8, n);
-                        cur = &app->snips[app->snip_count++];
-                        memset(cur, 0, sizeof(*cur));
+                char name[128] = {0};
+                if (read_plist_string(f, line, name, sizeof(name))) {
+                    cur = snip_append_cat(app);
+                    if (cur) {
                         snprintf(cur->name, sizeof(cur->name), "%s", name);
                         cur->is_builtin = 0;
                     }
                 }
             } else if (cur && strstr(line, "<key>IsSymbolButtonList</key>")) {
-                if (fgets(line, sizeof(line), f)) {
-                    cur->is_button_list = strstr(line, "true") != NULL;
+                char flag[32] = {0};
+                if (read_plist_string(f, line, flag, sizeof(flag))) {
+                    cur->is_button_list = !strcasecmp(flag, "true") || !strcmp(flag, "1");
                 }
             } else if (strstr(line, "<key>Messages</key>")) {
                 in_messages = 1;
@@ -1336,12 +1400,15 @@ static void load_snips(PrefsApp *app) {
             } else if (cur && in_messages) {
                 char *a = strstr(line, "<string>");
                 char *b = strstr(line, "</string>");
-                if (a && b && cur->count < 64) {
+                if (a && b) {
                     size_t n = (size_t)(b - (a + 8));
-                    if (n >= 255) n = 255;
-                    memcpy(cur->items[cur->count], a + 8, n);
-                    cur->items[cur->count][n] = 0;
-                    cur->count++;
+                    char *item = (char *)malloc(n + 1);
+                    if (item) {
+                        memcpy(item, a + 8, n);
+                        item[n] = 0;
+                        snip_append_item(cur, item);
+                        free(item);
+                    }
                 }
             }
         }
@@ -1351,14 +1418,14 @@ static void load_snips(PrefsApp *app) {
     KkSymbolCategory *cats = NULL;
     int cat_n = 0;
     kk_linux_symbol_categories(&app->sess, &cats, &cat_n);
-    for (int i = 0; i < cat_n && app->snip_count < MAX_SNIP; i++) {
-        SnipCat *cur = &app->snips[app->snip_count++];
-        memset(cur, 0, sizeof(*cur));
+    for (int i = 0; i < cat_n; i++) {
+        SnipCat *cur = snip_append_cat(app);
+        if (!cur) break;
         snprintf(cur->name, sizeof(cur->name), "%s", cats[i].name);
         cur->is_button_list = cats[i].is_button_list;
         cur->is_builtin = 1;
-        for (uint32_t j = 0; j < cats[i].count && cur->count < 64; j++) {
-            snprintf(cur->items[cur->count++], 256, "%s", cats[i].items[j] ? cats[i].items[j] : "");
+        for (uint32_t j = 0; j < cats[i].count; j++) {
+            snip_append_item(cur, cats[i].items[j] ? cats[i].items[j] : "");
         }
     }
     kk_linux_symbol_categories_free(cats, cat_n);
@@ -1379,9 +1446,13 @@ static int save_snips(PrefsApp *app) {
                 app->snips[i].is_button_list ? "true" : "false");
         fputs("      <key>Messages</key>\n      <array>\n", f);
         for (int j = 0; j < app->snips[i].count; j++) {
-            char item[512];
-            xml_escape(app->snips[i].items[j], item, sizeof(item));
+            const char *raw = app->snips[i].items[j] ? app->snips[i].items[j] : "";
+            size_t need = strlen(raw) * 6 + 1;
+            char *item = (char *)malloc(need);
+            if (!item) continue;
+            xml_escape(raw, item, need);
             fprintf(f, "        <string>%s</string>\n", item);
+            free(item);
         }
         fputs("      </array>\n    </dict>\n", f);
     }
@@ -1814,6 +1885,15 @@ static int save_all(PrefsApp *app) {
     }
     kk_linux_reload(&app->sess);
     kk_linux_signal_config_reload(app->sess.user_dir);
+    {
+        int saved = app->suppress;
+        app->suppress = 1;
+        if (app->hi_color) load_color(app, app->hi_preset, app->hi_color, hi_norm);
+        if (app->bg_color) load_color(app, app->bg_preset, app->bg_color, bg_norm);
+        if (app->fg_color) load_color(app, app->fg_preset, app->fg_color, fg_norm);
+        app->suppress = saved;
+        refresh_preview(app);
+    }
     app->dirty = 0;
     if (app->apply_btn) {
         gtk_widget_set_sensitive(app->apply_btn, FALSE);
@@ -2938,21 +3018,21 @@ static void on_snip_add_cat(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
     const char *name = gtk_entry_get_text(GTK_ENTRY(app->snip_name));
-    if (!name[0] || app->snip_count >= MAX_SNIP) return;
-    int insert = app->snip_count;
-    for (int i = 0; i < app->snip_count; i++) {
+    if (!name[0]) return;
+    if (!snip_append_cat(app)) return;
+    int insert = app->snip_count - 1;
+    for (int i = 0; i < app->snip_count - 1; i++) {
         if (app->snips[i].is_builtin) {
             insert = i;
             break;
         }
     }
-    for (int i = app->snip_count; i > insert; i--) {
+    for (int i = app->snip_count - 1; i > insert; i--) {
         app->snips[i] = app->snips[i - 1];
     }
     memset(&app->snips[insert], 0, sizeof(SnipCat));
     snprintf(app->snips[insert].name, 128, "%s", name);
     app->snip_sel = insert;
-    app->snip_count++;
     gtk_entry_set_text(GTK_ENTRY(app->snip_name), "");
     refresh_snips(app);
     mark_dirty(app);
@@ -2969,10 +3049,12 @@ static void on_snip_del_cat(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
     if (app->snip_sel < 0 || app->snip_sel >= app->snip_count || app->snips[app->snip_sel].is_builtin) return;
+    snip_free_cat(&app->snips[app->snip_sel]);
     for (int i = app->snip_sel; i + 1 < app->snip_count; i++) {
         app->snips[i] = app->snips[i + 1];
     }
     app->snip_count--;
+    memset(&app->snips[app->snip_count], 0, sizeof(SnipCat));
     app->snip_sel = app->snip_sel > 0 ? app->snip_sel - 1 : 0;
     if (app->snip_count <= 0) app->snip_sel = -1;
     refresh_snips(app);
@@ -2986,10 +3068,12 @@ static void on_snip_del_item(GtkButton *b, gpointer data) {
     int idx = selected_snip_item(app);
     SnipCat *cat = &app->snips[app->snip_sel];
     if (idx < 0 || idx >= cat->count) return;
+    free(cat->items[idx]);
     for (int i = idx; i + 1 < cat->count; i++) {
-        memcpy(cat->items[i], cat->items[i + 1], sizeof(cat->items[i]));
+        cat->items[i] = cat->items[i + 1];
     }
     cat->count--;
+    cat->items[cat->count] = NULL;
     refresh_snip_items(app);
     mark_dirty(app);
 }
@@ -3000,10 +3084,9 @@ static void move_snip_item(PrefsApp *app, int delta) {
     SnipCat *cat = &app->snips[app->snip_sel];
     int dest = idx + delta;
     if (idx < 0 || dest < 0 || dest >= cat->count) return;
-    char tmp[256];
-    memcpy(tmp, cat->items[idx], sizeof(tmp));
-    memcpy(cat->items[idx], cat->items[dest], sizeof(tmp));
-    memcpy(cat->items[dest], tmp, sizeof(tmp));
+    char *tmp = cat->items[idx];
+    cat->items[idx] = cat->items[dest];
+    cat->items[dest] = tmp;
     refresh_snip_items(app);
     {
         GtkListBoxRow *row = gtk_list_box_get_row_at_index(GTK_LIST_BOX(app->snip_items), dest);
@@ -3030,8 +3113,7 @@ static void on_snip_add_item(GtkButton *b, gpointer data) {
     }
     const char *item = gtk_entry_get_text(GTK_ENTRY(app->snip_item));
     SnipCat *cat = &app->snips[app->snip_sel];
-    if (!item[0] || cat->count >= 64) return;
-    snprintf(cat->items[cat->count++], 256, "%s", item);
+    if (!item[0] || !snip_append_item(cat, item)) return;
     gtk_entry_set_text(GTK_ENTRY(app->snip_item), "");
     refresh_snips(app);
     mark_dirty(app);
@@ -4810,6 +4892,7 @@ int main(int argc, char **argv) {
     sync_generic_stroke_visibility(&app);
     gtk_main();
     free(app.custom_assoc_text);
+    snip_clear_all(&app);
     kk_linux_session_close(&app.sess);
     return 0;
 }
