@@ -141,6 +141,7 @@ typedef struct {
     GtkWidget *notify;
     GtkWidget *sound;
     GtkWidget *preview;
+    GtkWidget *preview_area;
 
     GtkWidget *phrase_list;
     GtkWidget *phrase_filter;
@@ -173,6 +174,7 @@ typedef struct {
 } PrefsApp;
 
 static const char *prefs_t(PrefsApp *app, const char *hk, const char *cn, const char *en);
+static void refresh_preview(PrefsApp *app);
 
 static void mark_dirty(PrefsApp *app) {
     if (!app->suppress) {
@@ -192,6 +194,8 @@ static const char *prefs_t(PrefsApp *app, const char *hk, const char *cn, const 
 }
 
 static void on_any_changed(GtkWidget *w, gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    if (app && app->preview_area) refresh_preview(app);
     (void)w;
     mark_dirty((PrefsApp *)data);
 }
@@ -730,7 +734,7 @@ static int save_all(PrefsApp *app) {
         else sup_store[sup_n++] = app->mods[i].identifier;
     }
     if (enabled_n < 1) {
-        gtk_label_set_text(GTK_LABEL(app->error), "至少要保留一種輸入法。");
+        gtk_label_set_text(GTK_LABEL(app->error), prefs_t(app, "至少要保留一種輸入法。", "至少要保留一种输入法。", "Keep at least one input method enabled."));
         kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(sm); kk_linux_plist_close(tm);
         return 0;
     }
@@ -858,7 +862,7 @@ static int save_all(PrefsApp *app) {
     kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(sm); kk_linux_plist_close(tm);
     kk_linux_plist_close(cj); kk_linux_plist_close(sx);
     if (!ok) {
-        gtk_label_set_text(GTK_LABEL(app->error), "無法儲存設定。");
+        gtk_label_set_text(GTK_LABEL(app->error), prefs_t(app, "無法儲存設定。", "无法保存设置。", "Unable to save settings."));
         return 0;
     }
     kk_linux_reload(&app->sess);
@@ -1032,7 +1036,7 @@ static void on_import_cin(GtkButton *button, gpointer data) {
         if (kk_linux_import_cin(&app->sess, path, err, sizeof(err)) == 0) {
             refresh_generic_list(app);
             fill_reverse_combo(app);
-            gtk_label_set_text(GTK_LABEL(app->status), "已匯入自訂 .cin 碼表。");
+            gtk_label_set_text(GTK_LABEL(app->status), prefs_t(app, "已匯入自訂 .cin 碼表。", "已导入自定义 .cin 码表。", "Imported custom .cin table."));
         } else {
             gtk_label_set_text(GTK_LABEL(app->error), err);
         }
@@ -1055,20 +1059,29 @@ static void on_remove_cin(GtkButton *button, gpointer data) {
     }
 }
 
+static void fill_preview_appearance(PrefsApp *app, KkAppearance *out) {
+    memset(out, 0, sizeof(*out));
+    kk_linux_get_appearance(&app->sess, out);
+    if (app->horiz) out->horizontal_candidate_panel = !strcmp(combo_id(app->horiz), "horizontal");
+    if (app->theme) snprintf(out->theme_mode, sizeof(out->theme_mode), "%s", combo_id(app->theme));
+    if (app->font_size) out->candidate_font_size = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->font_size));
+    if (app->hi_color) snprintf(out->highlight_color, sizeof(out->highlight_color), "%s", gtk_entry_get_text(GTK_ENTRY(app->hi_color)));
+    if (app->bg_color) snprintf(out->background_color, sizeof(out->background_color), "%s", gtk_entry_get_text(GTK_ENTRY(app->bg_color)));
+    if (app->fg_color) snprintf(out->text_color, sizeof(out->text_color), "%s", gtk_entry_get_text(GTK_ENTRY(app->fg_color)));
+}
+
+static gboolean on_preview_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    GtkAllocation alloc;
+    gtk_widget_get_allocation(widget, &alloc);
+    KkAppearance appearance;
+    fill_preview_appearance(app, &appearance);
+    kk_draw_appearance_preview(cr, &appearance, alloc.width, alloc.height);
+    return FALSE;
+}
+
 static void refresh_preview(PrefsApp *app) {
-    int horiz = !strcmp(combo_id(app->horiz), "horizontal");
-    int size = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->font_size));
-    char markup[1024];
-    if (horiz) {
-        snprintf(markup, sizeof(markup),
-                 "<span size='%d'>m goi sai</span>\n<span size='%d'><b>1 唔該晒</b>   2 唔該   3 唔好意思</span>",
-                 (size - 1) * 1024, size * 1024);
-    } else {
-        snprintf(markup, sizeof(markup),
-                 "<span size='%d'>m goi sai</span>\n<span size='%d'><b>1 唔該晒</b>\n2 唔該\n3 唔好意思</span>",
-                 (size - 1) * 1024, size * 1024);
-    }
-    gtk_label_set_markup(GTK_LABEL(app->preview), markup);
+    if (app->preview_area) gtk_widget_queue_draw(app->preview_area);
 }
 
 static void on_preview_changed(GtkWidget *w, gpointer data) {
@@ -1211,11 +1224,11 @@ static void on_phrase_add(GtkButton *b, gpointer data) {
     const char *phrase = gtk_entry_get_text(GTK_ENTRY(app->phrase_text));
     const char *reading = gtk_entry_get_text(GTK_ENTRY(app->phrase_reading));
     if (!phrase[0] || !reading[0]) {
-        gtk_label_set_text(GTK_LABEL(app->error), "請輸入詞彙和讀音。");
+        gtk_label_set_text(GTK_LABEL(app->error), prefs_t(app, "請輸入詞彙和讀音。", "请输入词汇和读音。", "Enter a phrase and reading."));
         return;
     }
     if (!strncmp(reading, "粵簡:", strlen("粵簡:")) || !g_ascii_strncasecmp(reading, "ca:", 3)) {
-        gtk_label_set_text(GTK_LABEL(app->error), "無法新增詞彙，請檢查讀音格式。");
+        gtk_label_set_text(GTK_LABEL(app->error), prefs_t(app, "無法新增詞彙，請檢查讀音格式。", "无法新增词汇，请检查读音格式。", "Unable to add the phrase. Check the reading format."));
         return;
     }
     char final_reading[512];
@@ -1365,7 +1378,7 @@ static void refresh_assoc_status(PrefsApp *app) {
     snprintf(path, sizeof(path), "%s/CustomAssociatedPhrases.txt", app->sess.user_dir);
     FILE *f = fopen(path, "rb");
     if (!f) {
-        gtk_label_set_text(GTK_LABEL(app->assoc_status), "未設定（使用內建詞庫）");
+        gtk_label_set_text(GTK_LABEL(app->assoc_status), prefs_t(app, "未設定（使用內建詞庫）", "未设置（使用内置词库）", "Not set (using built-in phrases)"));
         return;
     }
     fseek(f, 0, SEEK_END);
@@ -1383,7 +1396,7 @@ static void refresh_assoc_status(PrefsApp *app) {
         snprintf(msg, sizeof(msg), "已載入 %d 個字頭（%d 組詞尾，優先套用）", heads, tails);
         gtk_label_set_text(GTK_LABEL(app->assoc_status), msg);
     } else {
-        gtk_label_set_text(GTK_LABEL(app->assoc_status), "偵測到格式無效的自訂檔（可重設）");
+        gtk_label_set_text(GTK_LABEL(app->assoc_status), prefs_t(app, "偵測到格式無效的自訂檔（可重設）", "检测到格式无效的自定义文件（可重置）", "Invalid custom file detected (Reset to clear)"));
     }
     free(normalized);
     free(buf);
@@ -1585,7 +1598,7 @@ static void on_snip_add_item(GtkButton *b, gpointer data) {
     PrefsApp *app = (PrefsApp *)data;
     if (app->snip_sel < 0 || app->snip_sel >= app->snip_count) return;
     if (app->snips[app->snip_sel].is_builtin) {
-        gtk_label_set_text(GTK_LABEL(app->error), "內建符號分類不能修改。請新增自訂分類。");
+        gtk_label_set_text(GTK_LABEL(app->error), prefs_t(app, "內建符號分類不能修改。請新增自訂分類。", "内置符号分类不能修改。请新增自定义分类。", "Built-in symbol categories cannot be edited. Add a custom category."));
         return;
     }
     const char *item = gtk_entry_get_text(GTK_ENTRY(app->snip_item));
@@ -1638,6 +1651,10 @@ static GtkWidget *build_general(PrefsApp *app) {
     for (int i = 0; i < app->mod_count; i++) {
         kk_linux_localize_im_name(app->mods[i].identifier, app->mods[i].localized_name, app->ui_lang_code,
                                   app->mods[i].localized_name, sizeof(app->mods[i].localized_name));
+        if (!strcmp(app->mods[i].identifier, "SmartMandarin")) {
+            snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
+                     prefs_t(app, "智慧注音", "智慧注音", "Smart Phonetic"));
+        }
     }
     app->primary = combo(app);
     for (int i = 0; i < app->mod_count; i++) {
@@ -2014,10 +2031,11 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     labeled_row(grid, 4, prefs_t(app, "候選窗背景色彩：", "候选窗背景色彩：", "Background:"), bg_row);
     labeled_row(grid, 5, prefs_t(app, "候選字文字色彩：", "候选字文字色彩：", "Text Color:"), fg_row);
     gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "候選字視窗與主題", "候选字窗口与主题", "Candidate Window & Theme"), grid), FALSE, FALSE, 0);
-    app->preview = gtk_label_new("");
-    gtk_widget_set_halign(app->preview, GTK_ALIGN_START);
+    app->preview_area = gtk_drawing_area_new();
+    gtk_widget_set_size_request(app->preview_area, 280, 120);
+    g_signal_connect(app->preview_area, "draw", G_CALLBACK(on_preview_draw), app);
     GtkWidget *preview_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-    gtk_box_pack_start(GTK_BOX(preview_box), app->preview, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(preview_box), app->preview_area, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "即時預覽", "实时预览", "Live Preview"), preview_box), FALSE, FALSE, 0);
     GtkWidget *windows = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     app->show_bar = check(prefs_t(app, "顯示浮動狀態列", "显示浮动状态栏", "Show Floating Status Bar"), app);
@@ -2263,14 +2281,14 @@ static void on_download_update(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
     if (!app->pkg_url[0] || !app->sums_url[0] || !app->asset_name[0]) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), "這個版本沒有可驗證的安裝檔。");
+        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "這個版本沒有可驗證的安裝檔。", "这个版本没有可验证的安装包。", "This release has no verifiable installer."));
         return;
     }
     if (!allowed_github_https(app->pkg_url) || !allowed_github_https(app->sums_url)) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), "更新網址不在 GitHub HTTPS 允許清單內。");
+        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "更新網址不在 GitHub HTTPS 允許清單內。", "更新网址不在 GitHub HTTPS 允许清单内。", "The update URL is outside the GitHub HTTPS allowlist."));
         return;
     }
-    gtk_label_set_text(GTK_LABEL(app->update_status), "正在下載 SHA256SUMS.txt 與安裝檔…");
+    gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "正在下載 SHA256SUMS.txt 與安裝檔…", "正在下载 SHA256SUMS.txt 与安装包…", "Downloading SHA256SUMS.txt and the installer…"));
     while (gtk_events_pending()) gtk_main_iteration();
 
     char sums_path[] = "/tmp/keykey-SHA256SUMS-XXXXXX";
@@ -2342,7 +2360,7 @@ static void on_download_update(GtkButton *b, gpointer data) {
     for (char *p = actual; *p; p++) *p = (char)g_ascii_tolower(*p);
     unlink(sums_path);
     if (strcmp(expected, actual) != 0) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), "SHA-256 驗證失敗，已刪除安裝檔。");
+        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "SHA-256 驗證失敗，已刪除安裝檔。", "SHA-256 验证失败，已删除安装包。", "SHA-256 verification failed. The installer was deleted."));
         unlink(deb_path);
         return;
     }
@@ -2366,7 +2384,7 @@ static void on_check_update(GtkButton *b, gpointer data) {
     PrefsApp *app = (PrefsApp *)data;
     app->pkg_url[0] = app->sums_url[0] = app->asset_name[0] = app->latest_ver[0] = 0;
     if (app->download_btn) gtk_widget_set_sensitive(app->download_btn, FALSE);
-    gtk_label_set_text(GTK_LABEL(app->update_status), "正在檢查 GitHub Releases…");
+    gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "正在檢查 GitHub Releases…", "正在检查 GitHub Releases…", "Checking GitHub Releases…"));
     while (gtk_events_pending()) gtk_main_iteration();
     gchar *out = NULL;
     gint status = 0;
@@ -2374,21 +2392,21 @@ static void on_check_update(GtkButton *b, gpointer data) {
             "curl -fsSL --proto '=https' --max-redirs 5 -H 'Accept: application/vnd.github+json' -H 'User-Agent: KeyKeyUbuntu/1.0.30' "
             "https://api.github.com/repos/keithligh/KeyKeyUbuntu/releases/latest",
             &out, NULL, &status, NULL) || status != 0 || !out) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), "檢查更新失敗。輸入法本身不會連線。");
+        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "檢查更新失敗。輸入法本身不會連線。", "检查更新失败。输入法本身不会连线。", "Update check failed. The input method itself stays offline."));
         g_free(out);
         return;
     }
     char latest[64] = {0};
     extract_json_string_after(out, "\"tag_name\"", latest, sizeof(latest));
     if (!latest[0]) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), "未能讀取版本資料。");
+        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "未能讀取版本資料。", "未能读取版本资料。", "Unable to read version information."));
         g_free(out);
         return;
     }
     const char *ver = latest[0] == 'v' || latest[0] == 'V' ? latest + 1 : latest;
     snprintf(app->latest_ver, sizeof(app->latest_ver), "%s", ver);
     if (!strcmp(ver, "1.0.30")) {
-        gtk_label_set_text(GTK_LABEL(app->update_status), "目前已是最新版本 (v1.0.30)。");
+        gtk_label_set_text(GTK_LABEL(app->update_status), prefs_t(app, "目前已是最新版本 (v1.0.30)。", "目前已是最新版本 (v1.0.30)。", "You already have the latest version (v1.0.30)."));
         g_free(out);
         return;
     }
@@ -2577,9 +2595,19 @@ static void sandbox_commit(void *user, const char *text) {
 }
 static void sandbox_cycle(void *user) {
     PrefsApp *app = (PrefsApp *)user;
-    kk_linux_cycle_im(&app->sess);
-    app->sess.alphanumeric = 0;
-    if (app->sandbox_ui) kk_ui_refresh_appearance(app->sandbox_ui);
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    kk_linux_cycle_im_toast(&app->sess, &snap);
+    sandbox_apply_snap(app, &snap);
+    kk_snapshot_free(&snap);
+}
+static void sandbox_select_im(void *user, const char *identifier) {
+    PrefsApp *app = (PrefsApp *)user;
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    kk_linux_select_im(&app->sess, identifier, &snap);
+    sandbox_apply_snap(app, &snap);
+    kk_snapshot_free(&snap);
 }
 static void sandbox_alpha(void *user) {
     PrefsApp *app = (PrefsApp *)user;
@@ -2591,13 +2619,19 @@ static void sandbox_alpha(void *user) {
 }
 static void sandbox_width(void *user) {
     PrefsApp *app = (PrefsApp *)user;
-    kk_linux_toggle_full_width(&app->sess);
-    if (app->sandbox_ui) kk_ui_refresh_appearance(app->sandbox_ui);
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    kk_linux_toggle_full_width_toast(&app->sess, &snap);
+    sandbox_apply_snap(app, &snap);
+    kk_snapshot_free(&snap);
 }
 static void sandbox_simp(void *user) {
     PrefsApp *app = (PrefsApp *)user;
-    kk_linux_toggle_sc(&app->sess);
-    if (app->sandbox_ui) kk_ui_refresh_appearance(app->sandbox_ui);
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    kk_linux_toggle_sc_toast(&app->sess, &snap);
+    sandbox_apply_snap(app, &snap);
+    kk_snapshot_free(&snap);
 }
 
 static gboolean on_sandbox_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
@@ -2621,7 +2655,7 @@ static gboolean on_sandbox_key(GtkWidget *widget, GdkEventKey *event, gpointer d
     }
     KkSnapshot snap;
     kk_snapshot_init(&snap);
-    kk_linux_handle_key(&app->sess, event->keyval, event->state, event->type == GDK_KEY_RELEASE, &snap);
+    kk_linux_handle_key_ex(&app->sess, event->keyval, event->hardware_keycode, event->state, event->type == GDK_KEY_RELEASE, &snap);
     if (snap.handled) sandbox_apply_snap(app, &snap);
     int handled = snap.handled;
     kk_snapshot_free(&snap);
@@ -2640,6 +2674,7 @@ static void ensure_sandbox_ui(PrefsApp *app) {
     if (app->sandbox_ui) return;
     KkUiCallbacks cb = {
         .cycle_im = sandbox_cycle,
+        .select_im = sandbox_select_im,
         .toggle_alpha = sandbox_alpha,
         .toggle_width = sandbox_width,
         .toggle_simplified = sandbox_simp,
@@ -2781,11 +2816,11 @@ int main(int argc, char **argv) {
             gtk_label_set_text(GTK_LABEL(app.error), err);
         }
     }
+    gtk_widget_show_all(app.window);
     if (open_tab) {
         gtk_notebook_set_current_page(GTK_NOTEBOOK(app.notebook), tab_index_for_name(open_tab));
     }
     on_notebook_switch(GTK_NOTEBOOK(app.notebook), NULL, (guint)gtk_notebook_get_current_page(GTK_NOTEBOOK(app.notebook)), &app);
-    gtk_widget_show_all(app.window);
     ensure_sandbox_ui(&app);
     if (check_update) {
         on_check_update(NULL, &app);

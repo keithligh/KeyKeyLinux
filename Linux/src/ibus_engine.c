@@ -78,19 +78,15 @@ static void ui_cycle(void *user) {
     KeyKeyEngine *engine = (KeyKeyEngine *)user;
     KkSnapshot snap;
     kk_snapshot_init(&snap);
-    if (kk_session_is_composing(engine->sess.session) || kk_session_is_candidate_visible(engine->sess.session)) {
-        char *residue = kk_bytes_to_cstr(kk_session_residue_text(engine->sess.session, engine->sess.runtime));
-        if (residue && residue[0]) {
-            free(snap.committed_text);
-            snap.committed_text = residue;
-        } else {
-            free(residue);
-        }
-    }
-    kk_linux_cycle_im(&engine->sess);
-    engine->sess.alphanumeric = 0;
-    snap.state_changed = 1;
-    snap.handled = 1;
+    kk_linux_cycle_im_toast(&engine->sess, &snap);
+    apply_snapshot(engine, &snap);
+    kk_snapshot_free(&snap);
+}
+static void ui_select_im(void *user, const char *identifier) {
+    KeyKeyEngine *engine = (KeyKeyEngine *)user;
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    kk_linux_select_im(&engine->sess, identifier, &snap);
     apply_snapshot(engine, &snap);
     kk_snapshot_free(&snap);
 }
@@ -104,19 +100,17 @@ static void ui_alpha(void *user) {
 }
 static void ui_width(void *user) {
     KeyKeyEngine *engine = (KeyKeyEngine *)user;
-    kk_linux_toggle_full_width(&engine->sess);
     KkSnapshot snap;
     kk_snapshot_init(&snap);
-    snap.state_changed = 1;
+    kk_linux_toggle_full_width_toast(&engine->sess, &snap);
     apply_snapshot(engine, &snap);
     kk_snapshot_free(&snap);
 }
 static void ui_simp(void *user) {
     KeyKeyEngine *engine = (KeyKeyEngine *)user;
-    kk_linux_toggle_sc(&engine->sess);
     KkSnapshot snap;
     kk_snapshot_init(&snap);
-    snap.state_changed = 1;
+    kk_linux_toggle_sc_toast(&engine->sess, &snap);
     apply_snapshot(engine, &snap);
     kk_snapshot_free(&snap);
 }
@@ -162,6 +156,7 @@ static void ensure_ui(KeyKeyEngine *engine) {
     }
     KkUiCallbacks cb = {
         .cycle_im = ui_cycle,
+        .select_im = ui_select_im,
         .toggle_alpha = ui_alpha,
         .toggle_width = ui_width,
         .toggle_simplified = ui_simp,
@@ -176,7 +171,6 @@ static void ensure_ui(KeyKeyEngine *engine) {
 }
 
 static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, guint keycode, guint state) {
-    (void)keycode;
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
     if (!engine->ready) {
         return FALSE;
@@ -204,7 +198,7 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
     }
     KkSnapshot snap;
     kk_snapshot_init(&snap);
-    kk_linux_handle_key(&engine->sess, keyval, state, is_release, &snap);
+    kk_linux_handle_key_ex(&engine->sess, keyval, keycode, state, is_release, &snap);
     if (snap.handled) {
         apply_snapshot(engine, &snap);
     }

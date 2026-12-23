@@ -217,6 +217,63 @@ static void set_rgba(cairo_t *cr, Rgba c) {
 
 static void rounded_rect(cairo_t *cr, double x, double y, double w, double h, double r);
 static void measure_text(const char *text, const char *font, int *w, int *h);
+static void draw_text(cairo_t *cr, const char *text, const char *font, Rgba color, double x, double y);
+
+void kk_draw_appearance_preview(cairo_t *cr, const KkAppearance *appearance, int width, int height) {
+    Palette pal = resolve_palette(appearance);
+    int font = appearance->candidate_font_size;
+    if (font < 11) font = 11;
+    if (font > 32) font = 32;
+    char font_desc[32], key_desc[32], header_desc[32];
+    snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
+    snprintf(key_desc, sizeof(key_desc), "Sans Bold %d", font > 12 ? font - 2 : 10);
+    snprintf(header_desc, sizeof(header_desc), "Sans %d", font > 12 ? font - 1 : 11);
+    rounded_rect(cr, 0.5, 0.5, width - 1, height - 1, 8);
+    set_rgba(cr, pal.bg);
+    cairo_fill_preserve(cr);
+    set_rgba(cr, pal.border);
+    cairo_set_line_width(cr, 1);
+    cairo_stroke(cr);
+    rounded_rect(cr, 8, 8, width - 16, 22, 6);
+    set_rgba(cr, pal.header_bg);
+    cairo_fill(cr);
+    draw_text(cr, "m goi sai", header_desc, pal.header_fg, 16, 11);
+    const char *cands[] = {"唔該晒", "唔該", "唔好意思"};
+    if (appearance->horizontal_candidate_panel) {
+        int x = 8;
+        for (int i = 0; i < 3; i++) {
+            char key[4];
+            snprintf(key, sizeof(key), "%d", i + 1);
+            int kw = 0, kh = 0, cw = 0, ch = 0;
+            measure_text(key, key_desc, &kw, &kh);
+            measure_text(cands[i], font_desc, &cw, &ch);
+            int w = kw + cw + 16;
+            if (i == 0) {
+                rounded_rect(cr, x, 38, w, font + 10, 5);
+                set_rgba(cr, pal.hi);
+                cairo_fill(cr);
+            }
+            draw_text(cr, key, key_desc, i == 0 ? pal.hi_fg : pal.secondary, x + 6, 40);
+            draw_text(cr, cands[i], font_desc, i == 0 ? pal.hi_fg : pal.fg, x + 10 + kw, 38);
+            x += w + 8;
+        }
+    } else {
+        for (int i = 0; i < 3; i++) {
+            char key[4];
+            snprintf(key, sizeof(key), "%d", i + 1);
+            int y = 38 + i * (font + 12);
+            if (i == 0) {
+                rounded_rect(cr, 8, y, 180, font + 8, 5);
+                set_rgba(cr, pal.hi);
+                cairo_fill(cr);
+            }
+            int kw = 0, kh = 0;
+            measure_text(key, key_desc, &kw, &kh);
+            draw_text(cr, key, key_desc, i == 0 ? pal.hi_fg : pal.secondary, 14, y + 2);
+            draw_text(cr, cands[i], font_desc, i == 0 ? pal.hi_fg : pal.fg, 20 + kw, y + 1);
+        }
+    }
+}
 
 void kk_draw_keycap_emblem(cairo_t *cr, double x, double y, double size) {
     double pad = size * 0.045;
@@ -475,10 +532,13 @@ static void on_menu_float(GtkCheckMenuItem *item, gpointer data) {
 static void on_menu_im(GtkMenuItem *item, gpointer data) {
     KkUiHost *ui = (KkUiHost *)data;
     const char *id = (const char *)g_object_get_data(G_OBJECT(item), "kk-im");
-    if (id) {
-        kk_linux_set_primary_im(ui->sess, id);
-        refresh_bar(ui);
+    if (!id) return;
+    if (ui->cb.select_im) {
+        ui->cb.select_im(ui->cb.user, id);
+        return;
     }
+    kk_linux_set_primary_im(ui->sess, id);
+    refresh_bar(ui);
 }
 
 static const char *ui_t(KkUiHost *ui, const char *hk, const char *cn, const char *en) {
@@ -543,49 +603,14 @@ static void popup_gear_menu(KkUiHost *ui) {
     g_object_set_data_full(G_OBJECT(off), "kk-rev", g_strdup(""), g_free);
     g_signal_connect(off, "activate", G_CALLBACK(on_menu_reverse), ui);
     gtk_menu_shell_append(GTK_MENU_SHELL(rev_menu), off);
-    static const char *rev_ids[] = {
-        "ReverseLookup-Generic-NewYale-cin", "ReverseLookup-Cantonese-Yale",
-        "ReverseLookup-Cantonese-SidneyLau", "ReverseLookup-Cantonese-EduHK",
-        "ReverseLookup-Generic-Relaxhk-cin", "ReverseLookup-Generic-cj-cin",
-        "ReverseLookup-Generic-cj5-hk-cin", "ReverseLookup-Generic-stroke5-cin",
-        "ReverseLookup-Mandarin-bpmf-cin", "ReverseLookup-Mandarin-bpmf-cin-HanyuPinyin",
-        "ReverseLookup-Cantonese-Jyutping", NULL
-    };
-    const char *rev_labels[] = {
-        ui_t(ui, "反查新耶魯 (NewYale)", "反查新耶鲁 (NewYale)", "Reverse Lookup: NewYale Cantonese"),
-        ui_t(ui, "反查粵語耶魯拼音 (Yale)", "反查粤语耶鲁拼音 (Yale)", "Reverse Lookup: Cantonese Yale"),
-        ui_t(ui, "反查劉錫祥拼音 (Sidney Lau)", "反查刘锡祥拼音 (Sidney Lau)", "Reverse Lookup: Sidney Lau"),
-        ui_t(ui, "反查教育學院拼音 (EduHK)", "反查教育学院拼音 (EduHK)", "Reverse Lookup: EduHK / ILE"),
-        ui_t(ui, "反查鬆馳粵拼 (RelaxHK)", "反查松驰粤拼 (RelaxHK)", "Reverse Lookup: RelaxHK Cantonese"),
-        ui_t(ui, "反查倉頡三代", "反查仓颉三代", "Reverse Lookup: Cangjie 3"),
-        ui_t(ui, "反查倉頡五代（香港）", "反查仓颉五代（香港）", "Reverse Lookup: Cangjie 5 (HK)"),
-        ui_t(ui, "反查五筆畫", "反查五笔画", "Reverse Lookup: 5-Stroke"),
-        ui_t(ui, "反查注音讀音", "反查注音读音", "Reverse Lookup: Bopomofo"),
-        ui_t(ui, "反查漢語拼音", "反查汉语拼音", "Reverse Lookup: Hanyu Pinyin"),
-        ui_t(ui, "反查粵語粵拼 (Jyutping)", "反查粤语粤拼 (Jyutping)", "Reverse Lookup: Cantonese Jyutping")
-    };
-    for (int i = 0; rev_ids[i]; i++) {
-        GtkWidget *ri = gtk_check_menu_item_new_with_label(rev_labels[i]);
-        gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(ri), active_rev && !strcmp(active_rev, rev_ids[i]));
-        g_object_set_data_full(G_OBJECT(ri), "kk-rev", g_strdup(rev_ids[i]), g_free);
-        g_signal_connect(ri, "activate", G_CALLBACK(on_menu_reverse), ui);
-        gtk_menu_shell_append(GTK_MENU_SHELL(rev_menu), ri);
-    }
     KkImInfo rev_ims[32];
-    int rev_n = kk_linux_available_ims(ui->sess, rev_ims, 32);
+    int rev_n = kk_linux_list_ims(ui->sess, rev_ims, 32, 1);
     for (int i = 0; i < rev_n; i++) {
-        if (strncmp(rev_ims[i].identifier, "Generic-", 8) != 0) continue;
-        if (!strcmp(rev_ims[i].identifier, "Generic-Relaxhk-cin") ||
-            !strcmp(rev_ims[i].identifier, "Generic-NewYale-cin") ||
-            !strcmp(rev_ims[i].identifier, "Generic-cj-cin") ||
-            !strcmp(rev_ims[i].identifier, "Generic-cj5-hk-cin") ||
-            !strcmp(rev_ims[i].identifier, "Generic-stroke5-cin") ||
-            !strcmp(rev_ims[i].identifier, "Generic-simplex-cin") ||
-            !strcmp(rev_ims[i].identifier, "Generic-simplex5-hk-cin")) {
-            continue;
-        }
         char key[160];
-        snprintf(key, sizeof(key), "ReverseLookup-%s", rev_ims[i].identifier);
+        const char *target = rev_ims[i].identifier;
+        if (!strcmp(target, "SmartCantonese")) target = "Generic-NewYale-cin";
+        else if (!strcmp(target, "SmartMandarin") || !strcmp(target, "TraditionalMandarin")) target = "Mandarin-bpmf-cin";
+        snprintf(key, sizeof(key), "ReverseLookup-%s", target);
         GtkWidget *ri = gtk_check_menu_item_new_with_label(rev_ims[i].localized_name);
         gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(ri), active_rev && !strcmp(active_rev, key));
         g_object_set_data_full(G_OBJECT(ri), "kk-rev", g_strdup(key), g_free);
@@ -867,6 +892,9 @@ static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
         measure_text(ui->cand_text[i], font_desc, &cw, &ch);
         Rgba text = (highlighted && ui->cand_locked) ? pal.hi_fg : pal.fg;
         Rgba keyc = (highlighted && ui->cand_locked) ? pal.hi_fg : pal.secondary;
+        if (!(highlighted && ui->cand_locked) && !strcmp(key, "·")) {
+            keyc.a = 0.6;
+        }
         draw_text(cr, key, key_desc, keyc, r.x + 8, r.y + (r.h - kh) * 0.5);
         draw_text(cr, ui->cand_text[i], font_desc, text, r.x + 8 + kw + 6, r.y + (r.h - ch) * 0.5);
     }
@@ -1079,6 +1107,25 @@ static gboolean on_punct_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     return FALSE;
 }
 
+static gboolean on_punct_tooltip(GtkWidget *widget, gint x, gint y, gboolean keyboard, GtkTooltip *tooltip, gpointer data) {
+    (void)widget;
+    (void)keyboard;
+    KkUiHost *ui = (KkUiHost *)data;
+    int idx = 0;
+    for (int r = 0; r < 4; r++) {
+        const PunctKey *row = punct_rows(r);
+        for (int c = 0; c < punct_row_len(r); c++, idx++) {
+            if (hit(ui->punct_rects[idx], x, y)) {
+                char tip[32];
+                snprintf(tip, sizeof(tip), "%s -> %s", row[c].key, row[c].glyph);
+                gtk_tooltip_set_text(tooltip, tip);
+                return TRUE;
+            }
+        }
+    }
+    return FALSE;
+}
+
 static gboolean on_punct_press(GtkWidget *widget, GdkEventButton *event, gpointer data) {
     (void)widget;
     KkUiHost *ui = (KkUiHost *)data;
@@ -1121,9 +1168,11 @@ static void ensure_punct(KkUiHost *ui) {
     g_signal_connect(ui->punct, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete), NULL);
     g_signal_connect(ui->punct, "key-press-event", G_CALLBACK(on_punct_key), ui);
     ui->punct_area = gtk_drawing_area_new();
-    gtk_widget_add_events(ui->punct_area, GDK_BUTTON_PRESS_MASK);
+    gtk_widget_add_events(ui->punct_area, GDK_BUTTON_PRESS_MASK | GDK_POINTER_MOTION_MASK);
+    gtk_widget_set_has_tooltip(ui->punct_area, TRUE);
     g_signal_connect(ui->punct_area, "draw", G_CALLBACK(on_punct_draw), ui);
     g_signal_connect(ui->punct_area, "button-press-event", G_CALLBACK(on_punct_press), ui);
+    g_signal_connect(ui->punct_area, "query-tooltip", G_CALLBACK(on_punct_tooltip), ui);
     gtk_container_add(GTK_CONTAINER(ui->punct), ui->punct_area);
     int w = 0, h = 0;
     layout_punct(ui, &w, &h);
@@ -1180,9 +1229,10 @@ static gboolean on_symbol_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
         cairo_fill(cr);
         const char *label = cat->labels[idx] && cat->labels[idx][0] ? cat->labels[idx] : cat->items[idx];
         int tw = 0, th = 0;
-        measure_text(label, "Sans 13", &tw, &th);
+        const char *font = cat->is_button_list ? "Sans 14" : "Sans 13";
+        measure_text(label, font, &tw, &th);
         double tx = cat->is_button_list ? r.x + (r.w - tw) * 0.5 : r.x + 8;
-        draw_text(cr, label, "Sans 13", idx == ui->symbol_sel ? pal.hi_fg : pal.fg, tx, r.y + (r.h - th) * 0.5);
+        draw_text(cr, label, font, idx == ui->symbol_sel ? pal.hi_fg : pal.fg, tx, r.y + (r.h - th) * 0.5);
     }
     return FALSE;
 }
@@ -1229,7 +1279,7 @@ static gboolean on_symbols_key(GtkWidget *widget, GdkEventKey *event, gpointer d
 static void ensure_symbols(KkUiHost *ui) {
     if (ui->symbols) return;
     ui->symbols = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_title(GTK_WINDOW(ui->symbols), "KeyKey Symbols");
+    gtk_window_set_title(GTK_WINDOW(ui->symbols), "符號與罐頭訊息表");
     gtk_window_set_default_size(GTK_WINDOW(ui->symbols), 380, 270);
     gtk_window_set_keep_above(GTK_WINDOW(ui->symbols), TRUE);
     gtk_window_set_accept_focus(GTK_WINDOW(ui->symbols), TRUE);
@@ -1417,16 +1467,8 @@ void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
     if (snap->beep && ui->appearance.play_sound_on_typing_error) {
         gdk_display_beep(gdk_display_get_default());
     }
-    if (snap->state_changed && ui->appearance.show_notify_window) {
-        char *im = kk_linux_primary_im_localized(ui->sess);
-        const char *msg = im && im[0] ? im : "KeyKey";
-        if (snap->composing_text && !snap->composing_text[0] && !snap->candidate_visible) {
-            msg = ui->sess->alphanumeric
-                ? (ui->sess->full_width ? "英文（全形）" : "英文")
-                : (ui->sess->full_width ? "中文（全形）" : "中文");
-        }
-        kk_ui_toast(ui, msg);
-        free(im);
+    if (snap->status_toast && snap->status_toast[0]) {
+        kk_ui_toast(ui, snap->status_toast);
     }
 }
 
@@ -1436,7 +1478,8 @@ void kk_ui_toggle_symbols(KkUiHost *ui) {
         gtk_widget_hide(ui->symbols);
         return;
     }
-    if (ui->appearance.keyboard_follow_cursor) place_near_caret(ui, ui->symbols, 1);
+    gtk_window_set_title(GTK_WINDOW(ui->symbols), ui_t(ui, "符號與罐頭訊息表", "符号与罐头讯息表", "Symbols & Snippets"));
+    place_near_caret(ui, ui->symbols, 1);
     gtk_widget_show_all(ui->symbols);
     gtk_window_present(GTK_WINDOW(ui->symbols));
     gtk_widget_grab_focus(ui->symbols);
@@ -1448,6 +1491,7 @@ void kk_ui_toggle_punctuation(KkUiHost *ui) {
         gtk_widget_hide(ui->punct);
         return;
     }
+    gtk_window_set_title(GTK_WINDOW(ui->punct), ui_t(ui, "標點符號鍵盤", "标点符号键盘", "Punctuation Keyboard"));
     if (ui->appearance.keyboard_follow_cursor) place_near_caret(ui, ui->punct, 1);
     gtk_widget_show_all(ui->punct);
 }

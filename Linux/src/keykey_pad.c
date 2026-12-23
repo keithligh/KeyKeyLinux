@@ -55,19 +55,15 @@ static void ui_cycle(void *user) {
     PadApp *app = (PadApp *)user;
     KkSnapshot snap;
     kk_snapshot_init(&snap);
-    if (kk_session_is_composing(app->sess.session) || kk_session_is_candidate_visible(app->sess.session)) {
-        char *residue = kk_bytes_to_cstr(kk_session_residue_text(app->sess.session, app->sess.runtime));
-        if (residue && residue[0]) {
-            free(snap.committed_text);
-            snap.committed_text = residue;
-        } else {
-            free(residue);
-        }
-    }
-    kk_linux_cycle_im(&app->sess);
-    app->sess.alphanumeric = 0;
-    snap.handled = 1;
-    snap.state_changed = 1;
+    kk_linux_cycle_im_toast(&app->sess, &snap);
+    apply_snap(app, &snap);
+    kk_snapshot_free(&snap);
+}
+static void ui_select_im(void *user, const char *identifier) {
+    PadApp *app = (PadApp *)user;
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    kk_linux_select_im(&app->sess, identifier, &snap);
     apply_snap(app, &snap);
     kk_snapshot_free(&snap);
 }
@@ -81,19 +77,17 @@ static void ui_alpha(void *user) {
 }
 static void ui_width(void *user) {
     PadApp *app = (PadApp *)user;
-    kk_linux_toggle_full_width(&app->sess);
     KkSnapshot snap;
     kk_snapshot_init(&snap);
-    snap.state_changed = 1;
+    kk_linux_toggle_full_width_toast(&app->sess, &snap);
     apply_snap(app, &snap);
     kk_snapshot_free(&snap);
 }
 static void ui_simp(void *user) {
     PadApp *app = (PadApp *)user;
-    kk_linux_toggle_sc(&app->sess);
     KkSnapshot snap;
     kk_snapshot_init(&snap);
-    snap.state_changed = 1;
+    kk_linux_toggle_sc_toast(&app->sess, &snap);
     apply_snap(app, &snap);
     kk_snapshot_free(&snap);
 }
@@ -161,7 +155,7 @@ static gboolean on_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
 
     KkSnapshot snap;
     kk_snapshot_init(&snap);
-    kk_linux_handle_key(&app->sess, event->keyval, event->state, event->type == GDK_KEY_RELEASE, &snap);
+    kk_linux_handle_key_ex(&app->sess, event->keyval, event->hardware_keycode, event->state, event->type == GDK_KEY_RELEASE, &snap);
     if (snap.handled) {
         apply_snap(app, &snap);
     }
@@ -243,6 +237,7 @@ int main(int argc, char **argv) {
 
     KkUiCallbacks cb = {
         .cycle_im = ui_cycle,
+        .select_im = ui_select_im,
         .toggle_alpha = ui_alpha,
         .toggle_width = ui_width,
         .toggle_simplified = ui_simp,

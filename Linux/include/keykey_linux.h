@@ -37,6 +37,7 @@ typedef struct {
     uint32_t reading_length_utf16;
     int open_symbol_window;
     int open_punctuation_keyboard;
+    char *status_toast;
 } KkSnapshot;
 
 typedef struct {
@@ -110,14 +111,22 @@ void kk_linux_handle_key(KkLinuxSession *sess,
                          uint32_t state,
                          int is_release,
                          KkSnapshot *out);
+void kk_linux_handle_key_ex(KkLinuxSession *sess,
+                            uint32_t keyval,
+                            uint32_t keycode,
+                            uint32_t state,
+                            int is_release,
+                            KkSnapshot *out);
 
 int  kk_linux_available_ims(KkLinuxSession *sess, KkImInfo *out, int max_out);
 int  kk_linux_list_ims(KkLinuxSession *sess, KkImInfo *out, int max_out, int include_suppressed);
 void kk_linux_localize_im_name(const char *identifier, const char *fallback, const char *ui_lang,
                                char *out, size_t out_len);
 int  kk_linux_set_primary_im(KkLinuxSession *sess, const char *identifier);
+void kk_linux_select_im(KkLinuxSession *sess, const char *identifier, KkSnapshot *out);
 char *kk_linux_primary_im_localized(KkLinuxSession *sess);
 int  kk_linux_cycle_im(KkLinuxSession *sess);
+void kk_linux_cycle_im_toast(KkLinuxSession *sess, KkSnapshot *out);
 int  kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_t err_len);
 int  kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err, size_t err_len);
 
@@ -129,9 +138,11 @@ void kk_linux_change_page(KkLinuxSession *sess, int next_page, KkSnapshot *out);
 void kk_linux_commit_text(KkLinuxSession *sess, const char *text, KkSnapshot *out);
 void kk_linux_repeat_last(KkLinuxSession *sess, KkSnapshot *out);
 int  kk_linux_toggle_sc(KkLinuxSession *sess);
+void kk_linux_toggle_sc_toast(KkLinuxSession *sess, KkSnapshot *out);
 int  kk_linux_is_sc(KkLinuxSession *sess);
 void kk_linux_toggle_alphanumeric(KkLinuxSession *sess, KkSnapshot *out);
 void kk_linux_toggle_full_width(KkLinuxSession *sess);
+void kk_linux_toggle_full_width_toast(KkLinuxSession *sess, KkSnapshot *out);
 
 int  kk_linux_symbol_categories(KkLinuxSession *sess, KkSymbolCategory **out, int *count);
 void kk_linux_symbol_categories_free(KkSymbolCategory *cats, int count);

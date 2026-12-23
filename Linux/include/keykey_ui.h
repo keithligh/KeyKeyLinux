@@ -13,6 +13,7 @@ typedef struct KkUiHost KkUiHost;
 
 typedef struct {
     void (*cycle_im)(void *user);
+    void (*select_im)(void *user, const char *identifier);
     void (*toggle_alpha)(void *user);
     void (*toggle_width)(void *user);
     void (*toggle_simplified)(void *user);
@@ -39,6 +40,7 @@ int  kk_ui_punctuation_visible(KkUiHost *ui);
 int  kk_ui_handle_symbol_key(KkUiHost *ui, uint32_t keyval, uint32_t state);
 const char *kk_ui_punctuation_for_key(KkUiHost *ui, uint32_t keyval);
 void kk_draw_keycap_emblem(cairo_t *cr, double x, double y, double size);
+void kk_draw_appearance_preview(cairo_t *cr, const KkAppearance *appearance, int width, int height);
 
 #ifdef __cplusplus
 }
