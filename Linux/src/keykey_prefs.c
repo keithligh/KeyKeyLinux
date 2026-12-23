@@ -18,7 +18,7 @@
 #define MAX_MODS 48
 #define MAX_GENERIC 64
 #define MAX_SNIP 32
-#define KEYKEY_APP_VERSION "1.0.46"
+#define KEYKEY_APP_VERSION "1.0.47"
 
 typedef struct {
     char name[128];
@@ -553,9 +553,34 @@ static GtkWidget *entry(gpointer app) {
     return w;
 }
 
+static gboolean on_prefs_scroll_passthrough(GtkWidget *widget, GdkEventScroll *event, gpointer data) {
+    (void)data;
+    GtkWidget *scroll = gtk_widget_get_ancestor(widget, GTK_TYPE_SCROLLED_WINDOW);
+    if (scroll) {
+        GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
+        if (adj) {
+            gdouble step = gtk_adjustment_get_step_increment(adj);
+            gdouble value = gtk_adjustment_get_value(adj);
+            if (step < 1.0) step = 32.0;
+            if (event->direction == GDK_SCROLL_UP) value -= step;
+            else if (event->direction == GDK_SCROLL_DOWN) value += step;
+            else if (event->direction == GDK_SCROLL_SMOOTH) value += event->delta_y * step;
+            gtk_adjustment_set_value(adj, value);
+        }
+    }
+    /* KeyKeyMac pickers keep their value while the Preferences page scrolls. */
+    return TRUE;
+}
+
+static void prefs_scroll_keeps_value(GtkWidget *widget) {
+    gtk_widget_add_events(widget, GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK);
+    g_signal_connect(widget, "scroll-event", G_CALLBACK(on_prefs_scroll_passthrough), NULL);
+}
+
 static GtkWidget *combo(gpointer app) {
     GtkWidget *w = gtk_combo_box_text_new();
     g_signal_connect(w, "changed", G_CALLBACK(on_any_changed), app);
+    prefs_scroll_keeps_value(w);
     return w;
 }
 
@@ -3037,6 +3062,7 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_container_set_border_width(GTK_CONTAINER(box), 12);
     app->cj_gen = gtk_combo_box_text_new();
+    prefs_scroll_keeps_value(app->cj_gen);
     gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->cj_gen), prefs_t(app, "第三代（經典標準）", "第三代（经典标准）", "3rd Generation (Classic)"));
     gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->cj_gen), prefs_t(app, "第五代（香港標準）", "第五代（香港标准）", "5th Generation (Hong Kong)"));
     gtk_combo_box_set_active(GTK_COMBO_BOX(app->cj_gen), 0);
@@ -3401,6 +3427,7 @@ static GtkWidget *build_phrases(PrefsApp *app) {
     gtk_widget_set_opacity(note, 0.55);
     gtk_box_pack_start(GTK_BOX(box), note, FALSE, FALSE, 0);
     app->phrase_mode = gtk_combo_box_text_new();
+    prefs_scroll_keeps_value(app->phrase_mode);
     refresh_phrase_mode_label(app);
     apply_default_phrase_mode(app);
     g_signal_connect(app->phrase_mode, "changed", G_CALLBACK(on_phrase_mode_changed), app);
