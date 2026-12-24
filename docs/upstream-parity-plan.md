@@ -17,7 +17,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | 5-Stroke (`筆`): `hspnz`, `wsadz`, `jklui`, G6 numpad, UIOJKL | yes | present |
 | Smart Phonetic / Traditional Phonetic (`注`) | yes | present |
 | Custom `.cin` import UTF-8 / UTF-16 / Big5 | yes | present: Preferences import and `.cin` open-with validate and write normalized UTF-8, matching Mac CinHelper |
-| Unlimited user tables, HKSCS Plane-2 | yes | present, engine |
+| Unlimited user tables, HKSCS Plane-2 | yes | present, engine; the `.deb` depends on `fonts-hanazono` so Plane-2 candidates render |
 
 ## 2. Everyday typing behavior
 
@@ -103,7 +103,7 @@ Ubuntu: present. Custom categories appear above built-in categories, built-in ro
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.69` version. Changing the UI language keeps the current update status and retranslates it, matching Mac. About notices load `LICENSE.txt` from the data directory first, matching Mac, and the View Notices button shares one horizontal row with the notices copy. A release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key. Save failures show the Mac banner with the locale error text.
+Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.70` version. Changing the UI language keeps the current update status and retranslates it, matching Mac. About notices load `LICENSE.txt` from the data directory first, matching Mac, and the View Notices button shares one horizontal row with the notices copy. A release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key. Save failures show the Mac banner with the locale error text.
 
 Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escape cancels, Return confirms OK, `--tab`, `--import-cin`. Tab chips stay 74×46 and do not stretch across the window, matching Mac. A divider sits under the nine-tab strip and above the footer, matching Mac. Save failures show the Mac red banner above the footer. Stepper labels include the live value once, matching Mac, including `候選字體大小： N pt`. Scrolling a Preferences page leaves combo values unchanged, matching Mac pickers.
 

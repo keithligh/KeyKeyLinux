@@ -1,9 +1,9 @@
 Package: keykey
-Version: 1.0.69
+Version: 1.0.70
 Section: utils
 Priority: optional
 Architecture: @ARCH@
-Depends: ibus, libgtk-3-0t64 | libgtk-3-0, libibus-1.0-5, libsqlite3-0, libicu74 | libicu72, fonts-noto-cjk
+Depends: ibus, libgtk-3-0t64 | libgtk-3-0, libibus-1.0-5, libsqlite3-0, libicu74 | libicu72, fonts-noto-cjk, fonts-hanazono
 Maintainer: Keith Li <https://keithli.com>
 Homepage: https://github.com/keithligh/KeyKeyUbuntu
 Description: KeyKey Cantonese-first Traditional Chinese IME for Ubuntu
