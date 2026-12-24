@@ -1,0 +1,12 @@
+# Traditional Chinese (Hong Kong) translations for KeyKey IBus metadata.
+msgid ""
+msgstr ""
+"Language: zh_HK\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "KeyKey Cantonese-first Traditional Chinese IME"
+msgstr "KeyKey 粵語優先繁體中文輸入法"
+
+msgid "Cantonese-first Traditional Chinese input (Yale, Jyutping, Quick, Cangjie, Stroke, Phonetic, .cin)"
+msgstr "粵語優先繁體中文輸入（耶魯、粵拼、速成、倉頡、筆畫、注音、.cin）"

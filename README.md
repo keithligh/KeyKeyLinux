@@ -25,7 +25,7 @@ KeyKey for Ubuntu 共用 KeyKeyMac 的純 Rust 語言引擎與 `KeyKeyLexicon.kl
 
 最簡單的方法是安裝 `.deb`，不必開終端機，也不必自己編譯。
 
-1. 下載 `keykey_1.0.68_amd64.deb`。
+1. 下載 `keykey_1.0.69_amd64.deb`。
 2. 在檔案管理員雙擊這個檔案。
 3. Ubuntu 會開啟軟件安裝畫面。按 **安裝**，然後輸入密碼。
 4. 安裝完成後，會自動開啟 **開始使用 KeyKey**。如果沒有出現，到應用程式列表開啟它。
@@ -43,13 +43,13 @@ Ubuntu 24.04 或相容版本，以及：
 ```bash
 sudo apt-get install -y build-essential pkg-config cargo \
   libgtk-3-dev libibus-1.0-dev ibus libsqlite3-dev libicu-dev \
-  fonts-noto-cjk dpkg-dev
+  fonts-noto-cjk dpkg-dev gettext
 ```
 
 ```bash
 ./Tools/build-linux.sh
 ./Packaging/ubuntu/build-deb.sh
-sudo apt install ./dist/keykey_1.0.68_amd64.deb
+sudo apt install ./dist/keykey_1.0.69_amd64.deb
 ```
 
 ## 試打

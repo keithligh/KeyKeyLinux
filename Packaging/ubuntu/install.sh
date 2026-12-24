@@ -53,6 +53,10 @@ install_files() {
   install -m 0755 "$ROOT_DIR/build/keykey-preferences" "$BINDIR/keykey-preferences"
   install -m 0755 "$ROOT_DIR/build/keykey-setup" "$BINDIR/keykey-setup"
   install -m 0755 "$ROOT_DIR/build/ibus-engine-keykey" "$LIBEXECDIR/ibus-engine-keykey"
+  for loc in zh_HK zh_TW zh_CN; do
+    install -d "$PREFIX/share/locale/$loc/LC_MESSAGES"
+    install -m 0644 "$ROOT_DIR/build/locale/$loc/LC_MESSAGES/keykey.mo" "$PREFIX/share/locale/$loc/LC_MESSAGES/keykey.mo"
+  done
   install -m 0644 "$ROOT_DIR/Databases/KeyKeyLexicon.klm" "$DATADIR/Databases/KeyKeyLexicon.klm"
   install -m 0644 "$ROOT_DIR/DataTables/Relaxhk.cin" "$DATADIR/DataTables/Relaxhk.cin"
   install -m 0644 "$ROOT_DIR/DataTables/NewYale.cin" "$DATADIR/DataTables/NewYale.cin"

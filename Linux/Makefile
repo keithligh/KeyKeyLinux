@@ -11,9 +11,18 @@ IBUS_LIBS := $(shell pkg-config --libs ibus-1.0)
 ICU_CFLAGS := $(shell pkg-config --cflags icu-uc icu-i18n)
 NATIVE_LIBS := -lsqlite3 -licuuc -licui18n -licudata -lm -ldl -lpthread
 
-.PHONY: all engine clean
+.PHONY: all engine locales clean
 
-all: engine $(BUILD)/keykey-cli $(BUILD)/keykey-pad $(BUILD)/keykey-preferences $(BUILD)/keykey-setup $(BUILD)/ibus-engine-keykey
+LOCALES := zh_HK zh_TW zh_CN
+
+all: engine locales $(BUILD)/keykey-cli $(BUILD)/keykey-pad $(BUILD)/keykey-preferences $(BUILD)/keykey-setup $(BUILD)/ibus-engine-keykey
+
+locales: $(BUILD)
+	@command -v msgfmt >/dev/null || { echo "Missing msgfmt (gettext)" >&2; exit 1; }
+	@for loc in $(LOCALES); do \
+	  mkdir -p $(BUILD)/locale/$$loc/LC_MESSAGES; \
+	  msgfmt -o $(BUILD)/locale/$$loc/LC_MESSAGES/keykey.mo $(ROOT)/Linux/po/$$loc.po; \
+	done
 
 engine: $(ENGINE_LIB)
 

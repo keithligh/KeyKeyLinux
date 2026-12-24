@@ -1,0 +1,11 @@
+# KeyKey IBus component strings.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "KeyKey Cantonese-first Traditional Chinese IME"
+msgstr ""
+
+msgid "Cantonese-first Traditional Chinese input (Yale, Jyutping, Quick, Cangjie, Stroke, Phonetic, .cin)"
+msgstr ""
