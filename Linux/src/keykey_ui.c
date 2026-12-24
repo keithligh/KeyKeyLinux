@@ -722,17 +722,33 @@ static const char *ui_t(KkUiHost *ui, const char *hk, const char *cn, const char
     return hk;
 }
 
+static GtkWidget *gear_im_menu_item(const char *name, const char *identifier, int active) {
+    GtkWidget *item = gtk_check_menu_item_new();
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    GtkWidget *lab = gtk_label_new(name ? name : "");
+    gtk_widget_set_halign(lab, GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(row), lab, TRUE, TRUE, 0);
+    char badge[16];
+    kk_linux_im_badge(identifier, name, badge, sizeof(badge));
+    if (badge[0]) {
+        GtkWidget *badge_lab = gtk_label_new(badge);
+        gtk_widget_set_opacity(badge_lab, 0.55);
+        gtk_box_pack_end(GTK_BOX(row), badge_lab, FALSE, FALSE, 0);
+    }
+    gtk_container_add(GTK_CONTAINER(item), row);
+    gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(item), active);
+    gtk_widget_show_all(row);
+    return item;
+}
+
 static void append_gear_im_items(KkUiHost *ui, GtkWidget *menu) {
     KkImInfo *ims = NULL;
     int n = kk_linux_list_ims_all(ui->sess, 0, &ims);
     char *primary = kk_bytes_to_cstr(kk_runtime_primary_im(ui->sess->runtime));
     for (int i = 0; i < n; i++) {
-        char badge[16];
-        char label[160];
-        kk_linux_im_badge(ims[i].identifier, ims[i].localized_name, badge, sizeof(badge));
-        snprintf(label, sizeof(label), "%s  %s", ims[i].localized_name, badge);
-        GtkWidget *item = gtk_check_menu_item_new_with_label(label);
-        gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(item), primary && !strcmp(ims[i].identifier, primary));
+        /* KeyKeyMac gear-menu titles are localized names; macOS 14+ also shows the method badge. */
+        GtkWidget *item = gear_im_menu_item(ims[i].localized_name, ims[i].identifier,
+                                            primary && !strcmp(ims[i].identifier, primary));
         g_object_set_data_full(G_OBJECT(item), "kk-im", g_strdup(ims[i].identifier), g_free);
         g_signal_connect(item, "activate", G_CALLBACK(on_menu_im), ui);
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);

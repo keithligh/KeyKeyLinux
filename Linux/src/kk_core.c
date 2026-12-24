@@ -1181,9 +1181,9 @@ void kk_linux_localize_im_name(const char *identifier, const char *fallback, con
         if (!strcmp(identifier, "SmartCantonese")) {
             name = pick_ui_lang(ui_lang, "智慧粵語", "智慧粤语", "Smart Cantonese");
         } else if (!strcmp(identifier, "Generic-Relaxhk-cin")) {
-            name = pick_ui_lang(ui_lang, "鬆馳耶魯", "松驰耶鲁", "RelaxHK Cantonese (鬆馳耶魯)");
+            name = pick_ui_lang(ui_lang, "鬆馳耶魯", "松驰耶鲁", "RelaxHK");
         } else if (!strcmp(identifier, "Generic-NewYale-cin")) {
-            name = pick_ui_lang(ui_lang, "新耶魯", "新耶鲁", "NewYale Cantonese (新耶魯)");
+            name = pick_ui_lang(ui_lang, "新耶魯", "新耶鲁", "NewYale");
         } else if (!strcmp(identifier, "Generic-simplex-cin")) {
             name = pick_ui_lang(ui_lang, "速成三代", "速成三代", "Quick 3");
         } else if (!strcmp(identifier, "Generic-cj-cin")) {
