@@ -82,6 +82,15 @@ assoc_tails_err="$("$CLI" --parse-assoc "$assoc_tails" 2>&1 || true)"
 echo "$assoc_tails_err" | grep -q "Line 1 has no continuation tails after the delimiter." || fail "delimiter-only associated-phrase line did not use the KeyKeyMac error text"
 rm -f "$assoc_tails"
 rm -f "$assoc_ok" "$assoc_bad"
+assoc_utf16_nul="$(mktemp /tmp/keykey-assoc-utf16-nul-XXXX)"
+python3 - "$assoc_utf16_nul" <<'PY'
+import sys
+text = "唔 該,該晒\n".encode("utf-16le")
+open(sys.argv[1], "wb").write(b"\xff\xfe" + text[:8] + b"\x00\x00" + text[8:])
+PY
+assoc_utf16_err="$("$CLI" --parse-assoc "$assoc_utf16_nul" 2>&1 || true)"
+echo "$assoc_utf16_err" | grep -q "Binary NUL code unit detected in UTF-16LE file." || fail "UTF-16LE NUL associated-phrase file did not use the KeyKeyMac CinHelper error text"
+rm -f "$assoc_utf16_nul"
 
 "$CLI" --parity-selftest | grep -q "parity-selftest OK" || fail "KeyKeyMac Shift/associated key parity checks failed"
 

@@ -133,6 +133,7 @@ void kk_linux_select_im(KkLinuxSession *sess, const char *identifier, KkSnapshot
 char *kk_linux_primary_im_localized(KkLinuxSession *sess);
 int  kk_linux_cycle_im(KkLinuxSession *sess);
 void kk_linux_cycle_im_toast(KkLinuxSession *sess, KkSnapshot *out);
+char *kk_linux_decode_traditional_text(const unsigned char *bytes, size_t n, char *err, size_t err_len);
 int  kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_t err_len);
 int  kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err, size_t err_len);
 void kk_linux_seed_generic_doc(KkLinuxSession *sess, KkPlist *doc, const char *module_id);

@@ -241,6 +241,67 @@ int main(int argc, char **argv) {
             }
             unlink(bad_path);
         }
+        {
+            /* KeyKeyMac CinHelper rejects UTF-16 .cin files that contain a NUL code unit. */
+            char nul_path[] = "/tmp/keykey-utf16-nul-XXXXXX.cin";
+            int fd = mkstemps(nul_path, 4);
+            if (fd < 0) {
+                fprintf(stderr, "parity-selftest: cannot create UTF-16 NUL cin\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            unsigned char nul_cin[] = {
+                0xFF, 0xFE,
+                '%', 0x00, 'e', 0x00, 'n', 0x00, 'a', 0x00, 'm', 0x00, 'e', 0x00, ' ', 0x00,
+                'N', 0x00, 'u', 0x00, 'l', 0x00, '\n', 0x00,
+                0x00, 0x00,
+                '%', 0x00, 'c', 0x00, 'h', 0x00, 'a', 0x00, 'r', 0x00, 'd', 0x00, 'e', 0x00, 'f', 0x00,
+                ' ', 0x00, 'b', 0x00, 'e', 0x00, 'g', 0x00, 'i', 0x00, 'n', 0x00, '\n', 0x00,
+                'a', 0x00, ' ', 0x00, 0x32, 0x75, '\n', 0x00,
+                '%', 0x00, 'c', 0x00, 'h', 0x00, 'a', 0x00, 'r', 0x00, 'd', 0x00, 'e', 0x00, 'f', 0x00,
+                ' ', 0x00, 'e', 0x00, 'n', 0x00, 'd', 0x00, '\n', 0x00
+            };
+            if (write(fd, nul_cin, sizeof(nul_cin)) < 0) {
+                close(fd);
+                unlink(nul_path);
+                fprintf(stderr, "parity-selftest: cannot write UTF-16 NUL cin\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            close(fd);
+            char err[256] = {0};
+            if (kk_linux_import_cin(&sess, nul_path, err, sizeof(err)) == 0 ||
+                !strstr(err, "Binary NUL code unit detected in UTF-16LE file.")) {
+                fprintf(stderr, "parity-selftest: UTF-16LE NUL cin was not rejected (%s)\n", err);
+                unlink(nul_path);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            unlink(nul_path);
+        }
+        {
+            unsigned char assoc_nul[] = {
+                0xFF, 0xFE,
+                0x5C, 0x55, ' ', 0x00, 0x8B, 0x8A, ',', 0x00,
+                0x00, 0x00,
+                0x8B, 0x8A, 0x0A, 0x00
+            };
+            char *normalized = NULL;
+            int heads = 0, tails = 0;
+            char err[256] = {0};
+            if (kk_linux_parse_custom_assoc(assoc_nul, sizeof(assoc_nul), &normalized, &heads, &tails, err, sizeof(err)) == 0 ||
+                !strstr(err, "Binary NUL code unit detected in UTF-16LE file.")) {
+                fprintf(stderr, "parity-selftest: UTF-16LE NUL associated-phrase file was not rejected (%s)\n", err);
+                free(normalized);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            free(normalized);
+        }
         kk_linux_set_primary_im(&sess, "SmartCantonese");
         kk_session_clear(sess.session);
         kk_session_activate(sess.session, sess.runtime);

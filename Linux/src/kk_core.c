@@ -1429,13 +1429,23 @@ static char *decode_cin_bytes(const unsigned char *bytes, size_t n, char *err, s
         return out;
     }
     if (n >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF))) {
+        int le = bytes[0] == 0xFF;
         if ((n - 2) % 2 != 0) {
-            snprintf(err, err_len, bytes[0] == 0xFF ? "Truncated UTF-16LE encoding." : "Truncated UTF-16BE encoding.");
+            snprintf(err, err_len, le ? "Truncated UTF-16LE encoding." : "Truncated UTF-16BE encoding.");
             return NULL;
         }
-        char *out = iconv_to_utf8(bytes[0] == 0xFF ? "UTF-16LE" : "UTF-16BE", bytes + 2, n - 2);
+        /* KeyKeyMac CinHelper rejects UTF-16 files that contain a NUL code unit. */
+        for (size_t i = 2; i + 1 < n; i += 2) {
+            if (bytes[i] == 0 && bytes[i + 1] == 0) {
+                snprintf(err, err_len, le
+                                           ? "Binary NUL code unit detected in UTF-16LE file."
+                                           : "Binary NUL code unit detected in UTF-16BE file.");
+                return NULL;
+            }
+        }
+        char *out = iconv_to_utf8(le ? "UTF-16LE" : "UTF-16BE", bytes + 2, n - 2);
         if (!out) {
-            snprintf(err, err_len, bytes[0] == 0xFF ? "Invalid UTF-16LE encoding." : "Invalid UTF-16BE encoding.");
+            snprintf(err, err_len, le ? "Invalid UTF-16LE encoding." : "Invalid UTF-16BE encoding.");
         }
         return out;
     }
@@ -1735,9 +1745,14 @@ static char *read_generic_cin_text(KkLinuxSession *sess, const char *module_id) 
         return NULL;
     }
     char err[160];
-    char *decoded = decode_cin_bytes(raw, got, err, sizeof(err));
+    char *decoded = kk_linux_decode_traditional_text(raw, got, err, sizeof(err));
     free(raw);
     return decoded;
+}
+
+char *kk_linux_decode_traditional_text(const unsigned char *bytes, size_t n, char *err, size_t err_len) {
+    if (err && err_len) err[0] = 0;
+    return decode_cin_bytes(bytes, n, err, err_len);
 }
 
 void kk_linux_seed_generic_doc(KkLinuxSession *sess, KkPlist *doc, const char *module_id) {
@@ -1919,7 +1934,7 @@ int kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_
         snprintf(err, err_len, "Unable to read .cin file.");
         return -1;
     }
-    char *decoded = decode_cin_bytes(raw, got, err, err_len);
+    char *decoded = kk_linux_decode_traditional_text(raw, got, err, err_len);
     free(raw);
     if (!decoded) return -1;
     normalize_newlines(decoded);

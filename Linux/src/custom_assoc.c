@@ -2,7 +2,6 @@
 #include "keykey_linux.h"
 
 #include <ctype.h>
-#include <iconv.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -89,85 +88,6 @@ static int tail_sep_len(const char *s) {
     return 0;
 }
 
-static char *decode_bytes(const unsigned char *bytes, size_t n, char *err, size_t err_len) {
-    if (n >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) {
-        bytes += 3;
-        n -= 3;
-    }
-    if (n >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF))) {
-        const char *from = (bytes[0] == 0xFF) ? "UTF-16LE" : "UTF-16BE";
-        iconv_t cd = iconv_open("UTF-8", from);
-        if (cd == (iconv_t)-1) {
-            snprintf(err, err_len, bytes[0] == 0xFF ? "Invalid UTF-16LE encoding." : "Invalid UTF-16BE encoding.");
-            return NULL;
-        }
-        size_t inleft = n - 2;
-        char *inbuf = (char *)(bytes + 2);
-        size_t outcap = n * 2 + 8;
-        char *out = (char *)malloc(outcap);
-        char *outbuf = out;
-        size_t outleft = outcap - 1;
-        if (!out || iconv(cd, &inbuf, &inleft, &outbuf, &outleft) == (size_t)-1) {
-            iconv_close(cd);
-            free(out);
-            snprintf(err, err_len, bytes[0] == 0xFF ? "Invalid UTF-16LE encoding." : "Invalid UTF-16BE encoding.");
-            return NULL;
-        }
-        iconv_close(cd);
-        *outbuf = 0;
-        return out;
-    }
-
-    int utf8_ok = 1;
-    for (size_t i = 0; i < n; ) {
-        int len = utf8_len(bytes[i]);
-        if (len <= 0 || i + (size_t)len > n) {
-            utf8_ok = 0;
-            break;
-        }
-        for (int k = 1; k < len; k++) {
-            if ((bytes[i + (size_t)k] & 0xC0) != 0x80) {
-                utf8_ok = 0;
-                break;
-            }
-        }
-        if (!utf8_ok) break;
-        i += (size_t)len;
-    }
-    if (memchr(bytes, 0, n)) {
-        snprintf(err, err_len, "Binary NUL character detected in custom associated-phrase file.");
-        return NULL;
-    }
-    if (utf8_ok) {
-        char *out = (char *)malloc(n + 1);
-        if (!out) return NULL;
-        memcpy(out, bytes, n);
-        out[n] = 0;
-        return out;
-    }
-
-    iconv_t cd = iconv_open("UTF-8", "BIG5-HKSCS");
-    if (cd == (iconv_t)-1) cd = iconv_open("UTF-8", "CP950");
-    if (cd == (iconv_t)-1) {
-        snprintf(err, err_len, "Unsupported or corrupt text encoding (expected UTF-8, UTF-16, or Big5/CP950).");
-        return NULL;
-    }
-    size_t inleft = n;
-    char *inbuf = (char *)bytes;
-    size_t outcap = n * 3 + 8;
-    char *out = (char *)malloc(outcap);
-    char *outbuf = out;
-    size_t outleft = outcap - 1;
-    if (!out || iconv(cd, &inbuf, &inleft, &outbuf, &outleft) == (size_t)-1) {
-        iconv_close(cd);
-        free(out);
-        snprintf(err, err_len, "Unsupported or corrupt text encoding (expected UTF-8, UTF-16, or Big5/CP950).");
-        return NULL;
-    }
-    iconv_close(cd);
-    *outbuf = 0;
-    return out;
-}
 
 static AssocHead *find_head(AssocHead **heads, int *count, int *cap, const char *head) {
     for (int i = 0; i < *count; i++) {
@@ -215,7 +135,8 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
         snprintf(err, err_len, "The custom associated-phrase file exceeds the 4 MiB size limit.");
         return -1;
     }
-    char *text = decode_bytes(bytes, n, err, err_len);
+    /* KeyKeyMac associated-phrase import decodes with CinHelper first. */
+    char *text = kk_linux_decode_traditional_text(bytes, n, err, err_len);
     if (!text) return -1;
 
     AssocHead *table = NULL;
