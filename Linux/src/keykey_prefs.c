@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <gtk/gtk.h>
 #include <cairo.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -656,6 +657,162 @@ static void mac_headline(GtkWidget *lab) {
     pango_attr_list_insert(attrs, pango_attr_weight_new(PANGO_WEIGHT_BOLD));
     gtk_label_set_attributes(GTK_LABEL(lab), attrs);
     pango_attr_list_unref(attrs);
+}
+
+/* KeyKeyMac Preferences tabs use SF Symbols at 16 pt. */
+static void tab_icon_set_color(GtkWidget *widget, cairo_t *cr) {
+    GtkStyleContext *ctx = gtk_widget_get_style_context(widget);
+    GdkRGBA color;
+    gtk_style_context_get_color(ctx, gtk_widget_get_state_flags(widget), &color);
+    cairo_set_source_rgba(cr, color.red, color.green, color.blue, color.alpha);
+}
+
+static void tab_icon_round_rect(cairo_t *cr, double x, double y, double w, double h, double r) {
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, x + w - r, y + r, r, -1.5708, 0);
+    cairo_arc(cr, x + w - r, y + h - r, r, 0, 1.5708);
+    cairo_arc(cr, x + r, y + h - r, r, 1.5708, 3.1416);
+    cairo_arc(cr, x + r, y + r, r, 3.1416, 4.7124);
+    cairo_close_path(cr);
+}
+
+static gboolean on_tab_icon_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
+    int kind = GPOINTER_TO_INT(data);
+    GtkAllocation alloc;
+    double cx, cy;
+    gtk_widget_get_allocation(widget, &alloc);
+    cx = alloc.width * 0.5;
+    cy = alloc.height * 0.5;
+    tab_icon_set_color(widget, cr);
+    cairo_set_line_width(cr, 1.35);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    switch (kind) {
+    case 0: /* gearshape */
+        cairo_arc(cr, cx, cy, 3.1, 0, 6.2832);
+        cairo_stroke(cr);
+        for (int i = 0; i < 6; i++) {
+            double a = i * 1.0472;
+            cairo_move_to(cr, cx + 4.3 * cos(a), cy + 4.3 * sin(a));
+            cairo_line_to(cr, cx + 6.4 * cos(a), cy + 6.4 * sin(a));
+        }
+        cairo_stroke(cr);
+        break;
+    case 1: /* character.bubble */
+        tab_icon_round_rect(cr, cx - 6.4, cy - 5.8, 12.8, 9.4, 2.4);
+        cairo_stroke(cr);
+        cairo_move_to(cr, cx - 2.2, cy + 3.6);
+        cairo_line_to(cr, cx - 4.4, cy + 6.4);
+        cairo_line_to(cr, cx + 0.4, cy + 3.6);
+        cairo_stroke(cr);
+        {
+            PangoLayout *layout = pango_cairo_create_layout(cr);
+            PangoFontDescription *font = pango_font_description_from_string("Sans 7");
+            int tw = 0, th = 0;
+            pango_layout_set_font_description(layout, font);
+            pango_layout_set_text(layout, "文", -1);
+            pango_layout_get_pixel_size(layout, &tw, &th);
+            cairo_move_to(cr, cx - tw * 0.5, cy - 1.6 - th * 0.5);
+            pango_cairo_show_layout(cr, layout);
+            pango_font_description_free(font);
+            g_object_unref(layout);
+        }
+        break;
+    case 2: /* character.phonetic */
+        cairo_move_to(cr, cx - 1.2, cy - 6.0);
+        cairo_line_to(cr, cx + 3.8, cy - 6.0);
+        cairo_move_to(cr, cx + 1.4, cy - 6.0);
+        cairo_line_to(cr, cx + 1.4, cy - 1.6);
+        cairo_move_to(cr, cx - 4.8, cy - 1.6);
+        cairo_line_to(cr, cx + 5.0, cy - 1.6);
+        cairo_move_to(cr, cx - 2.6, cy - 1.6);
+        cairo_line_to(cr, cx - 2.6, cy + 5.6);
+        cairo_move_to(cr, cx - 2.6, cy + 1.6);
+        cairo_curve_to(cr, cx + 1.2, cy + 1.6, cx + 3.8, cy + 3.2, cx + 3.8, cy + 5.6);
+        cairo_stroke(cr);
+        break;
+    case 3: /* square.grid.2x2 */
+        tab_icon_round_rect(cr, cx - 6.2, cy - 6.2, 5.2, 5.2, 1.1);
+        cairo_stroke(cr);
+        tab_icon_round_rect(cr, cx + 1.0, cy - 6.2, 5.2, 5.2, 1.1);
+        cairo_stroke(cr);
+        tab_icon_round_rect(cr, cx - 6.2, cy + 1.0, 5.2, 5.2, 1.1);
+        cairo_stroke(cr);
+        tab_icon_round_rect(cr, cx + 1.0, cy + 1.0, 5.2, 5.2, 1.1);
+        cairo_stroke(cr);
+        break;
+    case 4: /* doc.text */
+        tab_icon_round_rect(cr, cx - 5.0, cy - 6.4, 10.0, 12.8, 1.4);
+        cairo_stroke(cr);
+        cairo_move_to(cr, cx - 2.8, cy - 2.6);
+        cairo_line_to(cr, cx + 2.8, cy - 2.6);
+        cairo_move_to(cr, cx - 2.8, cy);
+        cairo_line_to(cr, cx + 2.8, cy);
+        cairo_move_to(cr, cx - 2.8, cy + 2.6);
+        cairo_line_to(cr, cx + 1.4, cy + 2.6);
+        cairo_stroke(cr);
+        break;
+    case 5: /* paintbrush */
+        cairo_move_to(cr, cx - 5.4, cy + 5.6);
+        cairo_line_to(cr, cx - 1.6, cy + 1.8);
+        cairo_stroke(cr);
+        cairo_move_to(cr, cx - 2.4, cy + 2.6);
+        cairo_line_to(cr, cx + 3.6, cy - 3.4);
+        cairo_stroke(cr);
+        cairo_move_to(cr, cx + 2.2, cy - 5.8);
+        cairo_line_to(cr, cx + 6.0, cy - 2.0);
+        cairo_line_to(cr, cx + 3.8, cy + 0.2);
+        cairo_line_to(cr, cx + 0.2, cy - 3.4);
+        cairo_close_path(cr);
+        cairo_stroke(cr);
+        break;
+    case 6: /* book */
+        cairo_move_to(cr, cx, cy - 5.4);
+        cairo_line_to(cr, cx - 6.0, cy - 3.8);
+        cairo_line_to(cr, cx - 6.0, cy + 5.4);
+        cairo_line_to(cr, cx, cy + 3.8);
+        cairo_line_to(cr, cx + 6.0, cy + 5.4);
+        cairo_line_to(cr, cx + 6.0, cy - 3.8);
+        cairo_close_path(cr);
+        cairo_stroke(cr);
+        cairo_move_to(cr, cx, cy - 5.4);
+        cairo_line_to(cr, cx, cy + 3.8);
+        cairo_stroke(cr);
+        break;
+    case 7: /* face.smiling */
+        cairo_arc(cr, cx, cy, 6.2, 0, 6.2832);
+        cairo_stroke(cr);
+        cairo_arc(cr, cx - 2.2, cy - 1.4, 0.7, 0, 6.2832);
+        cairo_fill(cr);
+        cairo_arc(cr, cx + 2.2, cy - 1.4, 0.7, 0, 6.2832);
+        cairo_fill(cr);
+        cairo_arc(cr, cx, cy + 0.6, 3.0, 0.35, 2.79);
+        cairo_stroke(cr);
+        break;
+    case 8: /* info.circle */
+        cairo_arc(cr, cx, cy, 6.2, 0, 6.2832);
+        cairo_stroke(cr);
+        cairo_arc(cr, cx, cy - 2.6, 0.75, 0, 6.2832);
+        cairo_fill(cr);
+        cairo_move_to(cr, cx, cy - 0.6);
+        cairo_line_to(cr, cx, cy + 3.4);
+        cairo_stroke(cr);
+        break;
+    default: {
+        const int unreachable = kind;
+        (void)unreachable;
+        break;
+    }
+    }
+    return FALSE;
+}
+
+static GtkWidget *tab_icon(int kind) {
+    GtkWidget *area = gtk_drawing_area_new();
+    gtk_widget_set_size_request(area, 16, 16);
+    gtk_widget_set_halign(area, GTK_ALIGN_CENTER);
+    g_signal_connect(area, "draw", G_CALLBACK(on_tab_icon_draw), GINT_TO_POINTER(kind));
+    return area;
 }
 
 static gboolean on_prefs_scroll_passthrough(GtkWidget *widget, GdkEventScroll *event, gpointer data) {
@@ -2834,12 +2991,7 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
     gtk_box_set_spacing(GTK_BOX(content), 12);
     GtkWidget *headline = gtk_label_new(title);
     gtk_widget_set_halign(headline, GTK_ALIGN_START);
-    {
-        PangoAttrList *attrs = pango_attr_list_new();
-        pango_attr_list_insert(attrs, pango_attr_weight_new(PANGO_WEIGHT_SEMIBOLD));
-        gtk_label_set_attributes(GTK_LABEL(headline), attrs);
-        pango_attr_list_unref(attrs);
-    }
+    mac_headline(headline);
     GtkWidget *entry = gtk_entry_new();
     gtk_entry_set_text(GTK_ENTRY(entry), reading ? reading : "");
     gtk_entry_set_placeholder_text(GTK_ENTRY(entry), prefs_t(app,
@@ -2923,12 +3075,7 @@ static void on_excl_manage(GtkButton *b, gpointer data) {
     gtk_box_set_spacing(GTK_BOX(content), 10);
     GtkWidget *headline = gtk_label_new(prefs_t(app, "已排除的候選詞彙", "已排除的候选词汇", "Excluded Phrases"));
     gtk_widget_set_halign(headline, GTK_ALIGN_START);
-    {
-        PangoAttrList *attrs = pango_attr_list_new();
-        pango_attr_list_insert(attrs, pango_attr_weight_new(PANGO_WEIGHT_SEMIBOLD));
-        gtk_label_set_attributes(GTK_LABEL(headline), attrs);
-        pango_attr_list_unref(attrs);
-    }
+    mac_headline(headline);
     gtk_box_pack_start(GTK_BOX(content), headline, FALSE, FALSE, 0);
     GtkWidget *excl_scroll = scrolled(app->excl_list);
     gtk_widget_set_size_request(excl_scroll, 440, 240);
@@ -4309,11 +4456,18 @@ static void on_show_notices(GtkButton *b, gpointer data) {
     first_existing_path(notices_path, sizeof(notices_path), notices_data, "/usr/share/doc/keykey/THIRD_PARTY_NOTICES.md", NULL);
     char *license = read_text_file(license_path);
     char *notices = read_text_file(notices_path);
-    GtkWidget *dialog = gtk_dialog_new_with_buttons("MIT License & Third-Party Notices",
+    GtkWidget *dialog = gtk_dialog_new_with_buttons("",
                                                     GTK_WINDOW(app->window), GTK_DIALOG_MODAL,
                                                     prefs_t(app, "關閉", "关闭", "Close"), GTK_RESPONSE_CLOSE, NULL);
-    gtk_window_set_default_size(GTK_WINDOW(dialog), 620, 420);
+    GtkWidget *content = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
+    gtk_container_set_border_width(GTK_CONTAINER(content), 16);
+    gtk_box_set_spacing(GTK_BOX(content), 10);
+    GtkWidget *headline = gtk_label_new("MIT License & Third-Party Notices");
+    gtk_widget_set_halign(headline, GTK_ALIGN_START);
+    mac_headline(headline);
+    gtk_box_pack_start(GTK_BOX(content), headline, FALSE, FALSE, 0);
     GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_widget_set_size_request(scroll, 620, 420);
     GtkWidget *view = gtk_text_view_new();
     gtk_text_view_set_editable(GTK_TEXT_VIEW(view), FALSE);
     gtk_text_view_set_monospace(GTK_TEXT_VIEW(view), TRUE);
@@ -4334,7 +4488,7 @@ static void on_show_notices(GtkButton *b, gpointer data) {
     g_string_append(text, notices);
     gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(view)), text->str, -1);
     gtk_container_add(GTK_CONTAINER(scroll), view);
-    gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), scroll, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(content), scroll, TRUE, TRUE, 0);
     gtk_widget_show_all(dialog);
     gtk_dialog_run(GTK_DIALOG(dialog));
     gtk_widget_destroy(dialog);
@@ -4832,11 +4986,10 @@ static GtkWidget *build_tab_bar(PrefsApp *app) {
         {"倉頡/速成", "仓颉/速成", "Cangjie"}, {"通用", "通用", "Generic"}, {"外觀", "外观", "Appearance"},
         {"詞庫", "词库", "Phrases"}, {"符號", "符号", "Snippets"}, {"關於", "关于", "About"}
     };
-    const char *icons[] = {"⚙", "💬", "ㄅ", "▦", "▤", "🖌", "📖", "☺", "ⓘ"};
     for (int i = 0; i < 9; i++) {
         GtkWidget *btn = gtk_toggle_button_new();
         GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
-        GtkWidget *icon = gtk_label_new(icons[i]);
+        GtkWidget *icon = tab_icon(i);
         GtkWidget *label = gtk_label_new(prefs_t(app, tabs[i][0], tabs[i][1], tabs[i][2]));
         gtk_label_set_line_wrap(GTK_LABEL(label), FALSE);
         gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_NONE);
