@@ -395,6 +395,25 @@ static int pointer_on_keykey_or_client(void) {
     return 0;
 }
 
+static int pointer_on_keykey_chrome(void) {
+    Window root = 0, child = 0;
+    int rx = 0, ry = 0, wx = 0, wy = 0;
+    unsigned mask = 0;
+    Window target;
+    if (!g_watch_dpy) {
+        return 0;
+    }
+    if (!XQueryPointer(g_watch_dpy, DefaultRootWindow(g_watch_dpy),
+                       &root, &child, &rx, &ry, &wx, &wy, &mask)) {
+        return 0;
+    }
+    target = child ? child : root;
+    if (!target) {
+        return 0;
+    }
+    return x_window_pid(g_watch_dpy, target) == (int)getpid();
+}
+
 static void flush_residue_while_client_bound(KeyKeyEngine *engine, const char *why) {
     KkSnapshot snap;
     if (!engine || !engine->ready || engine->secure || engine->preedit_hold) {
@@ -467,7 +486,10 @@ static void handle_raw_button_press(XIRawEvent *raw) {
     if (!raw || raw->detail < 1 || raw->detail > 3) {
         return;
     }
-    if (engine && engine->ui) {
+    /* KeyKeyMac's global mouse monitor does not see clicks on KeyKey chrome.
+     * Floating-bar 中/英, 半/全, and 繁/簡 therefore keep the reverse-lookup
+     * tooltip; the tooltip bubble still dismisses itself on click. */
+    if (engine && engine->ui && !pointer_on_keykey_chrome()) {
         kk_ui_dismiss_tooltip(engine->ui);
     }
     if (pointer_on_keykey_or_client()) {

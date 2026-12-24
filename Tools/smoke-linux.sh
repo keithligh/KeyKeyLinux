@@ -53,6 +53,14 @@ echo "$UX" | grep -q "punctuation_keyboard=1" || fail "punctuation keyboard miss
 echo "$UX" | grep -q "ssot=KeyKeyMac" || fail "UX SSOT is not KeyKeyMac"
 echo "$UX" | grep -q "^tab.0=" || fail "dump-ux did not emit live Preferences tab titles"
 echo "$UX" | grep -q "^sandbox_placeholder=" || fail "dump-ux did not emit the Mac sandbox placeholder"
+ui_lang="$(echo "$UX" | awk -F= '/^ui_language=/{print $2; exit}')"
+case "$ui_lang" in
+  en) want_symbol_title="Symbols & Snippets"; want_punct_title="Punctuation Keyboard" ;;
+  zh-CN) want_symbol_title="符号与罐头讯息表"; want_punct_title="标点符号键盘" ;;
+  *) want_symbol_title="符號與罐頭訊息表"; want_punct_title="標點符號鍵盤" ;;
+esac
+echo "$UX" | grep -q "^symbol_window_title=${want_symbol_title}$" || fail "symbol table title is not the KeyKeyMac window title: $UX"
+echo "$UX" | grep -q "^punctuation_window_title=${want_punct_title}$" || fail "punctuation keyboard title is not the KeyKeyMac window title: $UX"
 echo "$UX" | grep -q "^im.SmartCantonese=" || fail "dump-ux did not emit localized SmartCantonese"
 
 grep -q 'Name\[zh_CN\]=KeyKey 偏好设置' "$ROOT_DIR/Linux/data/keykey-preferences.desktop" || fail "Preferences desktop entry is missing Simplified Chinese"

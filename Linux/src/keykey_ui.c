@@ -72,6 +72,7 @@ struct KkUiHost {
     GtkWidget *symbol_area;
     GtkWidget *punct;
     GtkWidget *punct_area;
+    GtkWidget *gear_menu;
     int symbol_sel;
     GtkCssProvider *css;
     guint toast_id;
@@ -265,11 +266,17 @@ void kk_draw_appearance_preview(cairo_t *cr, const KkAppearance *appearance, int
     set_rgba(cr, pal.border);
     cairo_set_line_width(cr, 1);
     cairo_stroke(cr);
-    rounded_rect(cr, 8, 8, width - 16, 22, 6);
+    int header_w = 0, header_h = 0;
+    measure_text("m goi sai", header_desc, &header_w, &header_h);
+    /* KeyKeyMac preview header sizes to the reading font plus 3 pt vertical padding. */
+    int header_bar_h = header_h + 6;
+    if (header_bar_h < 22) header_bar_h = 22;
+    rounded_rect(cr, 8, 8, width - 16, header_bar_h, 6);
     set_rgba(cr, pal.header_bg);
     cairo_fill(cr);
-    draw_text(cr, "m goi sai", header_desc, pal.header_fg, 16, 11);
+    draw_text(cr, "m goi sai", header_desc, pal.header_fg, 16, 8 + 3);
     const char *cands[] = {"唔該晒", "唔該", "唔好意思"};
+    int cand_top = 8 + header_bar_h + 8;
     if (appearance->horizontal_candidate_panel) {
         int x = 8;
         for (int i = 0; i < 3; i++) {
@@ -280,19 +287,19 @@ void kk_draw_appearance_preview(cairo_t *cr, const KkAppearance *appearance, int
             measure_text(cands[i], font_desc, &cw, &ch);
             int w = kw + cw + 20;
             if (i == 0) {
-                rounded_rect(cr, x, 38, w, font + 10, 5);
+                rounded_rect(cr, x, cand_top, w, font + 10, 5);
                 set_rgba(cr, pal.hi);
                 cairo_fill(cr);
             }
-            draw_text(cr, key, key_desc, i == 0 ? pal.hi_fg : pal.secondary, x + 6, 40);
-            draw_text(cr, cands[i], font_desc, i == 0 ? pal.hi_fg : pal.fg, x + 10 + kw, 38);
+            draw_text(cr, key, key_desc, i == 0 ? pal.hi_fg : pal.secondary, x + 6, cand_top + 2);
+            draw_text(cr, cands[i], font_desc, i == 0 ? pal.hi_fg : pal.fg, x + 10 + kw, cand_top);
             x += w + 8;
         }
     } else {
         for (int i = 0; i < 3; i++) {
             char key[4];
             snprintf(key, sizeof(key), "%d", i + 1);
-            int y = 38 + i * (font + 12);
+            int y = cand_top + i * (font + 12);
             if (i == 0) {
                 int row_w = font * 75 / 10;
                 if (row_w < 180) row_w = 180;
@@ -803,6 +810,7 @@ static void on_gear_menu_done(GtkMenuShell *menu, gpointer data) {
     KkUiHost *ui = (KkUiHost *)data;
     if (ui) {
         ui->gear_menu_open = 0;
+        ui->gear_menu = NULL;
         if (ui->cb.hold_preedit) {
             ui->cb.hold_preedit(ui->cb.user, 0);
         }
@@ -856,6 +864,7 @@ static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_
      * Switch the client preedit to CLEAR first so the GtkMenu grab cannot commit it. */
     GtkWidget *menu = gtk_menu_new();
     ui->gear_menu_open = 1;
+    ui->gear_menu = menu;
     if (ui->cb.hold_preedit) {
         ui->cb.hold_preedit(ui->cb.user, 1);
     }
@@ -1060,12 +1069,21 @@ static GdkFilterReturn on_root_button(GdkXEvent *xevent, GdkEvent *event, gpoint
     (void)xevent;
     KkUiHost *ui = (KkUiHost *)data;
     if (event && event->type == GDK_BUTTON_PRESS) {
-        /* KeyKeyMac dismisses the reverse-lookup tooltip on any mouse down. */
-        kk_ui_dismiss_tooltip(ui);
+        /* KeyKeyMac keeps the reverse-lookup tooltip for clicks on KeyKey chrome
+         * such as the floating bar. The tooltip bubble still dismisses on click.
+         * Clicks in the client or other apps dismiss it. */
+        if (!event_on_widget(event, ui->cand) && !event_on_widget(event, ui->bar) &&
+            !event_on_widget(event, ui->symbols) && !event_on_widget(event, ui->punct) &&
+            !event_on_widget(event, ui->toast) && !event_on_widget(event, ui->buffer) &&
+            !event_on_widget(event, ui->reading_cover) &&
+            !event_on_widget(event, ui->gear_menu)) {
+            kk_ui_dismiss_tooltip(ui);
+        }
         if (!event_on_widget(event, ui->cand) && !event_on_widget(event, ui->bar) &&
             !event_on_widget(event, ui->symbols) && !event_on_widget(event, ui->punct) &&
             !event_on_widget(event, ui->tooltip) && !event_on_widget(event, ui->toast) &&
-            !event_on_widget(event, ui->buffer)) {
+            !event_on_widget(event, ui->buffer) &&
+            !event_on_widget(event, ui->gear_menu)) {
             /* KeyKeyMac global click cancels a pending Shift tap and dismisses
              * associated phrases only when not composing. Residue stays until
              * focus loss or an explicit commit. */
@@ -1686,6 +1704,7 @@ static gboolean on_symbols_key(GtkWidget *widget, GdkEventKey *event, gpointer d
 static void ensure_symbols(KkUiHost *ui) {
     if (ui->symbols) return;
     ui->symbols = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    /* KeyKeyMac SymbolPanel.show() sets the visible title from the UI language. */
     gtk_window_set_title(GTK_WINDOW(ui->symbols), ui_t(ui, "符號與罐頭訊息表", "符号与罐头讯息表", "Symbols & Snippets"));
     gtk_window_set_default_size(GTK_WINDOW(ui->symbols), 380, 270);
     gtk_window_set_resizable(GTK_WINDOW(ui->symbols), FALSE);
@@ -1849,6 +1868,15 @@ void kk_ui_refresh_appearance(KkUiHost *ui) {
     refresh_bar(ui);
     gtk_widget_queue_draw(ui->cand_area);
     gtk_widget_queue_draw(ui->buffer_area);
+    /* KeyKeyMac retitles the symbol table and punctuation keyboard from the UI language. */
+    if (ui->symbols) {
+        gtk_window_set_title(GTK_WINDOW(ui->symbols),
+                             ui_t(ui, "符號與罐頭訊息表", "符号与罐头讯息表", "Symbols & Snippets"));
+    }
+    if (ui->punct) {
+        gtk_window_set_title(GTK_WINDOW(ui->punct),
+                             ui_t(ui, "標點符號鍵盤", "标点符号键盘", "Punctuation Keyboard"));
+    }
 }
 
 void kk_ui_set_caret(KkUiHost *ui, int x, int y, int w, int h) {

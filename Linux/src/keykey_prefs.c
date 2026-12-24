@@ -1389,8 +1389,9 @@ static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
     if (app->snip_name) gtk_entry_set_text(GTK_ENTRY(app->snip_name), live->snip_name);
     if (app->snip_item) gtk_entry_set_text(GTK_ENTRY(app->snip_item), live->snip_item);
     if (app->snip_items && live->snip_item_sel >= 0) {
-        GtkListBoxRow *row = gtk_list_box_get_row_at_index(GTK_LIST_BOX(app->snip_items), live->snip_item_sel);
-        if (row) gtk_list_box_select_row(GTK_LIST_BOX(app->snip_items), row);
+        GtkTreePath *path = gtk_tree_path_new_from_indices(live->snip_item_sel, -1);
+        gtk_tree_selection_select_path(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_items)), path);
+        gtk_tree_path_free(path);
     }
     app->dirty = live->dirty;
     if (app->apply_btn) gtk_widget_set_sensitive(app->apply_btn, live->dirty);
@@ -1877,7 +1878,7 @@ static void autofill_phrase_reading(PrefsApp *app);
 static void refresh_snip_item_actions(PrefsApp *app);
 static int selected_snip_item(PrefsApp *app);
 static void on_snip_sel(GtkTreeSelection *sel, gpointer data);
-static void on_snip_item_sel(GtkListBox *box, GtkListBoxRow *row, gpointer data);
+static void on_snip_item_sel(GtkTreeSelection *sel, gpointer data);
 static void refresh_preview(PrefsApp *app);
 
 static void load_all(PrefsApp *app) {
@@ -2840,9 +2841,17 @@ static void refresh_preview(PrefsApp *app) {
     if (font > 32) font = 32;
     int row_w = font * 75 / 10;
     if (row_w < 180) row_w = 180;
-    int height = 38 + 3 * (font + 12) + 16;
+    int header_font = font - 1;
+    if (header_font < 11) header_font = 11;
+    if (header_font > 28) header_font = 28;
+    int header_bar_h = header_font + 10;
+    if (header_bar_h < 22) header_bar_h = 22;
+    int height = 8 + header_bar_h + 8 + 3 * (font + 12) + 16;
     if (height < 120) height = 120;
+    /* KeyKeyMac Live Preview card fills the Appearance group; candidate rows keep the Mac width. */
     gtk_widget_set_size_request(app->preview_area, row_w + 24, height);
+    gtk_widget_set_hexpand(app->preview_area, TRUE);
+    gtk_widget_set_halign(app->preview_area, GTK_ALIGN_FILL);
     gtk_widget_queue_draw(app->preview_area);
 }
 
@@ -3439,12 +3448,11 @@ static void on_assoc_reset(GtkButton *b, gpointer data) {
 
 static void clear_snip_item_rows(PrefsApp *app) {
     if (!app->snip_items) return;
-    GList *children = gtk_container_get_children(GTK_CONTAINER(app->snip_items));
-    for (GList *it = children; it; it = it->next) gtk_widget_destroy(GTK_WIDGET(it->data));
-    g_list_free(children);
+    gtk_list_store_clear(GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(app->snip_items))));
 }
 
 static void refresh_snip_items(PrefsApp *app) {
+    GtkListStore *store;
     clear_snip_item_rows(app);
     if (app->snip_sel < 0 || app->snip_sel >= app->snip_count) {
         if (app->snip_title) gtk_label_set_text(GTK_LABEL(app->snip_title), "");
@@ -3452,18 +3460,12 @@ static void refresh_snip_items(PrefsApp *app) {
         refresh_snip_item_actions(app);
         return;
     }
+    store = GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(app->snip_items)));
     for (int i = 0; i < app->snips[app->snip_sel].count; i++) {
-        GtkWidget *row = gtk_list_box_row_new();
-        GtkWidget *label = gtk_label_new(app->snips[app->snip_sel].items[i]);
-        gtk_widget_set_halign(label, GTK_ALIGN_START);
-        gtk_widget_set_margin_start(label, 8);
-        gtk_widget_set_margin_end(label, 8);
-        gtk_widget_set_margin_top(label, 3);
-        gtk_widget_set_margin_bottom(label, 3);
-        gtk_container_add(GTK_CONTAINER(row), label);
-        gtk_list_box_insert(GTK_LIST_BOX(app->snip_items), row, -1);
+        GtkTreeIter iter;
+        gtk_list_store_append(store, &iter);
+        gtk_list_store_set(store, &iter, 0, app->snips[app->snip_sel].items[i], -1);
     }
-    gtk_widget_show_all(app->snip_items);
     app->suppress = 1;
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->snip_grid), app->snips[app->snip_sel].is_button_list);
     gtk_widget_set_sensitive(app->snip_grid, !app->snips[app->snip_sel].is_builtin);
@@ -3525,9 +3527,8 @@ static void on_snip_sel(GtkTreeSelection *sel, gpointer data) {
     refresh_snip_items(app);
 }
 
-static void on_snip_item_sel(GtkListBox *box, GtkListBoxRow *row, gpointer data) {
-    (void)box;
-    (void)row;
+static void on_snip_item_sel(GtkTreeSelection *sel, gpointer data) {
+    (void)sel;
     refresh_snip_item_actions((PrefsApp *)data);
 }
 
@@ -3556,10 +3557,18 @@ static void on_snip_add_cat(GtkButton *b, gpointer data) {
 }
 
 static int selected_snip_item(PrefsApp *app) {
-    GtkListBoxRow *row;
+    GtkTreeSelection *sel;
+    GtkTreeModel *model = NULL;
+    GtkTreeIter iter;
+    GtkTreePath *path;
+    int idx = -1;
     if (!app->snip_items) return -1;
-    row = gtk_list_box_get_selected_row(GTK_LIST_BOX(app->snip_items));
-    return row ? gtk_list_box_row_get_index(row) : -1;
+    sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_items));
+    if (!gtk_tree_selection_get_selected(sel, &model, &iter)) return -1;
+    path = gtk_tree_model_get_path(model, &iter);
+    if (path && gtk_tree_path_get_indices(path)) idx = gtk_tree_path_get_indices(path)[0];
+    if (path) gtk_tree_path_free(path);
+    return idx;
 }
 
 static void on_snip_del_cat(GtkButton *b, gpointer data) {
@@ -3606,8 +3615,9 @@ static void move_snip_item(PrefsApp *app, int delta) {
     cat->items[dest] = tmp;
     refresh_snip_items(app);
     {
-        GtkListBoxRow *row = gtk_list_box_get_row_at_index(GTK_LIST_BOX(app->snip_items), dest);
-        if (row) gtk_list_box_select_row(GTK_LIST_BOX(app->snip_items), row);
+        GtkTreePath *path = gtk_tree_path_new_from_indices(dest, -1);
+        gtk_tree_selection_select_path(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_items)), path);
+        gtk_tree_path_free(path);
     }
     mark_dirty(app);
 }
@@ -3684,11 +3694,22 @@ static GtkWidget *bordered_list(GtkWidget *child) {
      * still shows the first selected row. */
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_name(box, "kk-bordered-list");
-    GtkWidget *sw = scrolled(child);
+    GtkWidget *sw = gtk_scrolled_window_new(NULL, NULL);
+    /* GtkListBox natural width is the widest glyph. Force the Mac pane width
+     * so Preferences symbol rows are not clipped to a sliver. */
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sw), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(sw), 240);
+    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(sw), TRUE);
+    gtk_widget_set_halign(child, GTK_ALIGN_FILL);
+    gtk_widget_set_hexpand(child, TRUE);
+    gtk_container_add(GTK_CONTAINER(sw), child);
     gtk_scrolled_window_set_shadow_type(GTK_SCROLLED_WINDOW(sw), GTK_SHADOW_NONE);
+    gtk_widget_set_vexpand(sw, TRUE);
+    gtk_widget_set_hexpand(sw, TRUE);
     gtk_box_pack_start(GTK_BOX(box), sw, TRUE, TRUE, 0);
     gtk_widget_set_vexpand(box, TRUE);
     gtk_widget_set_hexpand(box, TRUE);
+    gtk_widget_set_halign(box, GTK_ALIGN_FILL);
     return box;
 }
 
@@ -4351,13 +4372,19 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     labeled_row(grid, 3, prefs_t(app, "選取反白色彩：", "选中高亮色彩：", "Text Highlight:"), hi_row);
     labeled_row(grid, 4, prefs_t(app, "候選窗背景色彩：", "候选窗背景色彩：", "Background:"), bg_row);
     labeled_row(grid, 5, prefs_t(app, "候選字文字色彩：", "候选字文字色彩：", "Text Color:"), fg_row);
+    gtk_widget_set_hexpand(box, TRUE);
     gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "候選字視窗與主題", "候选字窗口与主题", "Candidate Window & Theme"), grid), FALSE, FALSE, 0);
     app->preview_area = gtk_drawing_area_new();
     gtk_widget_set_size_request(app->preview_area, 280, 120);
     g_signal_connect(app->preview_area, "draw", G_CALLBACK(on_preview_draw), app);
     GtkWidget *preview_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-    gtk_box_pack_start(GTK_BOX(preview_box), app->preview_area, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "即時預覽", "实时预览", "Live Preview"), preview_box), FALSE, FALSE, 0);
+    gtk_widget_set_hexpand(app->preview_area, TRUE);
+    gtk_widget_set_halign(app->preview_area, GTK_ALIGN_FILL);
+    gtk_widget_set_hexpand(preview_box, TRUE);
+    gtk_box_pack_start(GTK_BOX(preview_box), app->preview_area, TRUE, TRUE, 0);
+    GtkWidget *preview_group = group_box(prefs_t(app, "即時預覽", "实时预览", "Live Preview"), preview_box);
+    gtk_widget_set_hexpand(preview_group, TRUE);
+    gtk_box_pack_start(GTK_BOX(box), preview_group, FALSE, FALSE, 0);
     GtkWidget *windows = gtk_box_new(GTK_ORIENTATION_VERTICAL, 7);
     app->show_bar = check(prefs_t(app, "顯示浮動狀態列", "显示浮动状态栏", "Show Floating Status Bar"), app);
     app->trans_bar = check(prefs_t(app, "半透明浮動狀態列", "半透明浮动状态栏", "Transparent Floating Status Bar"), app);
@@ -4493,7 +4520,7 @@ static GtkWidget *build_phrases(PrefsApp *app) {
 }
 
 static GtkWidget *build_snippets(PrefsApp *app) {
-    GtkWidget *paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+    GtkWidget *split = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     GtkWidget *left = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     GtkWidget *cat_title = gtk_label_new(prefs_t(app, "分類清單", "分类清单", "Categories"));
     gtk_widget_set_halign(cat_title, GTK_ALIGN_START);
@@ -4535,10 +4562,19 @@ static GtkWidget *build_snippets(PrefsApp *app) {
     g_signal_connect(app->snip_grid, "toggled", G_CALLBACK(on_snip_grid), app);
     gtk_box_pack_end(GTK_BOX(head), app->snip_grid, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(right), head, FALSE, FALSE, 0);
-    app->snip_items = gtk_list_box_new();
-    gtk_list_box_set_selection_mode(GTK_LIST_BOX(app->snip_items), GTK_SELECTION_SINGLE);
+    {
+        GtkListStore *store = gtk_list_store_new(1, G_TYPE_STRING);
+        app->snip_items = gtk_tree_view_new_with_model(GTK_TREE_MODEL(store));
+        gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(app->snip_items), FALSE);
+        gtk_tree_view_append_column(GTK_TREE_VIEW(app->snip_items),
+                                    gtk_tree_view_column_new_with_attributes("", gtk_cell_renderer_text_new(), "text", 0, NULL));
+        expand_tree_column(app->snip_items, 0, TRUE);
+        gtk_tree_selection_set_mode(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_items)), GTK_SELECTION_SINGLE);
+        g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_items)), "changed",
+                         G_CALLBACK(on_snip_item_sel), app);
+        g_object_unref(store);
+    }
     gtk_widget_set_hexpand(app->snip_items, TRUE);
-    g_signal_connect(app->snip_items, "row-selected", G_CALLBACK(on_snip_item_sel), app);
     gtk_box_pack_start(GTK_BOX(right), bordered_list(app->snip_items), TRUE, TRUE, 0);
     app->snip_item = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->snip_item), prefs_t(app, "新增符號或罐頭訊息...", "新增符号或罐头讯息...", "New symbol or snippet..."));
@@ -4557,18 +4593,18 @@ static GtkWidget *build_snippets(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(app->snip_edit_row), app->snip_up, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app->snip_edit_row), app->snip_down, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(right), app->snip_edit_row, FALSE, FALSE, 0);
-    gtk_paned_pack1(GTK_PANED(paned), left, FALSE, FALSE);
-    gtk_paned_pack2(GTK_PANED(paned), right, TRUE, FALSE);
-    gtk_paned_set_position(GTK_PANED(paned), 230);
-    /* The right-hand symbol list is only as wide as its glyphs unless the pane expands.
-     * KeyKeyMac fills the remaining Preferences width, matching the Generic tab. */
-    gtk_widget_set_hexpand(paned, TRUE);
-    gtk_widget_set_vexpand(paned, TRUE);
+    gtk_widget_set_hexpand(right, TRUE);
+    gtk_widget_set_vexpand(right, TRUE);
+    gtk_box_pack_start(GTK_BOX(split), left, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(split), right, TRUE, TRUE, 0);
+    /* KeyKeyMac fills the remaining Preferences width, matching the Generic tab. */
+    gtk_widget_set_hexpand(split, TRUE);
+    gtk_widget_set_vexpand(split, TRUE);
     GtkWidget *wrap = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_container_set_border_width(GTK_CONTAINER(wrap), 14);
     gtk_widget_set_hexpand(wrap, TRUE);
     gtk_widget_set_vexpand(wrap, TRUE);
-    gtk_box_pack_start(GTK_BOX(wrap), paned, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(wrap), split, TRUE, TRUE, 0);
     return wrap;
 }
 
@@ -5494,6 +5530,12 @@ static int dump_ux(void) {
         printf("gear_reverse=%s\n",
                !strcmp(lang, "en") ? "Reverse Lookup" :
                !strcmp(lang, "zh-CN") ? "反查编码" : "反查編碼");
+        printf("symbol_window_title=%s\n",
+               !strcmp(lang, "en") ? "Symbols & Snippets" :
+               !strcmp(lang, "zh-CN") ? "符号与罐头讯息表" : "符號與罐頭訊息表");
+        printf("punctuation_window_title=%s\n",
+               !strcmp(lang, "en") ? "Punctuation Keyboard" :
+               !strcmp(lang, "zh-CN") ? "标点符号键盘" : "標點符號鍵盤");
         {
             KkImInfo *ims = NULL;
             int n = kk_linux_list_ims_all(&sess, 0, &ims);
