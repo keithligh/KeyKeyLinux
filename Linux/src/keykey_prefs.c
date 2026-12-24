@@ -15,7 +15,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.0.65"
+#define KEYKEY_APP_VERSION "1.0.66"
 
 typedef struct {
     char name[128];
@@ -2150,7 +2150,78 @@ static int is_builtin_generic(const char *id) {
     return 0;
 }
 
+static void generic_cin_filename(PrefsApp *app, const char *id, char *out, size_t out_len) {
+    snprintf(out, out_len, "%s", id && id[0] ? id : "");
+    if (!app || !id || strncmp(id, "Generic-", 8) != 0) return;
+    char dir[4200];
+    snprintf(dir, sizeof(dir), "%s/DataTables/Generic", app->sess.user_dir);
+    DIR *d = opendir(dir);
+    if (d) {
+        struct dirent *ent;
+        while ((ent = readdir(d)) != NULL) {
+            const char *name = ent->d_name;
+            size_t len = strlen(name);
+            if (len < 5 || strcasecmp(name + len - 4, ".cin") != 0) continue;
+            char mid[160];
+            snprintf(mid, sizeof(mid), "Generic-");
+            size_t used = strlen(mid);
+            for (const char *p = name; *p && used + 1 < sizeof(mid); p++) {
+                mid[used++] = (*p == '.') ? '-' : *p;
+            }
+            mid[used] = 0;
+            if (!strcasecmp(mid, id)) {
+                snprintf(out, out_len, "%s", name);
+                closedir(d);
+                return;
+            }
+        }
+        closedir(d);
+    }
+    snprintf(out, out_len, "%s.cin", id + 8);
+}
+
+static int generic_filename_casecmp(PrefsApp *app, const char *id_a, const char *id_b) {
+    char fa[256], fb[256];
+    generic_cin_filename(app, id_a, fa, sizeof(fa));
+    generic_cin_filename(app, id_b, fb, sizeof(fb));
+    gchar *ca = g_utf8_casefold(fa, -1);
+    gchar *cb = g_utf8_casefold(fb, -1);
+    int cmp = g_utf8_collate(ca ? ca : fa, cb ? cb : fb);
+    g_free(ca);
+    g_free(cb);
+    return cmp;
+}
+
+static void swap_generic_rows(PrefsApp *app, int a, int b) {
+    char id[128], name[128];
+    int builtin = app->generic_builtin[a];
+    snprintf(id, sizeof(id), "%s", app->generic_ids[a]);
+    snprintf(name, sizeof(name), "%s", app->generic_names[a]);
+    snprintf(app->generic_ids[a], 128, "%s", app->generic_ids[b]);
+    snprintf(app->generic_names[a], 128, "%s", app->generic_names[b]);
+    app->generic_builtin[a] = app->generic_builtin[b];
+    snprintf(app->generic_ids[b], 128, "%s", id);
+    snprintf(app->generic_names[b], 128, "%s", name);
+    app->generic_builtin[b] = builtin;
+}
+
+static void sort_custom_generic_modules(PrefsApp *app) {
+    int start = 0;
+    while (start < app->generic_count && app->generic_builtin[start]) start++;
+    for (int i = start; i < app->generic_count; i++) {
+        for (int j = i + 1; j < app->generic_count; j++) {
+            if (generic_filename_casecmp(app, app->generic_ids[j], app->generic_ids[i]) < 0) {
+                swap_generic_rows(app, i, j);
+            }
+        }
+    }
+}
+
 static void refresh_generic_list(PrefsApp *app) {
+    char keep_id[128] = {0};
+    if (app->generic_ids && app->generic_sel >= 0 && app->generic_sel < app->generic_count) {
+        snprintf(keep_id, sizeof(keep_id), "%s", app->generic_ids[app->generic_sel]);
+    }
     app->generic_count = 0;
     KkImInfo *ims = NULL;
     int n = kk_linux_list_ims_all(&app->sess, 1, &ims);
@@ -2171,6 +2242,17 @@ static void refresh_generic_list(PrefsApp *app) {
         app->generic_count++;
     }
     kk_linux_ims_free(ims);
+    sort_custom_generic_modules(app);
+    if (keep_id[0]) {
+        int found = -1;
+        for (int i = 0; i < app->generic_count; i++) {
+            if (!strcasecmp(app->generic_ids[i], keep_id)) {
+                found = i;
+                break;
+            }
+        }
+        app->generic_sel = found >= 0 ? found : 0;
+    }
     gtk_list_store_clear(GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(app->generic_list))));
     GtkListStore *store = GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(app->generic_list)));
     for (int i = 0; i < app->generic_count; i++) {
@@ -3729,9 +3811,10 @@ static GtkWidget *build_generic(PrefsApp *app) {
     labeled_row(wild, 0, prefs_t(app, "單字萬用鍵：", "单字通配键：", "Match One:"), app->gen_one);
     labeled_row(wild, 1, prefs_t(app, "多字萬用鍵：", "多字通配键：", "Match Zero/More:"), app->gen_more);
     gtk_box_pack_start(GTK_BOX(right), group_box(prefs_t(app, "萬用字元", "通配符", "Wildcards"), wild), FALSE, FALSE, 0);
+    gtk_widget_set_size_request(left, 220, -1);
     gtk_paned_pack1(GTK_PANED(paned), left, FALSE, FALSE);
     gtk_paned_pack2(GTK_PANED(paned), scrolled(right), TRUE, FALSE);
-    gtk_paned_set_position(GTK_PANED(paned), 240);
+    gtk_paned_set_position(GTK_PANED(paned), 220);
     return paned;
 }
 
@@ -3877,6 +3960,7 @@ static GtkWidget *build_phrases(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(box), note, FALSE, FALSE, 0);
     app->phrase_mode = gtk_combo_box_text_new();
     prefs_scroll_keeps_value(app->phrase_mode);
+    gtk_widget_set_size_request(app->phrase_mode, 240, -1);
     refresh_phrase_mode_label(app);
     apply_default_phrase_mode(app);
     g_signal_connect(app->phrase_mode, "changed", G_CALLBACK(on_phrase_mode_changed), app);
