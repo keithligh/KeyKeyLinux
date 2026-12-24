@@ -32,7 +32,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | Direct candidate select | 1–9, 0 | present |
 | Space commits first/highlighted or pages | Cantonese prefs | present: IBus Space commits even when the backend reports raw evdev keycodes |
 | Inline Cantonese phrase save | Ctrl+2..6 or Shift+arrows + Enter | present if engine receives the key |
-| Manual syllable split | Tab | present |
+| Manual syllable split | Tab | present: Hanyu Pinyin Tab cycles tones, and Tab/Return/Esc/arrows keep their key identity when IBus sends hardware keycodes |
 | Symbol picker | Ctrl+Opt+. | present: Ctrl+Alt+., including evdev keycodes and transformed Ctrl/Alt keyvals |
 | Punctuation keyboard | Ctrl+Opt+, | present: Ctrl+Alt+, and the Mac 4×13 map |
 | Traditional/Simplified toggle | Ctrl+Opt+S, opt-in | present: Ctrl+Alt+S dismisses associated phrases before switching, matching KeyKeyMac |
@@ -104,7 +104,7 @@ Ubuntu: present. Custom categories appear above built-in categories, built-in ro
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.73` version. Changing the UI language keeps the current update status and retranslates it, matching Mac. About notices load `LICENSE.txt` from the data directory first, matching Mac, and the View Notices button shares one horizontal row with the notices copy. A release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key. Save failures show the Mac banner with the locale error text.
+Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.74` version. Changing the UI language keeps the current update status and retranslates it, matching Mac. About notices load `LICENSE.txt` from the data directory first, matching Mac, and the View Notices button shares one horizontal row with the notices copy. A release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key. Save failures show the Mac banner with the locale error text.
 
 Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escape cancels, Return confirms OK, `--tab`, `--import-cin`. Tab chips stay 74×46 and do not stretch across the window, matching Mac. A divider sits under the nine-tab strip and above the footer, matching Mac. Save failures show the Mac red banner above the footer. Stepper labels include the live value once, matching Mac, including `候選字體大小： N pt`. Scrolling a Preferences page leaves combo values unchanged, matching Mac pickers.
 

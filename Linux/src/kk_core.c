@@ -525,6 +525,9 @@ static void note_keycode_base(uint32_t keyval, uint32_t keycode);
 static void note_modifier_keycode(uint32_t keyval, uint32_t keycode);
 static uint32_t hardware_ansi(uint32_t keycode, int shift);
 static int keyval_is_usable_ascii(uint32_t keyval);
+static int is_function_key(uint32_t keyval);
+static int is_navigation_or_edit_key(uint32_t keyval);
+static int keyval_keeps_identity(uint32_t keyval);
 static int should_pass_through_when_idle(uint32_t keyval, int ctrl, int alt, int shift, int full_width);
 static void flush_residue_and_clear(KkLinuxSession *sess, KkSnapshot *out);
 static void flush_shift_toggle_and_clear(KkLinuxSession *sess, KkSnapshot *out, const KkAppearance *appearance);
@@ -651,20 +654,20 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
     if (!(ctrl || alt)) {
         note_keycode_base(keyval, keycode);
     }
-    if ((ctrl || alt) && keycode) {
+    if ((ctrl || alt) && keycode && !keyval_keeps_identity(keyval)) {
         /* KeyKeyMac always derives Ctrl/Opt shortcuts from the hardware key. */
         if (g_keycode_evdev >= 0 || !keyval_is_usable_ascii(keyval)) {
             uint32_t ansi = hardware_ansi(keycode, shift);
             if (ansi) keyval = ansi;
         }
-    } else if (shift && keycode) {
+    } else if (shift && keycode && !keyval_keeps_identity(keyval)) {
         uint32_t unshifted = hardware_ansi(keycode, 0);
         uint32_t shifted = hardware_ansi(keycode, 1);
         if (shifted && (keyval == unshifted || keyval == shifted || !keyval_is_usable_ascii(keyval))) {
             keyval = shifted;
         }
     }
-    if (!ctrl && !alt && keycode && !keyval_is_usable_ascii(keyval)) {
+    if (!ctrl && !alt && keycode && !keyval_is_usable_ascii(keyval) && !keyval_keeps_identity(keyval)) {
         uint32_t ansi = hardware_ansi(keycode, shift);
         if (ansi) keyval = ansi;
     }
@@ -1005,6 +1008,13 @@ static int is_navigation_or_edit_key(uint32_t keyval) {
         default:
             return 0;
     }
+}
+
+static int keyval_keeps_identity(uint32_t keyval) {
+    /* Hardware-keycode fallback is only for missing or layout-shifted printable
+     * keys. Tab, Return, Esc, arrows, and F-keys must keep their own keyvals so
+     * Hanyu Pinyin Tab tone cycling and ordinary commit/cancel still work. */
+    return is_function_key(keyval) || is_navigation_or_edit_key(keyval) || is_modifier_key(keyval);
 }
 
 static int should_pass_through_when_idle(uint32_t keyval, int ctrl, int alt, int shift, int full_width) {

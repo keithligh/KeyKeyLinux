@@ -16,7 +16,7 @@ The user experience follows KeyKeyMac: a floating status bar, vertical or horizo
 
 The simplest path is a `.deb`. No terminal and no compiler.
 
-1. Download `keykey_1.0.73_amd64.deb`.
+1. Download `keykey_1.0.74_amd64.deb`.
 2. Double-click it in Files.
 3. Ubuntu opens the software installer. Choose **Install** and enter your password.
 4. **Start KeyKey** opens when installation finishes. If it does not, launch it from the app grid.
@@ -40,7 +40,7 @@ sudo apt-get install -y build-essential pkg-config cargo \
 ```bash
 ./Tools/build-linux.sh
 ./Packaging/ubuntu/build-deb.sh
-sudo apt install ./dist/keykey_1.0.73_amd64.deb
+sudo apt install ./dist/keykey_1.0.74_amd64.deb
 ```
 
 ## Try it
@@ -52,8 +52,10 @@ sudo apt install ./dist/keykey_1.0.73_amd64.deb
 | `hai` + Space | 係 |
 | RelaxHK `ngo` + `1` | 我 |
 | Cangjie 5 `a` + Space + `1` | 日 |
+| Hanyu Pinyin `wo` + Space | 我 |
+| Hanyu Pinyin `dao` + `Tab` + Space | 刀 |
 
-Useful shortcuts: `Ctrl+\` cycles methods, `1–9, 0` selects candidates, Space commits the first Smart Cantonese candidate, `Shift+Space` toggles full-width.
+Useful shortcuts: `Ctrl+\` cycles methods, `1–9, 0` selects candidates, Space commits the first Smart Cantonese candidate, `Shift+Space` toggles full-width, and `Tab` cycles Hanyu Pinyin tones.
 
 User data lives in `~/.local/share/KeyKey` and stays compatible with the KeyKeyMac `.plist` and SQLite formats.
 

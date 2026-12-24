@@ -748,6 +748,82 @@ int main(int argc, char **argv) {
                 return 1;
             }
         }
+        {
+            /* Fresh session so X11/evdev detection is unknown, matching the first
+             * IBus Tab/Return after a layout that has not locked yet. */
+            kk_linux_session_close(&sess);
+            if (kk_linux_session_open(&sess, data_dir, user_dir) != 0) {
+                fprintf(stderr, "parity-selftest: cannot reopen session for Hanyu Pinyin Tab\n");
+                kk_snapshot_free(&snap);
+                return 1;
+            }
+            kk_linux_set_primary_im(&sess, "HanyuPinyin");
+            kk_session_clear(sess.session);
+            kk_session_activate(sess.session, sess.runtime);
+            kk_linux_handle_key(&sess, 'd', 0, 0, &snap);
+            kk_linux_handle_key(&sess, 'a', 0, 0, &snap);
+            kk_linux_handle_key(&sess, 'o', 0, 0, &snap);
+            kk_linux_handle_key_ex(&sess, 0xff09, 23, 0, 0, &snap);
+            if (!snap.composing_text || strcmp(snap.composing_text, "dāo") ||
+                !snap.candidate_count || strcmp(snap.candidates[0], "刀")) {
+                fprintf(stderr, "parity-selftest: X11 Tab keycode did not cycle Hanyu Pinyin dao to 刀 (composing %s first %s)\n",
+                        snap.composing_text ? snap.composing_text : "",
+                        snap.candidate_count ? snap.candidates[0] : "");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_handle_key_ex(&sess, 0xff0d, 36, 0, 0, &snap);
+            if (!snap.committed_text || strcmp(snap.committed_text, "dao")) {
+                fprintf(stderr, "parity-selftest: X11 Return keycode did not commit raw dao (got %s composing %s)\n",
+                        snap.committed_text ? snap.committed_text : "",
+                        snap.composing_text ? snap.composing_text : "");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_session_close(&sess);
+            if (kk_linux_session_open(&sess, data_dir, user_dir) != 0) {
+                fprintf(stderr, "parity-selftest: cannot reopen session for evdev Hanyu Pinyin Tab\n");
+                kk_snapshot_free(&snap);
+                return 1;
+            }
+            kk_linux_set_primary_im(&sess, "HanyuPinyin");
+            kk_session_clear(sess.session);
+            kk_session_activate(sess.session, sess.runtime);
+            kk_linux_handle_key(&sess, 'd', 0, 0, &snap);
+            kk_linux_handle_key(&sess, 'a', 0, 0, &snap);
+            kk_linux_handle_key(&sess, 'o', 0, 0, &snap);
+            kk_linux_handle_key_ex(&sess, 0xff09, 15, 0, 0, &snap);
+            if (!snap.composing_text || strcmp(snap.composing_text, "dāo") ||
+                !snap.candidate_count || strcmp(snap.candidates[0], "刀")) {
+                fprintf(stderr, "parity-selftest: evdev Tab keycode did not cycle Hanyu Pinyin dao to 刀 (composing %s first %s)\n",
+                        snap.composing_text ? snap.composing_text : "",
+                        snap.candidate_count ? snap.candidates[0] : "");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_handle_key_ex(&sess, ' ', 65, 0, 0, &snap);
+            if (!snap.committed_text || strcmp(snap.committed_text, "刀")) {
+                fprintf(stderr, "parity-selftest: Space after evdev Tab did not commit 刀 (got %s)\n",
+                        snap.committed_text ? snap.committed_text : "");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_handle_key(&sess, 'd', 0, 0, &snap);
+            kk_linux_handle_key(&sess, 'a', 0, 0, &snap);
+            kk_linux_handle_key(&sess, 'o', 0, 0, &snap);
+            kk_linux_handle_key_ex(&sess, 0xff1b, 9, 0, 0, &snap);
+            if (snap.composing_text && snap.composing_text[0]) {
+                fprintf(stderr, "parity-selftest: X11 Esc keycode did not clear Hanyu Pinyin composing text (got %s)\n",
+                        snap.composing_text);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);

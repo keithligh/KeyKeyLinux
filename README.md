@@ -25,7 +25,7 @@ KeyKey for Ubuntu 共用 KeyKeyMac 的純 Rust 語言引擎與 `KeyKeyLexicon.kl
 
 最簡單的方法是安裝 `.deb`，不必開終端機，也不必自己編譯。
 
-1. 下載 `keykey_1.0.73_amd64.deb`。
+1. 下載 `keykey_1.0.74_amd64.deb`。
 2. 在檔案管理員雙擊這個檔案。
 3. Ubuntu 會開啟軟件安裝畫面。按 **安裝**，然後輸入密碼。
 4. 安裝完成後，會自動開啟 **開始使用 KeyKey**。如果沒有出現，到應用程式列表開啟它。
@@ -49,7 +49,7 @@ sudo apt-get install -y build-essential pkg-config cargo \
 ```bash
 ./Tools/build-linux.sh
 ./Packaging/ubuntu/build-deb.sh
-sudo apt install ./dist/keykey_1.0.73_amd64.deb
+sudo apt install ./dist/keykey_1.0.74_amd64.deb
 ```
 
 ## 試打
@@ -61,6 +61,8 @@ sudo apt install ./dist/keykey_1.0.73_amd64.deb
 | `hai` + 空白鍵 | 係 |
 | 鬆馳耶魯 `ngo` + `1` | 我 |
 | 倉頡五代 `a` + 空白鍵 + `1` | 日 |
+| 漢語拼音 `wo` + 空白鍵 | 我 |
+| 漢語拼音 `dao` + `Tab` + 空白鍵 | 刀 |
 
 常用快捷鍵：
 
@@ -72,6 +74,7 @@ sudo apt install ./dist/keykey_1.0.73_amd64.deb
 | `Shift+空白鍵` | 全形／半形 |
 | `Ctrl+Alt+,` | 標點鍵盤 |
 | `Ctrl+Alt+.` | 符號表 |
+| `Tab` | 漢語拼音切換聲調；智慧粵語手動斷詞 |
 
 個人詞庫與 `.plist` 設定放在 `~/.local/share/KeyKey`，格式與 KeyKeyMac 相容。
 
