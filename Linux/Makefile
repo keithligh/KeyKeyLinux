@@ -26,7 +26,7 @@ locales: $(BUILD)
 
 engine: $(ENGINE_LIB)
 
-$(ENGINE_LIB): $(ENGINE)/src/ffi.rs $(ENGINE)/src/engine.rs $(ENGINE)/src/plist.rs $(ENGINE)/src/linux_ffi.rs
+$(ENGINE_LIB): $(ENGINE)/src/ffi.rs $(ENGINE)/src/engine.rs $(ENGINE)/src/plist.rs $(ENGINE)/src/linux_ffi.rs $(ENGINE)/src/pinyin.rs $(ENGINE)/src/mandarin.rs $(ENGINE)/src/user_db.rs $(ENGINE)/src/klm.rs $(ENGINE)/src/lib.rs
 	cargo build --manifest-path $(ENGINE)/Cargo.toml --release --offline
 
 $(BUILD):

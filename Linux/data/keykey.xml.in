@@ -3,7 +3,7 @@
   <name>org.freedesktop.IBus.KeyKey</name>
   <description>KeyKey Cantonese-first Traditional Chinese IME</description>
   <exec>@LIBEXECDIR@/ibus-engine-keykey --ibus</exec>
-  <version>1.0.70</version>
+  <version>1.0.71</version>
   <author>Keith Li &lt;https://keithli.com&gt;</author>
   <license>MIT</license>
   <homepage>https://keithli.com</homepage>
@@ -17,7 +17,7 @@
       <icon>input-keyboard</icon>
       <layout>us</layout>
       <longname>KeyKey</longname>
-      <description>Cantonese-first Traditional Chinese input (Yale, Jyutping, Quick, Cangjie, Stroke, Phonetic, .cin)</description>
+      <description>Cantonese-first Traditional Chinese input (Yale, Jyutping, Quick, Cangjie, Stroke, Pinyin, Phonetic, .cin)</description>
       <rank>80</rank>
       <symbol>粵</symbol>
     </engine>

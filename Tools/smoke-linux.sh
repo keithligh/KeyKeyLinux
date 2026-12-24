@@ -58,7 +58,7 @@ grep -q 'Name\[zh_CN\]=KeyKey 打字练习' "$ROOT_DIR/Linux/data/keykey-pad.des
 grep -q 'xml:lang="zh_CN"' "$ROOT_DIR/Linux/data/keykey-cin.xml" || fail ".cin MIME comment is missing Simplified Chinese"
 test -f "$ROOT_DIR/build/locale/zh_HK/LC_MESSAGES/keykey.mo" || fail "zh_HK IBus catalog missing"
 test -f "$ROOT_DIR/build/locale/zh_CN/LC_MESSAGES/keykey.mo" || fail "zh_CN IBus catalog missing"
-zh_cn_desc="$(LANGUAGE=zh_CN LANG=C.UTF-8 TEXTDOMAINDIR="$ROOT_DIR/build/locale" gettext -d keykey "Cantonese-first Traditional Chinese input (Yale, Jyutping, Quick, Cangjie, Stroke, Phonetic, .cin)")"
+zh_cn_desc="$(LANGUAGE=zh_CN LANG=C.UTF-8 TEXTDOMAINDIR="$ROOT_DIR/build/locale" gettext -d keykey "Cantonese-first Traditional Chinese input (Yale, Jyutping, Quick, Cangjie, Stroke, Pinyin, Phonetic, .cin)")"
 echo "$zh_cn_desc" | grep -q "粤语优先" || fail "zh_CN IBus description was not translated: $zh_cn_desc"
 grep -q 'fonts-hanazono' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "package does not depend on a CJK Extension B font"
 fc-list :charset=2011E family | grep -q . || fail "no installed font covers HKSCS Plane-2 candidate U+2011E"

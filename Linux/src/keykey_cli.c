@@ -733,6 +733,21 @@ int main(int argc, char **argv) {
                 return 1;
             }
         }
+        {
+            kk_linux_set_primary_im(&sess, "HanyuPinyin");
+            kk_session_clear(sess.session);
+            kk_session_activate(sess.session, sess.runtime);
+            const char *py_keys = "wo ";
+            for (const char *p = py_keys; *p; p++) {
+                kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+            }
+            if (!snap.committed_text || strcmp(snap.committed_text, "我")) {
+                fprintf(stderr, "parity-selftest: HanyuPinyin wo + Space did not commit 我\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);

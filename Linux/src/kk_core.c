@@ -1099,6 +1099,61 @@ static const char *pick_ui_lang(const char *lang, const char *hk, const char *cn
     return hk;
 }
 
+void kk_linux_im_badge(const char *identifier, const char *localized_name, char *out, size_t out_len) {
+    const char *id = identifier ? identifier : "";
+    const char *name = localized_name ? localized_name : "";
+    const char *badge = NULL;
+    if (!strcmp(id, "SmartCantonese")) badge = "粵";
+    else if (!strcmp(id, "Generic-Relaxhk-cin")) badge = "鬆";
+    else if (!strcmp(id, "Generic-NewYale-cin")) badge = "耶";
+    else if (strcasestr(id, "simplex")) badge = "速";
+    else if (strcasestr(id, "stroke5")) badge = "筆";
+    else if (!strcmp(id, "HanyuPinyin")) badge = "拼";
+    else if (strcasestr(id, "cj")) badge = "倉";
+    else if (strcasestr(id, "Mandarin")) badge = "注";
+    if (!badge && !id[0]) {
+        if (!strcmp(name, "智慧粵語") || !strcmp(name, "智慧粤语") || !strcmp(name, "Smart Cantonese")) badge = "粵";
+        else if (strstr(name, "鬆馳") || strstr(name, "松驰") || strcasestr(name, "RelaxHK")) badge = "鬆";
+        else if (strstr(name, "新耶魯") || strstr(name, "新耶鲁") || strcasestr(name, "NewYale")) badge = "耶";
+        else if (strstr(name, "速成") || strcasestr(name, "Quick")) badge = "速";
+        else if (strstr(name, "五筆畫") || strstr(name, "五笔画") || strcasestr(name, "5-Stroke")) badge = "筆";
+        else if (!strcmp(name, "漢語拼音") || !strcmp(name, "汉语拼音") || strcasestr(name, "Hanyu Pinyin")) badge = "拼";
+        else if (strstr(name, "倉頡") || strstr(name, "仓颉") || strcasestr(name, "Cangjie")) badge = "倉";
+        else if (strstr(name, "注音") || strcasestr(name, "Phonetic")) badge = "注";
+    }
+    if (badge) {
+        snprintf(out, out_len, "%s", badge);
+        return;
+    }
+    for (const unsigned char *p = (const unsigned char *)name; *p; ) {
+        unsigned int u = 0;
+        int n = 1;
+        if (*p < 0x80) {
+            u = *p;
+        } else if ((*p & 0xE0) == 0xC0 && p[1]) {
+            u = ((*p & 0x1F) << 6) | (p[1] & 0x3F);
+            n = 2;
+        } else if ((*p & 0xF0) == 0xE0 && p[1] && p[2]) {
+            u = ((*p & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
+            n = 3;
+        } else if ((*p & 0xF8) == 0xF0 && p[1] && p[2] && p[3]) {
+            u = ((*p & 0x07) << 18) | ((p[1] & 0x3F) << 12) | ((p[2] & 0x3F) << 6) | (p[3] & 0x3F);
+            n = 4;
+        }
+        if ((u >= 0x3400 && u <= 0x9FFF) || (u >= 0xF900 && u <= 0xFAFF)) {
+            if (out_len > (size_t)n) {
+                memcpy(out, p, (size_t)n);
+                out[n] = 0;
+            } else if (out_len) {
+                out[0] = 0;
+            }
+            return;
+        }
+        p += n;
+    }
+    snprintf(out, out_len, "泛");
+}
+
 void kk_linux_localize_im_name(const char *identifier, const char *fallback, const char *ui_lang,
                                char *out, size_t out_len) {
     char fallback_copy[128];
@@ -1129,6 +1184,8 @@ void kk_linux_localize_im_name(const char *identifier, const char *fallback, con
             name = pick_ui_lang(ui_lang, "倉頡五代（香港）", "仓颉五代（香港）", "Cangjie 5 (HK)");
         } else if (!strcmp(identifier, "Generic-stroke5-cin")) {
             name = pick_ui_lang(ui_lang, "五筆畫", "五笔画", "5-Stroke");
+        } else if (!strcmp(identifier, "HanyuPinyin")) {
+            name = pick_ui_lang(ui_lang, "漢語拼音", "汉语拼音", "Hanyu Pinyin");
         } else if (!strcmp(identifier, "SmartMandarin")) {
             name = pick_ui_lang(ui_lang, "好打注音", "好打注音", "Smart Phonetic");
         } else if (!strcmp(identifier, "TraditionalMandarin")) {

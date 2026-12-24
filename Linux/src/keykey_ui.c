@@ -727,7 +727,11 @@ static void append_gear_im_items(KkUiHost *ui, GtkWidget *menu) {
     int n = kk_linux_list_ims_all(ui->sess, 0, &ims);
     char *primary = kk_bytes_to_cstr(kk_runtime_primary_im(ui->sess->runtime));
     for (int i = 0; i < n; i++) {
-        GtkWidget *item = gtk_check_menu_item_new_with_label(ims[i].localized_name);
+        char badge[16];
+        char label[160];
+        kk_linux_im_badge(ims[i].identifier, ims[i].localized_name, badge, sizeof(badge));
+        snprintf(label, sizeof(label), "%s  %s", ims[i].localized_name, badge);
+        GtkWidget *item = gtk_check_menu_item_new_with_label(label);
         gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(item), primary && !strcmp(ims[i].identifier, primary));
         g_object_set_data_full(G_OBJECT(item), "kk-im", g_strdup(ims[i].identifier), g_free);
         g_signal_connect(item, "activate", G_CALLBACK(on_menu_im), ui);
@@ -865,12 +869,11 @@ static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_
 
 static void layout_bar(KkUiHost *ui, int *out_w, int *out_h) {
     char *im = kk_linux_primary_im_localized(ui->sess);
+    char *im_id = kk_bytes_to_cstr(kk_runtime_primary_im(ui->sess->runtime));
     const char *label = im && im[0] ? im : "KeyKey";
     char mini[16] = {0};
-    if (ui->appearance.floating_bar_mini_mode && g_utf8_strlen(label, -1) > 2) {
-        gchar *cut = g_utf8_substring(label, 0, 2);
-        snprintf(mini, sizeof(mini), "%s", cut);
-        g_free(cut);
+    if (ui->appearance.floating_bar_mini_mode) {
+        kk_linux_im_badge(im_id, label, mini, sizeof(mini));
         label = mini;
     }
     int tw = 0, th = 0;
@@ -878,7 +881,8 @@ static void layout_bar(KkUiHost *ui, int *out_w, int *out_h) {
     int x = 8 + 22 + 6;
     int pill_h = 22, pill_y = 5;
     int im_w = tw + 14;
-    if (im_w < 36) im_w = 36;
+    int min_pill = ui->appearance.floating_bar_mini_mode ? 26 : 36;
+    if (im_w < min_pill) im_w = min_pill;
     ui->bar_im = (Rect){x, pill_y, im_w, pill_h};
     x += im_w + 4;
     ui->bar_alpha = (Rect){0, 0, 0, 0};
@@ -899,6 +903,7 @@ static void layout_bar(KkUiHost *ui, int *out_w, int *out_h) {
     *out_w = x;
     *out_h = 32;
     free(im);
+    free(im_id);
 }
 
 static void draw_pill(cairo_t *cr, Rect r, const char *text, int active, Palette pal) {
@@ -928,12 +933,11 @@ static gboolean on_bar_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     cairo_stroke(cr);
     kk_draw_keycap_emblem(cr, 8, 6, 20);
     char *im = kk_linux_primary_im_localized(ui->sess);
+    char *im_id = kk_bytes_to_cstr(kk_runtime_primary_im(ui->sess->runtime));
     const char *label = im && im[0] ? im : "KeyKey";
     char mini[16] = {0};
-    if (ui->appearance.floating_bar_mini_mode && g_utf8_strlen(label, -1) > 2) {
-        gchar *cut = g_utf8_substring(label, 0, 2);
-        snprintf(mini, sizeof(mini), "%s", cut);
-        g_free(cut);
+    if (ui->appearance.floating_bar_mini_mode) {
+        kk_linux_im_badge(im_id, label, mini, sizeof(mini));
         label = mini;
     }
     {
@@ -948,6 +952,7 @@ static gboolean on_bar_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
         }
     }
     free(im);
+    free(im_id);
     if (ui->bar_alpha.w) draw_pill(cr, ui->bar_alpha, ui->sess->alphanumeric ? "英" : "中", !ui->sess->alphanumeric, pal);
     const char *width = !strncasecmp(ui->appearance.ui_language, "en", 2)
         ? (ui->sess->full_width ? "F" : "H")

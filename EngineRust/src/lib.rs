@@ -12,6 +12,7 @@ pub mod ffi;
 pub mod hkscs;
 pub mod klm;
 pub mod mandarin;
+pub mod pinyin;
 pub mod plist;
 pub mod tc2sc;
 pub mod user_db;

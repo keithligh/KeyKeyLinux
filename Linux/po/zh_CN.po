@@ -8,5 +8,5 @@ msgstr ""
 msgid "KeyKey Cantonese-first Traditional Chinese IME"
 msgstr "KeyKey 粤语优先繁体中文输入法"
 
-msgid "Cantonese-first Traditional Chinese input (Yale, Jyutping, Quick, Cangjie, Stroke, Phonetic, .cin)"
-msgstr "粤语优先繁体中文输入（耶鲁、粤拼、速成、仓颉、笔画、注音、.cin）"
+msgid "Cantonese-first Traditional Chinese input (Yale, Jyutping, Quick, Cangjie, Stroke, Pinyin, Phonetic, .cin)"
+msgstr "粤语优先繁体中文输入（耶鲁、粤拼、速成、仓颉、笔画、拼音、注音、.cin）"

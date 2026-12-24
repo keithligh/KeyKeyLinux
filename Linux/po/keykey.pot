@@ -7,5 +7,5 @@ msgstr ""
 msgid "KeyKey Cantonese-first Traditional Chinese IME"
 msgstr ""
 
-msgid "Cantonese-first Traditional Chinese input (Yale, Jyutping, Quick, Cangjie, Stroke, Phonetic, .cin)"
+msgid "Cantonese-first Traditional Chinese input (Yale, Jyutping, Quick, Cangjie, Stroke, Pinyin, Phonetic, .cin)"
 msgstr ""

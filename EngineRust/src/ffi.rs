@@ -1049,7 +1049,6 @@ pub extern "C" fn kk_plist_write(p: *mut KkPlist) -> i32 {
     }))
     .unwrap_or(0)
 }
-
 fn decode_string_list(ptr: *const u8, len: usize) -> Vec<String> {
     if ptr.is_null() || len < 4 {
         return Vec::new();

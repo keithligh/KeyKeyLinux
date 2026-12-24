@@ -15,7 +15,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.0.70"
+#define KEYKEY_APP_VERSION "1.0.71"
 
 typedef struct {
     char name[128];
@@ -75,6 +75,13 @@ typedef struct {
     GtkWidget *canto_shift;
     GtkWidget *canto_cursor;
 
+    GtkWidget *pinyin_sel;
+    GtkWidget *pinyin_punct;
+    GtkWidget *pinyin_charset;
+    GtkWidget *pinyin_tones;
+    GtkWidget *pinyin_dyn;
+    GtkWidget *pinyin_esc;
+    GtkWidget *pinyin_shift;
     GtkWidget *smart_layout;
     GtkWidget *trad_layout;
     GtkWidget *smart_sel;
@@ -721,6 +728,9 @@ static void prefs_localize_mod_names(PrefsApp *app) {
         if (!strcmp(app->mods[i].identifier, "SmartCantonese")) {
             snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
                      prefs_t(app, "智慧粵語", "智慧粤语", "Smart Cantonese"));
+        } else if (!strcmp(app->mods[i].identifier, "HanyuPinyin")) {
+            snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
+                     prefs_t(app, "漢語拼音", "汉语拼音", "Hanyu Pinyin"));
         } else if (!strcmp(app->mods[i].identifier, "SmartMandarin")) {
             snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
                      prefs_t(app, "智慧注音", "智慧注音", "Smart Phonetic"));
@@ -766,6 +776,7 @@ static void refresh_phrase_mode_label(PrefsApp *app) {
     app->suppress = 1;
     gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(app->phrase_mode));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->phrase_mode), "Cantonese", canto_label);
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->phrase_mode), "Pinyin", prefs_t(app, "漢語拼音", "汉语拼音", "Hanyu Pinyin"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->phrase_mode), "Phonetic", prefs_t(app, "注音", "注音", "Phonetic"));
     combo_set(app->phrase_mode, keep[0] ? keep : "Cantonese");
     app->suppress = saved;
@@ -774,7 +785,8 @@ static void refresh_phrase_mode_label(PrefsApp *app) {
 static void apply_default_phrase_mode(PrefsApp *app) {
     if (!app->phrase_mode || !app->primary) return;
     const char *primary = combo_id(app->primary);
-    const char *mode = (!strcmp(primary, "SmartMandarin") || !strcmp(primary, "TraditionalMandarin"))
+    const char *mode = !strcmp(primary, "HanyuPinyin") ? "Pinyin"
+        : (!strcmp(primary, "SmartMandarin") || !strcmp(primary, "TraditionalMandarin"))
         ? "Phonetic" : "Cantonese";
     int saved = app->suppress;
     app->suppress = 1;
@@ -894,6 +906,8 @@ typedef struct {
     char assoc_mode[32], reverse[160], simp_key[8], repeat_key[8], one_key[8];
     char canto_scheme[32], canto_space[8], canto_sel[64], canto_punct[64];
     int canto_fuzzy, canto_init, canto_mixed, canto_tones, canto_buf, canto_dyn, canto_esc, canto_shift, canto_cursor;
+    char pinyin_sel[64], pinyin_punct[64], pinyin_charset[64];
+    int pinyin_tones, pinyin_dyn, pinyin_esc, pinyin_shift;
     char smart_layout[32], trad_layout[32], smart_sel[64];
     int smart_buf, smart_space, smart_esc, smart_shift, smart_cursor, trad_unicode;
     char horiz[16], theme[32], hi[32], bg[32], fg[32];
@@ -946,6 +960,13 @@ static void stash_live_prefs(PrefsApp *app, LivePrefs *live) {
     live->canto_esc = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_esc));
     live->canto_shift = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_shift));
     live->canto_cursor = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_cursor));
+    snprintf(live->pinyin_sel, sizeof(live->pinyin_sel), "%s", gtk_entry_get_text(GTK_ENTRY(app->pinyin_sel)));
+    snprintf(live->pinyin_punct, sizeof(live->pinyin_punct), "%s", combo_id(app->pinyin_punct));
+    snprintf(live->pinyin_charset, sizeof(live->pinyin_charset), "%s", combo_id(app->pinyin_charset));
+    live->pinyin_tones = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->pinyin_tones));
+    live->pinyin_dyn = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->pinyin_dyn));
+    live->pinyin_esc = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->pinyin_esc));
+    live->pinyin_shift = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->pinyin_shift));
     snprintf(live->smart_layout, sizeof(live->smart_layout), "%s", combo_id(app->smart_layout));
     snprintf(live->trad_layout, sizeof(live->trad_layout), "%s", combo_id(app->trad_layout));
     snprintf(live->smart_sel, sizeof(live->smart_sel), "%s", gtk_entry_get_text(GTK_ENTRY(app->smart_sel)));
@@ -1038,6 +1059,15 @@ static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_esc), live->canto_esc);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_shift), live->canto_shift);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_cursor), live->canto_cursor);
+    gtk_entry_set_text(GTK_ENTRY(app->pinyin_sel), live->pinyin_sel);
+    ensure_combo_id(app, app->pinyin_punct, live->pinyin_punct, "punct");
+    combo_set(app->pinyin_punct, live->pinyin_punct);
+    ensure_combo_id(app, app->pinyin_charset, live->pinyin_charset, "charset");
+    combo_set(app->pinyin_charset, live->pinyin_charset);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->pinyin_tones), live->pinyin_tones);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->pinyin_dyn), live->pinyin_dyn);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->pinyin_esc), live->pinyin_esc);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->pinyin_shift), live->pinyin_shift);
     combo_set(app->smart_layout, live->smart_layout);
     combo_set(app->trad_layout, live->trad_layout);
     gtk_entry_set_text(GTK_ENTRY(app->smart_sel), live->smart_sel);
@@ -1107,7 +1137,7 @@ static gboolean rebuild_ui_language(gpointer data) {
     stash_live_prefs(app, &live);
     gtk_window_set_title(GTK_WINDOW(app->window), prefs_t(app, "KeyKey — 偏好設定", "KeyKey — 偏好设置", "KeyKey — Preferences"));
     const char *tabs[][3] = {
-        {"一般", "一般", "General"}, {"粵語", "粤语", "Cantonese"}, {"注音", "注音", "Phonetic"},
+        {"一般", "一般", "General"}, {"粵語", "粤语", "Cantonese"}, {"拼音／注音", "拼音／注音", "Pinyin / Phonetic"},
         {"倉頡/速成", "仓颉/速成", "Cangjie"}, {"通用", "通用", "Generic"}, {"外觀", "外观", "Appearance"},
         {"詞庫", "词库", "Phrases"}, {"符號", "符号", "Snippets"}, {"關於", "关于", "About"}
     };
@@ -1136,7 +1166,7 @@ static gboolean rebuild_ui_language(gpointer data) {
         app->font_size = NULL;
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_general(app), gtk_label_new(prefs_t(app, "一般", "一般", "General")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_cantonese(app), gtk_label_new(prefs_t(app, "粵語", "粤语", "Cantonese")));
-        gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_phonetic(app), gtk_label_new(prefs_t(app, "注音", "注音", "Phonetic")));
+        gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_phonetic(app), gtk_label_new(prefs_t(app, "拼音／注音", "拼音／注音", "Pinyin / Phonetic")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_cangjie(app), gtk_label_new(prefs_t(app, "倉頡/速成", "仓颉/速成", "Cangjie")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_generic(app), gtk_label_new(prefs_t(app, "通用", "通用", "Generic")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_appearance(app), gtk_label_new(prefs_t(app, "外觀", "外观", "Appearance")));
@@ -1347,10 +1377,25 @@ static void load_color(PrefsApp *app, GtkWidget *preset, GtkWidget *entry, const
     apply_color_button(app, (GtkWidget *)g_object_get_data(G_OBJECT(preset), "kk-color"), norm);
 }
 
-static void fill_charset_combo(PrefsApp *app, GtkWidget *combo) {
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "BIG5-HKSCS", prefs_t(app, "常用字集（Big5 + 香港 HKSCS，隱藏生僻字，預設）", "常用字符集（Big5 + 香港 HKSCS，隐藏生僻字，默认）", "Big5 + Hong Kong HKSCS (Hide Rare Ext-A/B+, Default)"));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "", prefs_t(app, "全部 Unicode 字元", "全部 Unicode 字符", "All Unicode Characters"));
+static void fill_charset_combo_ex(PrefsApp *app, GtkWidget *combo, int unicode_default) {
+    const char *hkscs = unicode_default
+        ? prefs_t(app, "常用字集（Big5 + 香港 HKSCS，隱藏生僻字）", "常用字符集（Big5 + 香港 HKSCS，隐藏生僻字）", "Big5 + Hong Kong HKSCS (Hide Rare Ext-A/B+)")
+        : prefs_t(app, "常用字集（Big5 + 香港 HKSCS，隱藏生僻字，預設）", "常用字符集（Big5 + 香港 HKSCS，隐藏生僻字，默认）", "Big5 + Hong Kong HKSCS (Hide Rare Ext-A/B+, Default)");
+    const char *all = unicode_default
+        ? prefs_t(app, "全部 Unicode 字元（預設）", "全部 Unicode 字符（默认）", "All Unicode Characters (Default)")
+        : prefs_t(app, "全部 Unicode 字元", "全部 Unicode 字符", "All Unicode Characters");
+    if (unicode_default) {
+        gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "", all);
+        gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "BIG5-HKSCS", hkscs);
+    } else {
+        gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "BIG5-HKSCS", hkscs);
+        gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "", all);
+    }
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "BIG-5", prefs_t(app, "僅傳統 Big5 字集", "仅传统 Big5 字符集", "Traditional Big5 Only"));
+}
+
+static void fill_charset_combo(PrefsApp *app, GtkWidget *combo) {
+    fill_charset_combo_ex(app, combo, 0);
 }
 
 static int array_contains(char **vals, int n, const char *want) {
@@ -1572,6 +1617,7 @@ static void load_all(PrefsApp *app) {
     KkPlist *c = kk_linux_plist_open(&app->sess, "SmartCantonese");
     KkPlist *sm = kk_linux_plist_open(&app->sess, "SmartMandarin");
     KkPlist *tm = kk_linux_plist_open(&app->sess, "TraditionalMandarin");
+    KkPlist *py = kk_linux_plist_open(&app->sess, "HanyuPinyin");
 
     refresh_mod_list(app);
     prefs_localize_mod_names(app);
@@ -1681,6 +1727,22 @@ static void load_all(PrefsApp *app) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_shift), kk_linux_plist_get_bool(c, "ShiftKeyAlwaysCommitUppercaseCharacters", 1));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_cursor), kk_linux_plist_get_bool(c, "MoveCursorAfterSelection", 1));
 
+    char *pysel = kk_linux_plist_get(py, "CandidateSelectionKeys", "123456789");
+    gtk_entry_set_text(GTK_ENTRY(app->pinyin_sel), pysel);
+    free(pysel);
+    char *pypunct = kk_linux_plist_get_keep_empty(py, "UseOverrideTable", "");
+    ensure_combo_id(app, app->pinyin_punct, pypunct, "punct");
+    combo_set(app->pinyin_punct, pypunct);
+    free(pypunct);
+    char *pychar = kk_linux_plist_get_keep_empty(py, "UseCharactersSupportedByEncoding", "");
+    ensure_combo_id(app, app->pinyin_charset, pychar, "charset");
+    combo_set(app->pinyin_charset, pychar);
+    free(pychar);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->pinyin_tones), kk_linux_plist_get_bool(py, "AllowNumericToneInput", 0));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->pinyin_dyn), kk_linux_plist_get_bool(py, "UseDynamicFrequency", 1));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->pinyin_esc), kk_linux_plist_get_bool(py, "ClearComposingTextWithEsc", 1));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->pinyin_shift), kk_linux_plist_get_bool(py, "ShiftKeyAlwaysCommitUppercaseCharacters", 1));
+
     char *sl = kk_linux_plist_get(sm, "KeyboardLayout", "Standard");
     combo_set(app->smart_layout, sl);
     free(sl);
@@ -1743,6 +1805,7 @@ static void load_all(PrefsApp *app) {
     kk_linux_plist_close(c);
     kk_linux_plist_close(sm);
     kk_linux_plist_close(tm);
+    kk_linux_plist_close(py);
 
     refresh_generic_list(app);
     fill_reverse_combo(app);
@@ -1775,6 +1838,7 @@ static int save_all(PrefsApp *app) {
     KkPlist *c = kk_linux_plist_open(&app->sess, "SmartCantonese");
     KkPlist *sm = kk_linux_plist_open(&app->sess, "SmartMandarin");
     KkPlist *tm = kk_linux_plist_open(&app->sess, "TraditionalMandarin");
+    KkPlist *py = kk_linux_plist_open(&app->sess, "HanyuPinyin");
 
     kk_linux_plist_set(g, "PrimaryInputMethod", combo_id(app->primary));
     kk_linux_plist_set(g, "InitialInputMode", combo_id(app->initial_mode));
@@ -1807,7 +1871,7 @@ static int save_all(PrefsApp *app) {
     }
     if (enabled_n < 1) {
         free(sup_store);
-        kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(sm); kk_linux_plist_close(tm);
+        kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(sm); kk_linux_plist_close(tm); kk_linux_plist_close(py);
         return 0;
     }
     kk_linux_plist_set_array(g, "ModulesSuppressedFromUI", sup_store, sup_n);
@@ -1881,6 +1945,18 @@ static int save_all(PrefsApp *app) {
     kk_linux_plist_set_bool(c, "ShiftKeyAlwaysCommitUppercaseCharacters", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_shift)));
     kk_linux_plist_set_bool(c, "MoveCursorAfterSelection", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_cursor)));
 
+    {
+        const char *raw = gtk_entry_get_text(GTK_ENTRY(app->pinyin_sel));
+        const char *sel = (raw && strlen(raw) >= 4) ? raw : "123456789";
+        kk_linux_plist_set(py, "CandidateSelectionKeys", sel);
+    }
+    kk_linux_plist_set(py, "UseOverrideTable", combo_id(app->pinyin_punct));
+    kk_linux_plist_set(py, "UseCharactersSupportedByEncoding", combo_id(app->pinyin_charset));
+    kk_linux_plist_set_bool(py, "AllowNumericToneInput", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->pinyin_tones)));
+    kk_linux_plist_set_bool(py, "UseDynamicFrequency", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->pinyin_dyn)));
+    kk_linux_plist_set_bool(py, "ClearComposingTextWithEsc", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->pinyin_esc)));
+    kk_linux_plist_set_bool(py, "ShiftKeyAlwaysCommitUppercaseCharacters", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->pinyin_shift)));
+
     kk_linux_plist_set(sm, "KeyboardLayout", combo_id(app->smart_layout));
     kk_linux_plist_set(sm, "CandidateSelectionKeys", gtk_entry_get_text(GTK_ENTRY(app->smart_sel)));
     snprintf(num, sizeof(num), "%d", gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->smart_buf)));
@@ -1953,9 +2029,9 @@ static int save_all(PrefsApp *app) {
     }
 
     int ok = kk_linux_plist_write(g) && kk_linux_plist_write(c) && kk_linux_plist_write(sm) &&
-             kk_linux_plist_write(tm) && kk_linux_plist_write(cj) && kk_linux_plist_write(sx) &&
+             kk_linux_plist_write(tm) && kk_linux_plist_write(py) && kk_linux_plist_write(cj) && kk_linux_plist_write(sx) &&
              save_snips(app) == 0 && save_custom_assoc_if_dirty(app);
-    kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(sm); kk_linux_plist_close(tm);
+    kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(sm); kk_linux_plist_close(tm); kk_linux_plist_close(py);
     kk_linux_plist_close(cj); kk_linux_plist_close(sx);
     if (!ok) {
         char msg[320];
@@ -2581,6 +2657,8 @@ static void autofill_phrase_reading(PrefsApp *app) {
         char query[64];
         if (!strcmp(mode, "Cantonese")) {
             snprintf(query, sizeof(query), "@CANTO_SCHEME:%s:%s", scheme, ch);
+        } else if (!strcmp(mode, "Pinyin")) {
+            snprintf(query, sizeof(query), "@PINYIN:%s", ch);
         } else {
             snprintf(query, sizeof(query), "%s", ch);
         }
@@ -2653,6 +2731,8 @@ static void normalize_phrase_reading(PrefsApp *app, const char *raw, char *out, 
         snprintf(scheme, sizeof(scheme), "%s", combo_id(app->canto_scheme));
         for (char *s = scheme; *s; s++) *s = (char)g_ascii_tolower(*s);
         snprintf(out, out_len, "%s:%s", scheme, tokens->str);
+    } else if (!strcmp(mode, "Pinyin")) {
+        snprintf(out, out_len, "pinyin:%s", tokens->str);
     } else {
         snprintf(out, out_len, "%s", tokens->str);
     }
@@ -2760,7 +2840,21 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
             continue;
         }
         char candidate[256];
-        if (!strchr(next, ':') && reading && !strncmp(reading, "粵", strlen("粵"))) {
+        if (!strchr(next, ':') && reading && (!strncmp(reading, "拼", strlen("拼")) || !strncmp(reading, "拼調:", strlen("拼調:")))) {
+            GString *tokens = g_string_new("");
+            const char *p = next;
+            while (*p) {
+                while (*p == ' ' || *p == ',') p++;
+                if (!*p) break;
+                const char *start = p;
+                while (*p && *p != ' ' && *p != ',') p++;
+                if (tokens->len) g_string_append_c(tokens, ',');
+                g_string_append_len(tokens, start, p - start);
+            }
+            snprintf(candidate, sizeof(candidate), "%s:%s",
+                     !strncmp(reading, "拼調:", strlen("拼調:")) ? "拼調" : "pinyin", tokens->str);
+            g_string_free(tokens, TRUE);
+        } else if (!strchr(next, ':') && reading && !strncmp(reading, "粵", strlen("粵"))) {
             char scheme[32];
             snprintf(scheme, sizeof(scheme), "%s", app->canto_scheme ? combo_id(app->canto_scheme) : "newyale");
             for (char *s = scheme; *s; s++) *s = (char)g_ascii_tolower(*s);
@@ -3454,9 +3548,9 @@ static GtkWidget *build_general(PrefsApp *app) {
     labeled_row(rev_grid, 0, prefs_t(app, "反查編碼：", "反查编码：", "Reverse Lookup:"), app->reverse);
     gtk_box_pack_start(GTK_BOX(mode), rev_grid, FALSE, FALSE, 0);
     GtkWidget *note = gtk_label_new(prefs_t(app,
-        "註：「反查」於送出中文字後自動顯示字根／讀音提示；「一點通」按 ` 後可輸入 c倉頡／速成碼（支援 * / ? 萬用字元）、y粵拼／耶魯、b注音、u萬國碼或 =算式。",
-        "注：“反查”于送出中文字后自动显示字根／读音提示；“一点通”按 ` 后可输入 c仓颉／速成码（支持 * / ? 通配符）、y粤拼／耶鲁、b注音、u万国码或 =算式。",
-        "Tip: Reverse Lookup shows code/reading tooltips after committing; OneKey (`) supports c<Cangjie/Quick, * ? wildcards>, y<Jyutping/Yale>, b<Bopomofo>, u<Unicode>, and =<math>."));
+        "註：「反查」於送出中文字後自動顯示字根／讀音提示；「一點通」按 ` 後可輸入 c倉頡／速成碼（支援 * / ? 萬用字元）、y粵拼／耶魯、p漢語拼音、b注音、u萬國碼或 =算式。",
+        "注：“反查”于送出中文字后自动显示字根／读音提示；“一点通”按 ` 后可输入 c仓颉／速成码（支持 * / ? 通配符）、y粤拼／耶鲁、p汉语拼音、b注音、u万国码或 =算式。",
+        "Tip: Reverse Lookup shows code/reading tooltips after committing; OneKey (`) supports c<Cangjie/Quick, * ? wildcards>, y<Jyutping/Yale>, p<Pinyin>, b<Bopomofo>, u<Unicode>, and =<math>."));
     gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
     gtk_widget_set_opacity(note, 0.55);
     gtk_box_pack_start(GTK_BOX(mode), note, FALSE, FALSE, 0);
@@ -3559,14 +3653,49 @@ static void fill_bpmf(PrefsApp *app, GtkWidget *combo) {
 static GtkWidget *build_phonetic(PrefsApp *app) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_container_set_border_width(GTK_CONTAINER(box), 12);
+
+    GtkWidget *pinyin = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    GtkWidget *py_grid = gtk_grid_new();
+    gtk_grid_set_row_spacing(GTK_GRID(py_grid), 8);
+    gtk_grid_set_column_spacing(GTK_GRID(py_grid), 10);
+    app->pinyin_sel = entry(app);
+    gtk_entry_set_placeholder_text(GTK_ENTRY(app->pinyin_sel), "123456789");
+    gtk_widget_set_size_request(app->pinyin_sel, 160, -1);
+    labeled_row(py_grid, 0, prefs_t(app, "選字鍵：", "选字键：", "Selection Keys:"), app->pinyin_sel);
+    app->pinyin_punct = combo(app); fill_punct_combo(app, app->pinyin_punct);
+    labeled_row(py_grid, 1, prefs_t(app, "標點符號寬度：", "标点符号宽度：", "Punctuation Style:"), app->pinyin_punct);
+    app->pinyin_charset = combo(app); fill_charset_combo_ex(app, app->pinyin_charset, 1);
+    labeled_row(py_grid, 2, prefs_t(app, "輸出字元集範圍：", "输出字符集范围：", "Character Set:"), app->pinyin_charset);
+    gtk_box_pack_start(GTK_BOX(pinyin), py_grid, FALSE, FALSE, 0);
+    app->pinyin_tones = check(prefs_t(app,
+        "以數字鍵 1–5 輸入聲調（啟用後改以箭咀鍵＋Enter／空白鍵選字）",
+        "以数字键 1–5 输入声调（启用后改以方向键＋Enter／空格键选字）",
+        "Use 1–5 as tone keys (select candidates with Arrow keys + Enter/Space)"), app);
+    app->pinyin_dyn = check(prefs_t(app, "動態詞頻調整（常用詞自動排前）", "动态词频调整（常用词自动排前）", "Dynamic Word Frequency Learning"), app);
+    app->pinyin_esc = check(prefs_t(app, "按 Esc 清除組字緩衝區", "按 Esc 清除组字缓冲区", "Clear Composing Buffer with Esc"), app);
+    app->pinyin_shift = check(prefs_t(app, "按 Shift + 字母輸出大寫英文", "按 Shift + 字母输出大写英文", "Shift + Letter outputs uppercase English"), app);
+    gtk_box_pack_start(GTK_BOX(pinyin), app->pinyin_tones, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(pinyin), app->pinyin_dyn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(pinyin), app->pinyin_esc, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(pinyin), app->pinyin_shift, FALSE, FALSE, 0);
+    GtkWidget *py_note = gtk_label_new(prefs_t(app,
+        "依循《漢語拼音方案》全拼輸入（ü 打 v：nv / lv / nve / lve，隔音符號 '，預設按 Tab 即時切換聲調）。",
+        "依循《汉语拼音方案》全拼输入（ü 打 v：nv / lv / nve / lve，隔音符号 '，默认按 Tab 即时切换声调）。",
+        "Orthodox Scheme of Hanyu Pinyin full-syllable input (type v for ü: nv / lv / nve / lve, ' syllable divider, press Tab to cycle tones)."));
+    gtk_label_set_line_wrap(GTK_LABEL(py_note), TRUE);
+    gtk_widget_set_halign(py_note, GTK_ALIGN_START);
+    gtk_widget_set_opacity(py_note, 0.55);
+    gtk_box_pack_start(GTK_BOX(pinyin), py_note, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "漢語拼音（普通話繁體）", "汉语拼音（普通话繁体）", "Hanyu Pinyin (Traditional)"), pinyin), FALSE, FALSE, 0);
+
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
     gtk_grid_set_column_spacing(GTK_GRID(grid), 10);
     app->smart_layout = combo(app); fill_bpmf(app, app->smart_layout);
     app->trad_layout = combo(app); fill_bpmf(app, app->trad_layout);
-    labeled_row(grid, 0, prefs_t(app, "智慧注音鍵盤：", "智慧注音键盘：", "Smart Phonetic Layout:"), app->smart_layout);
+    labeled_row(grid, 0, prefs_t(app, "好打注音鍵盤：", "好打注音键盘：", "Smart Phonetic Layout:"), app->smart_layout);
     labeled_row(grid, 1, prefs_t(app, "傳統注音鍵盤：", "传统注音键盘：", "Traditional Phonetic Layout:"), app->trad_layout);
-    gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "鍵盤排列", "键盘排列", "Keyboard Layouts"), grid), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "注音鍵盤排列", "注音键盘排列", "Bopomofo Keyboard Layouts"), grid), FALSE, FALSE, 0);
     GtkWidget *behavior = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     GtkWidget *sel_grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(sel_grid), 8);
@@ -3592,7 +3721,7 @@ static GtkWidget *build_phonetic(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(behavior), app->smart_cursor, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(behavior), app->bpmf_corr, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(behavior), app->trad_unicode, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "選字與行為", "选字与行为", "Selection & Behavior"), behavior), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "注音選字與行為", "注音选字与行为", "Bopomofo Selection & Behavior"), behavior), FALSE, FALSE, 0);
     return scrolled(box);
 }
 
@@ -3960,7 +4089,7 @@ static GtkWidget *build_appearance(PrefsApp *app) {
 static GtkWidget *build_phrases(PrefsApp *app) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_container_set_border_width(GTK_CONTAINER(box), 12);
-    GtkWidget *note = gtk_label_new(prefs_t(app, "適用於「智慧粵語」及「智慧注音」整句詞庫（單字碼表如新耶魯、鬆馳耶魯、倉頡、速成及五筆畫於開啟常用度排序時會自動記憶字序）。", "适用于“智慧粤语”及“智慧注音”整句词库（单字码表如新耶鲁、松驰耶鲁、仓颉、速成及五笔画于开启常用度排序时会自动记忆字序）。", "Applies to Smart Cantonese & Smart Phonetic phrase decoding (.cin tables such as NewYale, RelaxHK, Cangjie, Quick & 5-Stroke learn character order when dynamic frequency is enabled)."));
+    GtkWidget *note = gtk_label_new(prefs_t(app, "適用於「智慧粵語」、「漢語拼音」及「好打注音」整句詞庫（單字碼表如新耶魯、鬆馳耶魯、倉頡、速成及五筆畫於開啟常用度排序時會自動記憶字序）。", "适用于“智慧粤语”、“汉语拼音”及“好打注音”整句词库（单字码表如新耶鲁、松驰耶鲁、仓颉、速成及五笔画于开启常用度排序时会自动记忆字序）。", "Applies to Smart Cantonese, Hanyu Pinyin & Smart Phonetic phrase decoding (.cin tables such as NewYale, RelaxHK, Cangjie, Quick & 5-Stroke learn character order when dynamic frequency is enabled)."));
     gtk_label_set_line_wrap(GTK_LABEL(note), TRUE);
     gtk_widget_set_opacity(note, 0.55);
     gtk_box_pack_start(GTK_BOX(box), note, FALSE, FALSE, 0);
@@ -4677,7 +4806,7 @@ static GtkWidget *build_tab_bar(PrefsApp *app) {
     GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
     gtk_box_set_homogeneous(GTK_BOX(bar), FALSE);
     const char *tabs[][3] = {
-        {"一般", "一般", "General"}, {"粵語", "粤语", "Cantonese"}, {"注音", "注音", "Phonetic"},
+        {"一般", "一般", "General"}, {"粵語", "粤语", "Cantonese"}, {"拼音／注音", "拼音／注音", "Pinyin / Phonetic"},
         {"倉頡/速成", "仓颉/速成", "Cangjie"}, {"通用", "通用", "Generic"}, {"外觀", "外观", "Appearance"},
         {"詞庫", "词库", "Phrases"}, {"符號", "符号", "Snippets"}, {"關於", "关于", "About"}
     };
@@ -4839,9 +4968,9 @@ static GtkWidget *build_about(PrefsApp *app) {
 
     GtkWidget *notice_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     GtkWidget *notice_note = gtk_label_new(prefs_t(app,
-        "包含 OpenVanilla、McBopomofo、OpenFormosa、YuetYam、Rime Cantonese、OpenCC、NewYale 及鬆馳耶魯 (RelaxHK，Keith Li 基於耶魯個人修訂的 .cin) 授權聲明。",
-        "包含 OpenVanilla、McBopomofo、OpenFormosa、YuetYam、Rime Cantonese、OpenCC、NewYale 及松驰耶鲁 (RelaxHK，Keith Li 基于耶鲁个人修订的 .cin) 授权声明。",
-        "Includes mandatory attributions for OpenVanilla, McBopomofo, OpenFormosa, YuetYam, Rime Cantonese, OpenCC, NewYale, and RelaxHK (Keith Li's personal Yale-derived Cantonese .cin)."));
+        "包含 OpenVanilla、McBopomofo、OpenFormosa、YuetYam、Rime Cantonese、OpenCC、Unicode Unihan、NewYale 及鬆馳耶魯 (RelaxHK，Keith Li 基於耶魯個人修訂的 .cin) 授權聲明。",
+        "包含 OpenVanilla、McBopomofo、OpenFormosa、YuetYam、Rime Cantonese、OpenCC、Unicode Unihan、NewYale 及松驰耶鲁 (RelaxHK，Keith Li 基于耶鲁个人修订的 .cin) 授权声明。",
+        "Includes mandatory attributions for OpenVanilla, McBopomofo, OpenFormosa, YuetYam, Rime Cantonese, OpenCC, Unicode Unihan, NewYale, and RelaxHK (Keith Li's personal Yale-derived Cantonese .cin)."));
     gtk_label_set_line_wrap(GTK_LABEL(notice_note), TRUE);
     gtk_widget_set_halign(notice_note, GTK_ALIGN_START);
     gtk_widget_set_hexpand(notice_note, TRUE);
@@ -5038,7 +5167,7 @@ int main(int argc, char **argv) {
     app.suppress = 1;
     gtk_notebook_append_page(GTK_NOTEBOOK(app.notebook), build_general(&app), gtk_label_new(prefs_t(&app, "一般", "一般", "General")));
     gtk_notebook_append_page(GTK_NOTEBOOK(app.notebook), build_cantonese(&app), gtk_label_new(prefs_t(&app, "粵語", "粤语", "Cantonese")));
-    gtk_notebook_append_page(GTK_NOTEBOOK(app.notebook), build_phonetic(&app), gtk_label_new(prefs_t(&app, "注音", "注音", "Phonetic")));
+    gtk_notebook_append_page(GTK_NOTEBOOK(app.notebook), build_phonetic(&app), gtk_label_new(prefs_t(&app, "拼音／注音", "拼音／注音", "Pinyin / Phonetic")));
     gtk_notebook_append_page(GTK_NOTEBOOK(app.notebook), build_cangjie(&app), gtk_label_new(prefs_t(&app, "倉頡/速成", "仓颉/速成", "Cangjie")));
     gtk_notebook_append_page(GTK_NOTEBOOK(app.notebook), build_generic(&app), gtk_label_new(prefs_t(&app, "通用", "通用", "Generic")));
     gtk_notebook_append_page(GTK_NOTEBOOK(app.notebook), build_appearance(&app), gtk_label_new(prefs_t(&app, "外觀", "外观", "Appearance")));
