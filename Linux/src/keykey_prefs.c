@@ -15,7 +15,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.0.67"
+#define KEYKEY_APP_VERSION "1.0.68"
 
 typedef struct {
     char name[128];
@@ -3608,10 +3608,13 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     gtk_widget_set_no_show_all(app->cj_gen, TRUE);
     GtkWidget *gen_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_pack_start(GTK_BOX(gen_row), gtk_label_new(prefs_t(app, "倉頡 / 速成世代：", "仓颉 / 速成世代：", "Cangjie / Quick Generation:")), FALSE, FALSE, 0);
+    GtkWidget *gen_seg = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     GtkWidget *gen3 = gtk_radio_button_new_with_label(NULL, prefs_t(app, "第三代（經典標準）", "第三代（经典标准）", "3rd Generation (Classic)"));
     GtkWidget *gen5 = gtk_radio_button_new_with_label_from_widget(GTK_RADIO_BUTTON(gen3), prefs_t(app, "第五代（香港標準）", "第五代（香港标准）", "5th Generation (Hong Kong)"));
     gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(gen3), FALSE);
     gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(gen5), FALSE);
+    gtk_widget_set_name(gen3, "kk-seg-left");
+    gtk_widget_set_name(gen5, "kk-seg-right");
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(gen3), TRUE);
     g_object_set_data(G_OBJECT(gen3), "kk-gen", GINT_TO_POINTER(0));
     g_object_set_data(G_OBJECT(gen5), "kk-gen", GINT_TO_POINTER(1));
@@ -3619,8 +3622,9 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     app->cj_gen5 = gen5;
     g_signal_connect(gen3, "toggled", G_CALLBACK(on_cj_gen_radio), app);
     g_signal_connect(gen5, "toggled", G_CALLBACK(on_cj_gen_radio), app);
-    gtk_box_pack_start(GTK_BOX(gen_row), gen3, TRUE, TRUE, 0);
-    gtk_box_pack_start(GTK_BOX(gen_row), gen5, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(gen_seg), gen3, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(gen_seg), gen5, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(gen_row), gen_seg, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(gen_row), app->cj_gen, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), gen_row, FALSE, FALSE, 0);
     GtkWidget *cj = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
@@ -3882,11 +3886,13 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
     gtk_grid_set_column_spacing(GTK_GRID(grid), 10);
-    GtkWidget *horiz_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *horiz_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     app->horiz_v = gtk_radio_button_new_with_label(NULL, prefs_t(app, "直式候選窗 (經典 KeyKey)", "竖式候选窗 (经典 KeyKey)", "Vertical (Classic KeyKey)"));
     app->horiz_h = gtk_radio_button_new_with_label_from_widget(GTK_RADIO_BUTTON(app->horiz_v), prefs_t(app, "橫式候選窗 (現代 macOS)", "横式候选窗 (现代 macOS)", "Horizontal (Modern macOS)"));
     gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(app->horiz_v), FALSE);
     gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(app->horiz_h), FALSE);
+    gtk_widget_set_name(app->horiz_v, "kk-seg-left");
+    gtk_widget_set_name(app->horiz_h, "kk-seg-right");
     g_object_set_data(G_OBJECT(app->horiz_v), "kk-horiz", "vertical");
     g_object_set_data(G_OBJECT(app->horiz_h), "kk-horiz", "horizontal");
     g_signal_connect(app->horiz_v, "toggled", G_CALLBACK(on_horiz_radio), app);
@@ -5055,7 +5061,12 @@ int main(int argc, char **argv) {
             "#kk-tab { min-width: 74px; min-height: 46px; padding: 1px 4px; }"
             "#kk-tab label { font-size: 11pt; }"
             "#kk-tab:checked { background-color: rgba(53, 132, 228, 0.18); border-radius: 7px; }"
-            "#kk-tab:checked label { font-weight: 600; font-size: 11pt; }",
+            "#kk-tab:checked label { font-weight: 600; font-size: 11pt; }"
+            "#kk-seg-left, #kk-seg-right { border-radius: 0; min-height: 28px; padding: 4px 12px; }"
+            "#kk-seg-left { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }"
+            "#kk-seg-right { border-top-right-radius: 6px; border-bottom-right-radius: 6px; margin-left: -1px; }"
+            "#kk-seg-left:checked, #kk-seg-right:checked { background-image: none; background-color: #3584e4; color: #ffffff; border-color: #2f74c8; }"
+            "#kk-seg-left:checked label, #kk-seg-right:checked label { color: #ffffff; }",
             -1, NULL);
         gtk_style_context_add_provider(gtk_widget_get_style_context(app.error),
                                        GTK_STYLE_PROVIDER(css),
