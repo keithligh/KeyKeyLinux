@@ -829,6 +829,7 @@ static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_
         char key[160];
         const char *target = rev_ims[i].identifier;
         if (!strcmp(target, "SmartCantonese")) target = "Generic-NewYale-cin";
+        else if (!strcmp(target, "HanyuPinyin")) target = "Mandarin-bpmf-cin-HanyuPinyin";
         else if (!strcmp(target, "SmartMandarin") || !strcmp(target, "TraditionalMandarin")) target = "Mandarin-bpmf-cin";
         snprintf(key, sizeof(key), "ReverseLookup-%s", target);
         GtkWidget *ri = gtk_check_menu_item_new_with_label(rev_ims[i].localized_name);

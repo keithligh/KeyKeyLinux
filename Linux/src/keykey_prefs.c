@@ -15,7 +15,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.0.71"
+#define KEYKEY_APP_VERSION "1.0.72"
 
 typedef struct {
     char name[128];
@@ -2663,6 +2663,11 @@ static void autofill_phrase_reading(PrefsApp *app) {
             snprintf(query, sizeof(query), "%s", ch);
         }
         char *readings = kk_linux_phrase_reading_for_char(&app->sess, query);
+        if ((!readings || !readings[0]) && !strcmp(mode, "Cantonese")) {
+            free(readings);
+            snprintf(query, sizeof(query), "@CANTO:%s", ch);
+            readings = kk_linux_phrase_reading_for_char(&app->sess, query);
+        }
         if (readings && readings[0]) {
             char *bar = strchr(readings, '|');
             if (bar) *bar = 0;
@@ -2816,9 +2821,9 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
     GtkWidget *entry = gtk_entry_new();
     gtk_entry_set_text(GTK_ENTRY(entry), reading ? reading : "");
     gtk_entry_set_placeholder_text(GTK_ENTRY(entry), prefs_t(app,
-        "讀音（保留 粵: / 粵調: / 粵耶: 或注音）",
-        "读音（保留 粵: / 粵调: / 粵耶: 或注音）",
-        "Reading (e.g. 粵: / 粵調: / 粵耶: or Bopomofo)"));
+        "讀音（保留 粵: / 粵調: / 粵耶: / 拼: 或注音）",
+        "读音（保留 粵: / 粵调: / 粵耶: / 拼: 或注音）",
+        "Reading (e.g. 粵: / 粵調: / 粵耶: / 拼: or Bopomofo)"));
     gtk_widget_set_size_request(entry, 340, -1);
     gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
     gtk_entry_set_activates_default(GTK_ENTRY(entry), TRUE);
