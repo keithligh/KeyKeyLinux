@@ -661,10 +661,27 @@ static void mac_headline(GtkWidget *lab) {
 
 /* KeyKeyMac Preferences tabs use SF Symbols at 16 pt. */
 static void tab_icon_set_color(GtkWidget *widget, cairo_t *cr) {
-    GtkStyleContext *ctx = gtk_widget_get_style_context(widget);
+    GtkWidget *host = widget;
+    while (host && !GTK_IS_BUTTON(host)) {
+        host = gtk_widget_get_parent(host);
+    }
+    GtkStyleContext *ctx = gtk_widget_get_style_context(host ? host : widget);
     GdkRGBA color;
-    gtk_style_context_get_color(ctx, gtk_widget_get_state_flags(widget), &color);
+    gtk_style_context_get_color(ctx, gtk_widget_get_state_flags(host ? host : widget), &color);
     cairo_set_source_rgba(cr, color.red, color.green, color.blue, color.alpha);
+}
+
+static void tab_icon_glyph(cairo_t *cr, const char *text, double cx, double cy, const char *font_desc) {
+    PangoLayout *layout = pango_cairo_create_layout(cr);
+    PangoFontDescription *font = pango_font_description_from_string(font_desc);
+    int tw = 0, th = 0;
+    pango_layout_set_font_description(layout, font);
+    pango_layout_set_text(layout, text, -1);
+    pango_layout_get_pixel_size(layout, &tw, &th);
+    cairo_move_to(cr, cx - tw * 0.5, cy - th * 0.5);
+    pango_cairo_show_layout(cr, layout);
+    pango_font_description_free(font);
+    g_object_unref(layout);
 }
 
 static void tab_icon_round_rect(cairo_t *cr, double x, double y, double w, double h, double r) {
@@ -684,118 +701,104 @@ static gboolean on_tab_icon_draw(GtkWidget *widget, cairo_t *cr, gpointer data) 
     cx = alloc.width * 0.5;
     cy = alloc.height * 0.5;
     tab_icon_set_color(widget, cr);
-    cairo_set_line_width(cr, 1.35);
+    cairo_set_line_width(cr, 1.55);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
     switch (kind) {
     case 0: /* gearshape */
-        cairo_arc(cr, cx, cy, 3.1, 0, 6.2832);
+        cairo_arc(cr, cx, cy, 2.7, 0, 6.2832);
         cairo_stroke(cr);
-        for (int i = 0; i < 6; i++) {
-            double a = i * 1.0472;
-            cairo_move_to(cr, cx + 4.3 * cos(a), cy + 4.3 * sin(a));
-            cairo_line_to(cr, cx + 6.4 * cos(a), cy + 6.4 * sin(a));
+        for (int i = 0; i < 8; i++) {
+            double a = i * 0.785398;
+            double c = cos(a), s = sin(a);
+            cairo_move_to(cr, cx + 4.0 * c, cy + 4.0 * s);
+            cairo_line_to(cr, cx + 6.6 * c, cy + 6.6 * s);
         }
+        cairo_set_line_width(cr, 2.1);
+        cairo_stroke(cr);
+        cairo_set_line_width(cr, 1.55);
+        cairo_arc(cr, cx, cy, 5.0, 0, 6.2832);
         cairo_stroke(cr);
         break;
     case 1: /* character.bubble */
-        tab_icon_round_rect(cr, cx - 6.4, cy - 5.8, 12.8, 9.4, 2.4);
+        tab_icon_round_rect(cr, cx - 6.6, cy - 6.2, 13.2, 9.8, 2.6);
         cairo_stroke(cr);
-        cairo_move_to(cr, cx - 2.2, cy + 3.6);
-        cairo_line_to(cr, cx - 4.4, cy + 6.4);
-        cairo_line_to(cr, cx + 0.4, cy + 3.6);
+        cairo_move_to(cr, cx - 2.4, cy + 3.6);
+        cairo_line_to(cr, cx - 4.6, cy + 6.6);
+        cairo_line_to(cr, cx + 0.6, cy + 3.6);
         cairo_stroke(cr);
-        {
-            PangoLayout *layout = pango_cairo_create_layout(cr);
-            PangoFontDescription *font = pango_font_description_from_string("Sans 7");
-            int tw = 0, th = 0;
-            pango_layout_set_font_description(layout, font);
-            pango_layout_set_text(layout, "文", -1);
-            pango_layout_get_pixel_size(layout, &tw, &th);
-            cairo_move_to(cr, cx - tw * 0.5, cy - 1.6 - th * 0.5);
-            pango_cairo_show_layout(cr, layout);
-            pango_font_description_free(font);
-            g_object_unref(layout);
-        }
+        tab_icon_glyph(cr, "文", cx, cy - 1.5, "Sans 8");
         break;
     case 2: /* character.phonetic */
-        cairo_move_to(cr, cx - 1.2, cy - 6.0);
-        cairo_line_to(cr, cx + 3.8, cy - 6.0);
-        cairo_move_to(cr, cx + 1.4, cy - 6.0);
-        cairo_line_to(cr, cx + 1.4, cy - 1.6);
-        cairo_move_to(cr, cx - 4.8, cy - 1.6);
-        cairo_line_to(cr, cx + 5.0, cy - 1.6);
-        cairo_move_to(cr, cx - 2.6, cy - 1.6);
-        cairo_line_to(cr, cx - 2.6, cy + 5.6);
-        cairo_move_to(cr, cx - 2.6, cy + 1.6);
-        cairo_curve_to(cr, cx + 1.2, cy + 1.6, cx + 3.8, cy + 3.2, cx + 3.8, cy + 5.6);
-        cairo_stroke(cr);
+        tab_icon_glyph(cr, "ㄅ", cx, cy, "Sans 13");
         break;
     case 3: /* square.grid.2x2 */
-        tab_icon_round_rect(cr, cx - 6.2, cy - 6.2, 5.2, 5.2, 1.1);
+        tab_icon_round_rect(cr, cx - 6.4, cy - 6.4, 5.4, 5.4, 1.2);
         cairo_stroke(cr);
-        tab_icon_round_rect(cr, cx + 1.0, cy - 6.2, 5.2, 5.2, 1.1);
+        tab_icon_round_rect(cr, cx + 1.0, cy - 6.4, 5.4, 5.4, 1.2);
         cairo_stroke(cr);
-        tab_icon_round_rect(cr, cx - 6.2, cy + 1.0, 5.2, 5.2, 1.1);
+        tab_icon_round_rect(cr, cx - 6.4, cy + 1.0, 5.4, 5.4, 1.2);
         cairo_stroke(cr);
-        tab_icon_round_rect(cr, cx + 1.0, cy + 1.0, 5.2, 5.2, 1.1);
+        tab_icon_round_rect(cr, cx + 1.0, cy + 1.0, 5.4, 5.4, 1.2);
         cairo_stroke(cr);
         break;
     case 4: /* doc.text */
-        tab_icon_round_rect(cr, cx - 5.0, cy - 6.4, 10.0, 12.8, 1.4);
+        tab_icon_round_rect(cr, cx - 5.2, cy - 6.6, 10.4, 13.2, 1.5);
         cairo_stroke(cr);
-        cairo_move_to(cr, cx - 2.8, cy - 2.6);
-        cairo_line_to(cr, cx + 2.8, cy - 2.6);
+        cairo_move_to(cr, cx - 2.8, cy - 2.8);
+        cairo_line_to(cr, cx + 2.8, cy - 2.8);
         cairo_move_to(cr, cx - 2.8, cy);
         cairo_line_to(cr, cx + 2.8, cy);
-        cairo_move_to(cr, cx - 2.8, cy + 2.6);
-        cairo_line_to(cr, cx + 1.4, cy + 2.6);
+        cairo_move_to(cr, cx - 2.8, cy + 2.8);
+        cairo_line_to(cr, cx + 1.6, cy + 2.8);
         cairo_stroke(cr);
         break;
     case 5: /* paintbrush */
-        cairo_move_to(cr, cx - 5.4, cy + 5.6);
-        cairo_line_to(cr, cx - 1.6, cy + 1.8);
+        cairo_move_to(cr, cx - 5.6, cy + 6.0);
+        cairo_line_to(cr, cx - 1.4, cy + 1.8);
         cairo_stroke(cr);
-        cairo_move_to(cr, cx - 2.4, cy + 2.6);
-        cairo_line_to(cr, cx + 3.6, cy - 3.4);
+        cairo_move_to(cr, cx - 2.2, cy + 2.6);
+        cairo_line_to(cr, cx + 3.4, cy - 3.0);
+        cairo_set_line_width(cr, 2.0);
         cairo_stroke(cr);
-        cairo_move_to(cr, cx + 2.2, cy - 5.8);
-        cairo_line_to(cr, cx + 6.0, cy - 2.0);
-        cairo_line_to(cr, cx + 3.8, cy + 0.2);
-        cairo_line_to(cr, cx + 0.2, cy - 3.4);
+        cairo_set_line_width(cr, 1.55);
+        cairo_move_to(cr, cx + 2.0, cy - 6.0);
+        cairo_line_to(cr, cx + 6.2, cy - 1.8);
+        cairo_line_to(cr, cx + 3.8, cy + 0.6);
+        cairo_line_to(cr, cx - 0.4, cy - 3.6);
         cairo_close_path(cr);
         cairo_stroke(cr);
         break;
     case 6: /* book */
-        cairo_move_to(cr, cx, cy - 5.4);
-        cairo_line_to(cr, cx - 6.0, cy - 3.8);
-        cairo_line_to(cr, cx - 6.0, cy + 5.4);
+        cairo_move_to(cr, cx, cy - 5.6);
+        cairo_line_to(cr, cx - 6.2, cy - 3.8);
+        cairo_line_to(cr, cx - 6.2, cy + 5.6);
         cairo_line_to(cr, cx, cy + 3.8);
-        cairo_line_to(cr, cx + 6.0, cy + 5.4);
-        cairo_line_to(cr, cx + 6.0, cy - 3.8);
+        cairo_line_to(cr, cx + 6.2, cy + 5.6);
+        cairo_line_to(cr, cx + 6.2, cy - 3.8);
         cairo_close_path(cr);
         cairo_stroke(cr);
-        cairo_move_to(cr, cx, cy - 5.4);
+        cairo_move_to(cr, cx, cy - 5.6);
         cairo_line_to(cr, cx, cy + 3.8);
         cairo_stroke(cr);
         break;
     case 7: /* face.smiling */
-        cairo_arc(cr, cx, cy, 6.2, 0, 6.2832);
+        cairo_arc(cr, cx, cy, 6.4, 0, 6.2832);
         cairo_stroke(cr);
-        cairo_arc(cr, cx - 2.2, cy - 1.4, 0.7, 0, 6.2832);
+        cairo_arc(cr, cx - 2.3, cy - 1.5, 0.85, 0, 6.2832);
         cairo_fill(cr);
-        cairo_arc(cr, cx + 2.2, cy - 1.4, 0.7, 0, 6.2832);
+        cairo_arc(cr, cx + 2.3, cy - 1.5, 0.85, 0, 6.2832);
         cairo_fill(cr);
-        cairo_arc(cr, cx, cy + 0.6, 3.0, 0.35, 2.79);
+        cairo_arc(cr, cx, cy + 0.5, 3.2, 0.35, 2.79);
         cairo_stroke(cr);
         break;
     case 8: /* info.circle */
-        cairo_arc(cr, cx, cy, 6.2, 0, 6.2832);
+        cairo_arc(cr, cx, cy, 6.4, 0, 6.2832);
         cairo_stroke(cr);
-        cairo_arc(cr, cx, cy - 2.6, 0.75, 0, 6.2832);
+        cairo_arc(cr, cx, cy - 2.7, 0.85, 0, 6.2832);
         cairo_fill(cr);
-        cairo_move_to(cr, cx, cy - 0.6);
-        cairo_line_to(cr, cx, cy + 3.4);
+        cairo_move_to(cr, cx, cy - 0.5);
+        cairo_line_to(cr, cx, cy + 3.6);
         cairo_stroke(cr);
         break;
     default: {
@@ -809,7 +812,7 @@ static gboolean on_tab_icon_draw(GtkWidget *widget, cairo_t *cr, gpointer data) 
 
 static GtkWidget *tab_icon(int kind) {
     GtkWidget *area = gtk_drawing_area_new();
-    gtk_widget_set_size_request(area, 16, 16);
+    gtk_widget_set_size_request(area, 18, 18);
     gtk_widget_set_halign(area, GTK_ALIGN_CENTER);
     g_signal_connect(area, "draw", G_CALLBACK(on_tab_icon_draw), GINT_TO_POINTER(kind));
     return area;
@@ -5378,11 +5381,11 @@ int main(int argc, char **argv) {
             "#kk-seg-right { border-top-right-radius: 6px; border-bottom-right-radius: 6px; margin-left: -1px; }"
             "#kk-seg-left:checked, #kk-seg-right:checked { background-image: none; background-color: #3584e4; color: #ffffff; border-color: #2f74c8; }"
             "#kk-seg-left:checked label, #kk-seg-right:checked label { color: #ffffff; }"
-            "#kk-mac-w44 { min-width: 44px; max-width: 44px; }"
-            "#kk-mac-w96 { min-width: 96px; max-width: 96px; }"
-            "#kk-mac-w160 { min-width: 160px; max-width: 160px; }"
-            "#kk-mac-w240 { min-width: 240px; max-width: 240px; }"
-            "#kk-mac-w340 { min-width: 340px; max-width: 340px; }",
+            "#kk-mac-w44 { min-width: 44px; }"
+            "#kk-mac-w96 { min-width: 96px; }"
+            "#kk-mac-w160 { min-width: 160px; }"
+            "#kk-mac-w240 { min-width: 240px; }"
+            "#kk-mac-w340 { min-width: 340px; }",
             -1, NULL);
         gtk_style_context_add_provider(gtk_widget_get_style_context(app.error),
                                        GTK_STYLE_PROVIDER(css),
