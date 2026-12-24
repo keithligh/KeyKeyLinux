@@ -234,6 +234,8 @@ static void keykey_engine_disable(IBusEngine *ibus) {
         }
         kk_snapshot_free(&snap);
         kk_linux_share_input_mode(&engine->sess);
+        /* KeyKeyMac deactivateServer flushes learned phrases when the IM deactivates. */
+        kk_session_deactivate(engine->sess.session, engine->sess.runtime);
         ibus_engine_hide_preedit_text(ibus);
         ibus_engine_hide_lookup_table(ibus);
         if (engine->ui) {

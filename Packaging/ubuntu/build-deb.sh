@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-VERSION="1.0.64"
+VERSION="1.0.65"
 ARCH="$(dpkg --print-architecture)"
 STAGE="$ROOT_DIR/dist/keykey_${VERSION}_${ARCH}"
 OUT="$ROOT_DIR/dist/keykey_${VERSION}_${ARCH}.deb"
