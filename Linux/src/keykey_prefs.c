@@ -4234,8 +4234,12 @@ static GtkWidget *build_generic(PrefsApp *app) {
     gtk_paned_pack1(GTK_PANED(paned), left, FALSE, FALSE);
     gtk_paned_pack2(GTK_PANED(paned), scrolled(right), TRUE, FALSE);
     gtk_paned_set_position(GTK_PANED(paned), 220);
+    gtk_widget_set_hexpand(paned, TRUE);
+    gtk_widget_set_vexpand(paned, TRUE);
     GtkWidget *wrap = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_container_set_border_width(GTK_CONTAINER(wrap), 14);
+    gtk_widget_set_hexpand(wrap, TRUE);
+    gtk_widget_set_vexpand(wrap, TRUE);
     gtk_box_pack_start(GTK_BOX(wrap), paned, TRUE, TRUE, 0);
     return wrap;
 }
@@ -4541,8 +4545,14 @@ static GtkWidget *build_snippets(PrefsApp *app) {
     gtk_paned_pack1(GTK_PANED(paned), left, FALSE, FALSE);
     gtk_paned_pack2(GTK_PANED(paned), right, TRUE, FALSE);
     gtk_paned_set_position(GTK_PANED(paned), 230);
+    /* The right-hand symbol list is only as wide as its glyphs unless the pane expands.
+     * KeyKeyMac fills the remaining Preferences width, matching the Generic tab. */
+    gtk_widget_set_hexpand(paned, TRUE);
+    gtk_widget_set_vexpand(paned, TRUE);
     GtkWidget *wrap = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_container_set_border_width(GTK_CONTAINER(wrap), 14);
+    gtk_widget_set_hexpand(wrap, TRUE);
+    gtk_widget_set_vexpand(wrap, TRUE);
     gtk_box_pack_start(GTK_BOX(wrap), paned, TRUE, TRUE, 0);
     return wrap;
 }
