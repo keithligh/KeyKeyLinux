@@ -7,6 +7,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <X11/Xatom.h>
+#include <X11/Xlib.h>
+#include <X11/keysym.h>
+#include <X11/extensions/XInput2.h>
+#include <glib-unix.h>
+#include <unistd.h>
+#include <stdio.h>
+#include <pthread.h>
+#include <fcntl.h>
+#include <time.h>
+
 #define KEYKEY_TYPE_ENGINE (keykey_engine_get_type())
 
 typedef struct _KeyKeyEngine {
@@ -16,6 +27,11 @@ typedef struct _KeyKeyEngine {
     GFileMonitor *reload_monitor;
     int ready;
     int secure;
+    /* GTK/IBus commits or clears a visible preedit on the departing client.
+     * Engine CommitText after that lands in the newly focused field. */
+    int client_handles_focus_preedit;
+    int preedit_hold;
+    int residue_staged;
 } KeyKeyEngine;
 
 typedef struct _KeyKeyEngineClass {
@@ -26,6 +42,20 @@ G_DEFINE_TYPE(KeyKeyEngine, keykey_engine, IBUS_TYPE_ENGINE)
 
 static IBusBus *g_bus = NULL;
 static KeyKeyEngine *g_active = NULL;
+
+/* IBus shares one engine object across clients. CommitText during FocusOut can
+ * land in the next field, or nowhere. Watch the focused X window on a private
+ * connection and flush KeyKeyMac residue while the original client is still bound. */
+static Display *g_watch_dpy = NULL;
+static Window g_watch_win = 0;
+static Window g_watch_top = 0;
+static KeyKeyEngine *g_watch_engine = NULL;
+static int g_xi_opcode = 0;
+static int g_wake_pipe[2] = {-1, -1};
+static pthread_t g_press_thread;
+static int g_press_thread_started = 0;
+static pthread_mutex_t g_engine_lock = PTHREAD_MUTEX_INITIALIZER;
+static void debug_focus_line(const char *line);
 
 static void apply_snapshot(KeyKeyEngine *engine, KkSnapshot *snap) {
     IBusEngine *ibus = IBUS_ENGINE(engine);
@@ -64,9 +94,22 @@ static void apply_snapshot(KeyKeyEngine *engine, KkSnapshot *snap) {
         }
         guint cursor = kk_linux_utf16_to_chars(snap->composing_text, snap->cursor_index_utf16);
         if (cursor > len) cursor = len;
-        ibus_engine_update_preedit_text(ibus, preedit, cursor, TRUE);
+        /* Match KeyKeyMac focus-loss residue: commit the marked text only when
+         * it is exactly the residue Mac would insert. Otherwise clear it, so a
+         * .cin radical or pinyin reading is not left in the departing field. */
+        char *residue = kk_linux_residue_text(&engine->sess);
+        IBusPreeditFocusMode mode = IBUS_ENGINE_PREEDIT_CLEAR;
+        if (!engine->preedit_hold && residue && residue[0] && snap->composing_text &&
+            strcmp(residue, snap->composing_text) == 0) {
+            mode = IBUS_ENGINE_PREEDIT_COMMIT;
+        }
+        ibus_engine_update_preedit_text_with_mode(ibus, preedit, cursor, TRUE, mode);
+        engine->client_handles_focus_preedit = 1;
+        engine->residue_staged = 0;
+        free(residue);
     } else {
         ibus_engine_hide_preedit_text(ibus);
+        engine->client_handles_focus_preedit = 0;
     }
 
     /* KeyKey draws its own candidate panel. Hide the generic IBus lookup table. */
@@ -144,6 +187,602 @@ static void ui_commit(void *user, const char *text) {
     apply_snapshot(engine, &snap);
     kk_snapshot_free(&snap);
 }
+static void ui_commit_composition(void *user) {
+    KeyKeyEngine *engine = (KeyKeyEngine *)user;
+    if (!engine->ready) {
+        return;
+    }
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    kk_linux_commit_composition(&engine->sess, &snap);
+    apply_snapshot(engine, &snap);
+    kk_snapshot_free(&snap);
+}
+
+static void ui_hold_preedit(void *user, int hold) {
+    KeyKeyEngine *engine = (KeyKeyEngine *)user;
+    if (!engine->ready) {
+        return;
+    }
+    engine->preedit_hold = hold ? 1 : 0;
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    kk_linux_snapshot(&engine->sess, 1, &snap);
+    apply_snapshot(engine, &snap);
+    kk_snapshot_free(&snap);
+    if (g_bus) {
+        GDBusConnection *conn = ibus_bus_get_connection(g_bus);
+        if (conn) {
+            g_dbus_connection_flush_sync(conn, NULL, NULL);
+        }
+    }
+}
+
+static int x_ignore_error(Display *dpy, XErrorEvent *event) {
+    (void)dpy;
+    (void)event;
+    return 0;
+}
+
+static Window x_toplevel_window(Display *dpy, Window win) {
+    Window root = 0, parent = 0, *children = NULL;
+    unsigned n = 0;
+    Window top = win;
+    if (!dpy || !win || win == PointerRoot) {
+        return 0;
+    }
+    while (XQueryTree(dpy, top, &root, &parent, &children, &n)) {
+        if (children) {
+            XFree(children);
+            children = NULL;
+        }
+        if (!parent || parent == root) {
+            break;
+        }
+        top = parent;
+    }
+    return top;
+}
+
+static int x_window_pid(Display *dpy, Window win) {
+    Atom atom;
+    Atom type = None;
+    int format = 0;
+    unsigned long nitems = 0, after = 0;
+    unsigned char *prop = NULL;
+    Window top;
+    int pid = 0;
+    if (!dpy || !win) {
+        return 0;
+    }
+    atom = XInternAtom(dpy, "_NET_WM_PID", True);
+    if (atom == None) {
+        return 0;
+    }
+    top = x_toplevel_window(dpy, win);
+    if (!top) {
+        return 0;
+    }
+    if (XGetWindowProperty(dpy, top, atom, 0, 1, False, XA_CARDINAL,
+                           &type, &format, &nitems, &after, &prop) != Success || !prop) {
+        return 0;
+    }
+    if (format == 32 && nitems >= 1) {
+        pid = (int)(*(unsigned long *)prop);
+    }
+    XFree(prop);
+    return pid;
+}
+
+static int focus_still_with_keykey_client(void) {
+    Window focus = None;
+    int revert = 0;
+    Window top;
+    if (!g_watch_dpy) {
+        return 0;
+    }
+    XGetInputFocus(g_watch_dpy, &focus, &revert);
+    if (focus == None || focus == PointerRoot) {
+        return 0;
+    }
+    if (focus == g_watch_win || focus == g_watch_top) {
+        return 1;
+    }
+    top = x_toplevel_window(g_watch_dpy, focus);
+    if (top && (top == g_watch_top || top == g_watch_win)) {
+        return 1;
+    }
+    /* Floating bar, candidate panel, and GtkMenu belong to this engine process. */
+    return x_window_pid(g_watch_dpy, focus) == (int)getpid();
+}
+
+static void flush_dbus(void) {
+    if (!g_bus) {
+        return;
+    }
+    GDBusConnection *conn = ibus_bus_get_connection(g_bus);
+    if (conn) {
+        g_dbus_connection_flush_sync(conn, NULL, NULL);
+    }
+}
+
+static int x_key_down(Display *dpy, KeySym sym) {
+    char keys[32];
+    KeyCode code;
+    if (!dpy) {
+        return 0;
+    }
+    code = XKeysymToKeycode(dpy, sym);
+    if (!code) {
+        return 0;
+    }
+    XQueryKeymap(dpy, keys);
+    return (keys[code / 8] & (1 << (code % 8))) != 0;
+}
+
+static int pointer_on_keykey_or_client(void) {
+    Window root = 0, child = 0;
+    int rx = 0, ry = 0, wx = 0, wy = 0;
+    unsigned mask = 0;
+    Window target;
+    Window top;
+    if (!g_watch_dpy) {
+        return 0;
+    }
+    if (!XQueryPointer(g_watch_dpy, DefaultRootWindow(g_watch_dpy),
+                       &root, &child, &rx, &ry, &wx, &wy, &mask)) {
+        return 0;
+    }
+    target = child ? child : root;
+    if (!target) {
+        return 0;
+    }
+    top = x_toplevel_window(g_watch_dpy, target);
+    if (target == g_watch_win || target == g_watch_top ||
+        (top && (top == g_watch_top || top == g_watch_win))) {
+        return 1;
+    }
+    {
+        int client_pid = x_window_pid(g_watch_dpy, g_watch_top ? g_watch_top : g_watch_win);
+        int pointer_pid = x_window_pid(g_watch_dpy, target);
+        if (client_pid && pointer_pid && client_pid == pointer_pid) {
+            return 1;
+        }
+        if (pointer_pid == (int)getpid()) {
+            return 1;
+        }
+    }
+    (void)top;
+    return 0;
+}
+
+static void flush_residue_while_client_bound(KeyKeyEngine *engine, const char *why) {
+    KkSnapshot snap;
+    if (!engine || !engine->ready || engine->secure || engine->preedit_hold) {
+        debug_focus_line("early-residue-skip guard");
+        return;
+    }
+    if (engine->ui && kk_ui_gear_menu_open(engine->ui)) {
+        debug_focus_line("early-residue-skip gear");
+        return;
+    }
+    if (!focus_still_with_keykey_client()) {
+        debug_focus_line("early-residue-skip focus-moved");
+        return;
+    }
+    if (!engine->sess.session || !kk_session_is_composing(engine->sess.session)) {
+        return;
+    }
+    /* KeyKeyMac deactivateServer inserts residue into the departing client.
+     * IBus FocusOut arrives after the shared engine has rebound, so commit
+     * while this client is still focused. */
+    kk_snapshot_init(&snap);
+    kk_linux_commit_composition(&engine->sess, &snap);
+    apply_snapshot(engine, &snap);
+    kk_snapshot_free(&snap);
+    flush_dbus();
+    if (getenv("KEYKEY_DEBUG_FOCUS")) {
+        FILE *fp = fopen("/tmp/keykey-focus.log", "a");
+        if (fp) {
+            fprintf(fp, "early-residue-flush why=%s\n", why ? why : "");
+            fclose(fp);
+        }
+    }
+}
+
+static void debug_focus_line(const char *line) {
+    FILE *fp;
+    struct timespec ts;
+    if (!getenv("KEYKEY_DEBUG_FOCUS") || !line) {
+        return;
+    }
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    fp = fopen("/tmp/keykey-focus.log", "a");
+    if (fp) {
+        fprintf(fp, "%.6f %s\n", ts.tv_sec + ts.tv_nsec / 1e9, line);
+        fclose(fp);
+    }
+}
+
+static void dismiss_chrome_on_global_click(KeyKeyEngine *engine) {
+    KkSnapshot snap;
+    if (!engine || !engine->ready || !engine->ui) {
+        return;
+    }
+    kk_ui_dismiss_tooltip(engine->ui);
+    if (!kk_ui_gear_menu_open(engine->ui) &&
+        engine->sess.session &&
+        !kk_session_is_composing(engine->sess.session) &&
+        kk_session_is_candidate_visible(engine->sess.session)) {
+        kk_snapshot_init(&snap);
+        kk_linux_on_global_click(&engine->sess, &snap);
+        if (snap.state_changed) {
+            apply_snapshot(engine, &snap);
+        }
+        kk_snapshot_free(&snap);
+    }
+}
+
+static void handle_raw_button_press(XIRawEvent *raw) {
+    KeyKeyEngine *engine = g_watch_engine ? g_watch_engine : g_active;
+    if (!raw || raw->detail < 1 || raw->detail > 3) {
+        return;
+    }
+    if (engine && engine->ui) {
+        kk_ui_dismiss_tooltip(engine->ui);
+    }
+    if (pointer_on_keykey_or_client()) {
+        debug_focus_line("raw-button on-client-or-keykey");
+        return;
+    }
+    debug_focus_line("raw-button outside");
+    dismiss_chrome_on_global_click(engine);
+    flush_residue_while_client_bound(engine, "button");
+}
+
+static void stage_residue_preedit(KeyKeyEngine *engine) {
+    char *residue;
+    guint rlen;
+    IBusText *staged;
+    if (!engine || !engine->ready || engine->preedit_hold || engine->residue_staged) {
+        return;
+    }
+    if (engine->ui && kk_ui_gear_menu_open(engine->ui)) {
+        return;
+    }
+    if (!engine->sess.session || !kk_session_is_composing(engine->sess.session)) {
+        return;
+    }
+    residue = kk_linux_residue_text(&engine->sess);
+    if (!residue || !residue[0]) {
+        free(residue);
+        return;
+    }
+    rlen = (guint)g_utf8_strlen(residue, -1);
+    staged = ibus_text_new_from_string(residue);
+    ibus_text_append_attribute(staged, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0, rlen);
+    ibus_engine_update_preedit_text_with_mode(IBUS_ENGINE(engine), staged, rlen, TRUE,
+                                              IBUS_ENGINE_PREEDIT_COMMIT);
+    engine->client_handles_focus_preedit = 1;
+    engine->residue_staged = 1;
+    free(residue);
+    flush_dbus();
+    debug_focus_line("stage-residue-preedit");
+}
+
+static void restore_reading_preedit(KeyKeyEngine *engine) {
+    KkSnapshot snap;
+    if (!engine || !engine->ready || !engine->residue_staged) {
+        return;
+    }
+    engine->residue_staged = 0;
+    if (!engine->sess.session || !kk_session_is_composing(engine->sess.session)) {
+        return;
+    }
+    kk_snapshot_init(&snap);
+    kk_linux_snapshot(&engine->sess, 1, &snap);
+    apply_snapshot(engine, &snap);
+    kk_snapshot_free(&snap);
+    debug_focus_line("restore-reading-preedit");
+}
+
+static gboolean on_press_wake(gint fd, GIOCondition condition, gpointer data) {
+    KeyKeyEngine *engine = g_watch_engine ? g_watch_engine : g_active;
+    char buf[32];
+    (void)condition;
+    (void)data;
+    while (read(fd, buf, sizeof(buf)) > 0) {
+    }
+    if (!engine || !engine->ready) {
+        return TRUE;
+    }
+    if (!focus_still_with_keykey_client()) {
+        return TRUE;
+    }
+    if (pointer_on_keykey_or_client() &&
+        !x_key_down(g_watch_dpy, XK_Alt_L) && !x_key_down(g_watch_dpy, XK_Alt_R) &&
+        !x_key_down(g_watch_dpy, XK_Super_L) && !x_key_down(g_watch_dpy, XK_Super_R)) {
+        restore_reading_preedit(engine);
+        return TRUE;
+    }
+    /* Pointer left the field, or an app-switch modifier is down. Stage Mac
+     * residue now so the departing client can commit it on focus loss. */
+    stage_residue_preedit(engine);
+    return TRUE;
+}
+
+static Window thread_toplevel(Display *dpy, Window win) {
+    Window root = 0, parent = 0, *children = NULL;
+    unsigned n = 0;
+    Window top = win;
+    if (!dpy || !win) {
+        return 0;
+    }
+    while (XQueryTree(dpy, top, &root, &parent, &children, &n)) {
+        if (children) {
+            XFree(children);
+            children = NULL;
+        }
+        if (!parent || parent == root) {
+            break;
+        }
+        top = parent;
+    }
+    return top;
+}
+
+static int window_pid_on(Display *dpy, Window win) {
+    Atom atom;
+    Atom type = None;
+    int format = 0;
+    unsigned long nitems = 0, after = 0;
+    unsigned char *prop = NULL;
+    Window top;
+    int pid = 0;
+    if (!dpy || !win) {
+        return 0;
+    }
+    atom = XInternAtom(dpy, "_NET_WM_PID", True);
+    if (atom == None) {
+        return 0;
+    }
+    top = thread_toplevel(dpy, win);
+    if (!top) {
+        return 0;
+    }
+    if (XGetWindowProperty(dpy, top, atom, 0, 1, False, XA_CARDINAL,
+                           &type, &format, &nitems, &after, &prop) != Success || !prop) {
+        return 0;
+    }
+    if (format == 32 && nitems >= 1) {
+        pid = (int)(*(unsigned long *)prop);
+    }
+    XFree(prop);
+    return pid;
+}
+
+static int thread_pointer_outside_client(Display *dpy) {
+    Window root = 0, child = 0;
+    int rx = 0, ry = 0, wx = 0, wy = 0;
+    unsigned mask = 0;
+    int client_pid;
+    int pointer_pid;
+    if (!dpy || (!g_watch_top && !g_watch_win)) {
+        return 0;
+    }
+    if (!XQueryPointer(dpy, DefaultRootWindow(dpy), &root, &child, &rx, &ry, &wx, &wy, &mask)) {
+        return 0;
+    }
+    if (!child) {
+        return 1;
+    }
+    client_pid = window_pid_on(dpy, g_watch_top ? g_watch_top : g_watch_win);
+    pointer_pid = window_pid_on(dpy, child);
+    if (pointer_pid && client_pid && pointer_pid == client_pid) {
+        return 0;
+    }
+    if (pointer_pid == (int)getpid()) {
+        return 0;
+    }
+    return 1;
+}
+
+static void wake_main_loop(void) {
+    if (g_wake_pipe[1] >= 0) {
+        char b = 'p';
+        if (write(g_wake_pipe[1], &b, 1) < 0) {
+            /* Main loop still drains the pipe on the next wake. */
+        }
+    }
+}
+
+static void *press_poll_thread(void *arg) {
+    Display *dpy;
+    int last_outside = -1;
+    int last_mod = -1;
+    (void)arg;
+    dpy = XOpenDisplay(NULL);
+    if (!dpy) {
+        return NULL;
+    }
+    XSetErrorHandler(x_ignore_error);
+    while (1) {
+        Window focus = None;
+        int revert = 0;
+        int outside;
+        int mod;
+        XGetInputFocus(dpy, &focus, &revert);
+        outside = thread_pointer_outside_client(dpy);
+        mod = (x_key_down(dpy, XK_Alt_L) || x_key_down(dpy, XK_Alt_R) ||
+               x_key_down(dpy, XK_Super_L) || x_key_down(dpy, XK_Super_R)) ? 1 : 0;
+        if ((focus == g_watch_win || focus == g_watch_top) &&
+            (outside != last_outside || mod != last_mod)) {
+            last_outside = outside;
+            last_mod = mod;
+            wake_main_loop();
+        } else if (focus != g_watch_win && focus != g_watch_top) {
+            last_outside = -1;
+            last_mod = -1;
+        }
+        usleep(1000);
+    }
+    return NULL;
+}
+
+static void start_press_poll_thread(void) {
+    int flags;
+    if (g_press_thread_started) {
+        return;
+    }
+    if (pipe(g_wake_pipe) != 0) {
+        g_wake_pipe[0] = g_wake_pipe[1] = -1;
+        return;
+    }
+    flags = fcntl(g_wake_pipe[0], F_GETFL, 0);
+    if (flags >= 0) {
+        fcntl(g_wake_pipe[0], F_SETFL, flags | O_NONBLOCK);
+    }
+    flags = fcntl(g_wake_pipe[1], F_GETFL, 0);
+    if (flags >= 0) {
+        fcntl(g_wake_pipe[1], F_SETFL, flags | O_NONBLOCK);
+    }
+    g_unix_fd_add(g_wake_pipe[0], G_IO_IN, on_press_wake, NULL);
+    if (pthread_create(&g_press_thread, NULL, press_poll_thread, NULL) == 0) {
+        pthread_detach(g_press_thread);
+        g_press_thread_started = 1;
+        debug_focus_line("press-thread started");
+    }
+}
+
+static void handle_raw_key_press(XIRawEvent *raw) {
+    KeyKeyEngine *engine = g_watch_engine ? g_watch_engine : g_active;
+    KeyCode tab;
+    if (!raw || !g_watch_dpy) {
+        return;
+    }
+    tab = XKeysymToKeycode(g_watch_dpy, XK_Tab);
+    if (!tab || raw->detail != tab) {
+        return;
+    }
+    if (!x_key_down(g_watch_dpy, XK_Alt_L) && !x_key_down(g_watch_dpy, XK_Alt_R) &&
+        !x_key_down(g_watch_dpy, XK_Super_L) && !x_key_down(g_watch_dpy, XK_Super_R)) {
+        return;
+    }
+    flush_residue_while_client_bound(engine, "app-switch");
+}
+
+static void setup_raw_input_watch(void) {
+    int event = 0, error = 0;
+    int maj = 2, min = 2;
+    unsigned char mask_bits[XIMaskLen(XI_LASTEVENT)];
+    XIEventMask mask;
+    if (!g_watch_dpy) {
+        return;
+    }
+    if (!XQueryExtension(g_watch_dpy, "XInputExtension", &g_xi_opcode, &event, &error)) {
+        g_xi_opcode = 0;
+        debug_focus_line("xi-setup missing");
+        return;
+    }
+    if (XIQueryVersion(g_watch_dpy, &maj, &min) != Success) {
+        g_xi_opcode = 0;
+        debug_focus_line("xi-setup version-fail");
+        return;
+    }
+    debug_focus_line("xi-setup ok");
+    memset(mask_bits, 0, sizeof(mask_bits));
+    XISetMask(mask_bits, XI_RawButtonPress);
+    XISetMask(mask_bits, XI_RawKeyPress);
+    mask.deviceid = XIAllMasterDevices;
+    mask.mask_len = sizeof(mask_bits);
+    mask.mask = mask_bits;
+    XISelectEvents(g_watch_dpy, DefaultRootWindow(g_watch_dpy), &mask, 1);
+    XFlush(g_watch_dpy);
+}
+
+static gboolean on_watch_x_event(gint fd, GIOCondition condition, gpointer data) {
+    (void)fd;
+    (void)condition;
+    (void)data;
+    if (!g_watch_dpy) {
+        return TRUE;
+    }
+    while (XPending(g_watch_dpy)) {
+        XEvent ev;
+        XNextEvent(g_watch_dpy, &ev);
+        if (g_xi_opcode && ev.xcookie.type == GenericEvent &&
+            ev.xcookie.extension == g_xi_opcode &&
+            XGetEventData(g_watch_dpy, &ev.xcookie)) {
+            XIRawEvent *raw = (XIRawEvent *)ev.xcookie.data;
+            if (raw && raw->evtype == XI_RawButtonPress) {
+                handle_raw_button_press(raw);
+            } else if (raw && raw->evtype == XI_RawKeyPress) {
+                handle_raw_key_press(raw);
+            }
+            XFreeEventData(g_watch_dpy, &ev.xcookie);
+            continue;
+        }
+        if (ev.type != FocusOut ||
+            (ev.xfocus.window != g_watch_win && ev.xfocus.window != g_watch_top)) {
+            continue;
+        }
+        if (ev.xfocus.detail == NotifyInferior ||
+            ev.xfocus.detail == NotifyGrab ||
+            ev.xfocus.detail == NotifyUngrab) {
+            continue;
+        }
+        /* Keyboard focus changes can beat the raw-key path. Commit only while
+         * this client is still focused; IBus FocusOut is already too late. */
+        flush_residue_while_client_bound(g_watch_engine, "focus-out");
+    }
+    return TRUE;
+}
+
+static void watch_focused_client_window(KeyKeyEngine *engine) {
+    if (!g_watch_dpy) {
+        g_watch_dpy = XOpenDisplay(NULL);
+        if (!g_watch_dpy) {
+            return;
+        }
+        XSetErrorHandler(x_ignore_error);
+        g_unix_fd_add(ConnectionNumber(g_watch_dpy), G_IO_IN, on_watch_x_event, NULL);
+        setup_raw_input_watch();
+        start_press_poll_thread();
+    }
+    Window focus = None;
+    int revert = 0;
+    XGetInputFocus(g_watch_dpy, &focus, &revert);
+    if (g_watch_win && g_watch_win != focus) {
+        XSelectInput(g_watch_dpy, g_watch_win, 0);
+    }
+    if (g_watch_top && g_watch_top != g_watch_win && g_watch_top != focus) {
+        XSelectInput(g_watch_dpy, g_watch_top, 0);
+    }
+    g_watch_engine = engine;
+    g_watch_win = (focus != None && focus != PointerRoot) ? focus : 0;
+    g_watch_top = 0;
+    if (g_watch_win) {
+        Window root = 0, parent = 0, *children = NULL;
+        unsigned n = 0;
+        Window top = g_watch_win;
+        while (XQueryTree(g_watch_dpy, top, &root, &parent, &children, &n)) {
+            if (children) {
+                XFree(children);
+                children = NULL;
+            }
+            if (!parent || parent == root) {
+                break;
+            }
+            top = parent;
+        }
+        g_watch_top = top;
+        XSelectInput(g_watch_dpy, g_watch_win, FocusChangeMask);
+        if (g_watch_top && g_watch_top != g_watch_win) {
+            XSelectInput(g_watch_dpy, g_watch_top, FocusChangeMask);
+        }
+        XFlush(g_watch_dpy);
+    }
+}
 static void ui_prefs(void *user) {
     (void)user;
     g_spawn_command_line_async("keykey-preferences", NULL);
@@ -169,6 +808,8 @@ static void ensure_ui(KeyKeyEngine *engine) {
         .select_candidate = ui_select,
         .change_page = ui_page,
         .commit_text = ui_commit,
+        .commit_composition = ui_commit_composition,
+        .hold_preedit = ui_hold_preedit,
         .open_prefs = ui_prefs,
         .open_pad = ui_pad,
         .user = engine
@@ -196,6 +837,7 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
     }
     KkSnapshot snap;
     kk_snapshot_init(&snap);
+    pthread_mutex_lock(&g_engine_lock);
     kk_linux_handle_key_ex(&engine->sess, keyval, keycode, state, is_release, &snap);
     if (pure_mod && snap.handled && engine->ui) {
         kk_ui_dismiss_tooltip(engine->ui);
@@ -209,6 +851,7 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
     }
     int handled = snap.handled;
     kk_snapshot_free(&snap);
+    pthread_mutex_unlock(&g_engine_lock);
     return handled ? TRUE : FALSE;
 }
 
@@ -252,24 +895,81 @@ static void keykey_engine_focus_in(IBusEngine *ibus) {
         kk_session_activate(engine->sess.session, engine->sess.runtime);
         ensure_ui(engine);
         g_active = engine;
+        watch_focused_client_window(engine);
+        if (getenv("KEYKEY_DEBUG_FOCUS")) {
+            FILE *fp = fopen("/tmp/keykey-focus.log", "a");
+            if (fp) {
+                fprintf(fp, "ibus-focus-in watch=0x%lx top=0x%lx\n",
+                        (unsigned long)g_watch_win, (unsigned long)g_watch_top);
+                fclose(fp);
+            }
+        }
         if (engine->ui) {
             kk_ui_refresh_appearance(engine->ui);
             kk_ui_set_im_active(engine->ui, 1);
             kk_ui_set_focused(engine->ui, 1);
         }
+        if (engine->sess.session &&
+            (kk_session_is_composing(engine->sess.session) ||
+             kk_session_is_candidate_visible(engine->sess.session))) {
+            KkSnapshot snap;
+            kk_snapshot_init(&snap);
+            kk_linux_snapshot(&engine->sess, 1, &snap);
+            apply_snapshot(engine, &snap);
+            kk_snapshot_free(&snap);
+        }
     }
     IBUS_ENGINE_CLASS(keykey_engine_parent_class)->focus_in(ibus);
 }
 
+static void drain_watch_x_events(void) {
+    if (!g_watch_dpy) {
+        return;
+    }
+    on_watch_x_event(0, G_IO_IN, NULL);
+}
+
 static void keykey_engine_focus_out(IBusEngine *ibus) {
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
+    drain_watch_x_events();
+    if (getenv("KEYKEY_DEBUG_FOCUS")) {
+        FILE *fp = fopen("/tmp/keykey-focus.log", "a");
+        if (fp) {
+            Window focus = None;
+            int revert = 0;
+            if (g_watch_dpy) XGetInputFocus(g_watch_dpy, &focus, &revert);
+            fprintf(fp, "ibus-focus-out watch=0x%lx top=0x%lx xfocus=0x%lx composing=%d gear=%d\n",
+                    (unsigned long)g_watch_win, (unsigned long)g_watch_top, (unsigned long)focus,
+                    engine->sess.session ? kk_session_is_composing(engine->sess.session) : -1,
+                    engine->ui ? kk_ui_gear_menu_open(engine->ui) : -1);
+            fclose(fp);
+        }
+    }
+    if (engine->ready && engine->ui && kk_ui_gear_menu_open(engine->ui)) {
+        /* GtkMenu grab is not a KeyKeyMac field change; keep composition. */
+        IBUS_ENGINE_CLASS(keykey_engine_parent_class)->focus_out(ibus);
+        return;
+    }
+    if (engine->ready && focus_still_with_keykey_client()) {
+        /* Menu close / chrome grab can emit IBus FocusOut while Mousepad is still
+         * the client. KeyKeyMac keeps composition until the field actually changes. */
+        IBUS_ENGINE_CLASS(keykey_engine_parent_class)->focus_out(ibus);
+        return;
+    }
     if (engine->ready) {
+        int client_handled = engine->client_handles_focus_preedit;
         KkSnapshot snap;
+        pthread_mutex_lock(&g_engine_lock);
         kk_snapshot_init(&snap);
         kk_linux_focus_out(&engine->sess, &snap);
-        if (snap.committed_text && snap.committed_text[0]) {
+        /* Prefer the early raw-input flush, which still targets the departing
+         * client. CommitText here only when that client never showed preedit
+         * (floating buffer) and the early flush did not already insert residue. */
+        if (!client_handled && snap.committed_text && snap.committed_text[0]) {
             ibus_engine_commit_text(ibus, ibus_text_new_from_string(snap.committed_text));
         }
+        engine->client_handles_focus_preedit = 0;
+        engine->residue_staged = 0;
         kk_snapshot_free(&snap);
         ibus_engine_hide_preedit_text(ibus);
         ibus_engine_hide_lookup_table(ibus);
@@ -280,6 +980,7 @@ static void keykey_engine_focus_out(IBusEngine *ibus) {
         if (g_active == engine) {
             g_active = NULL;
         }
+        pthread_mutex_unlock(&g_engine_lock);
     }
     IBUS_ENGINE_CLASS(keykey_engine_parent_class)->focus_out(ibus);
 }
@@ -422,6 +1123,7 @@ static void keykey_engine_class_init(KeyKeyEngineClass *klass) {
 }
 
 static void start_ibus(void) {
+    XInitThreads();
     ibus_init();
     gtk_init_check(NULL, NULL);
     g_bus = ibus_bus_new();

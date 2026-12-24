@@ -43,6 +43,7 @@ typedef struct {
     KkImInfo *mods;
     int mod_count;
     GtkWidget **mod_checks;
+    GtkWidget *mods_box;
     GtkWidget *primary;
     GtkWidget *initial_mode;
     GtkWidget *ui_lang;
@@ -944,6 +945,71 @@ static void prefs_localize_mod_names(PrefsApp *app) {
             gtk_button_set_label(GTK_BUTTON(app->mod_checks[i]), app->mods[i].localized_name);
         }
     }
+}
+
+static void refresh_primary_combo(PrefsApp *app);
+static void on_mod_toggled(GtkToggleButton *btn, gpointer data);
+
+static void enable_general_module(PrefsApp *app, const char *identifier) {
+    if (!app || !identifier || !identifier[0]) return;
+    for (int i = 0; i < app->mod_count; i++) {
+        if (!strcasecmp(app->mods[i].identifier, identifier) && app->mod_checks[i]) {
+            int saved = app->suppress;
+            app->suppress = 1;
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->mod_checks[i]), TRUE);
+            app->suppress = saved;
+            refresh_primary_combo(app);
+            return;
+        }
+    }
+}
+
+static void refresh_general_modules(PrefsApp *app) {
+    char (*prev_ids)[128] = NULL;
+    int *prev_on = NULL;
+    int prev_n = 0;
+    int saved;
+    if (!app || !app->mods_box) return;
+    prev_n = app->mod_count;
+    if (prev_n > 0) {
+        prev_ids = (char (*)[128])calloc((size_t)prev_n, 128);
+        prev_on = (int *)calloc((size_t)prev_n, sizeof(int));
+        if (prev_ids && prev_on) {
+            for (int i = 0; i < prev_n; i++) {
+                snprintf(prev_ids[i], 128, "%s", app->mods[i].identifier);
+                prev_on[i] = app->mod_checks && app->mod_checks[i] &&
+                             gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->mod_checks[i]));
+            }
+        }
+    }
+    saved = app->suppress;
+    app->suppress = 1;
+    gtk_container_foreach(GTK_CONTAINER(app->mods_box), (GtkCallback)gtk_widget_destroy, NULL);
+    reload_mods(app);
+    prefs_localize_mod_names(app);
+    for (int i = 0; i < app->mod_count; i++) {
+        int enabled = 1;
+        int found = 0;
+        if (prev_ids && prev_on) {
+            for (int j = 0; j < prev_n; j++) {
+                if (!strcasecmp(prev_ids[j], app->mods[i].identifier)) {
+                    enabled = prev_on[j];
+                    found = 1;
+                    break;
+                }
+            }
+        }
+        if (!found) enabled = 1;
+        app->mod_checks[i] = gtk_check_button_new_with_label(app->mods[i].localized_name);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->mod_checks[i]), enabled);
+        g_signal_connect(app->mod_checks[i], "toggled", G_CALLBACK(on_mod_toggled), app);
+        gtk_box_pack_start(GTK_BOX(app->mods_box), app->mod_checks[i], FALSE, FALSE, 0);
+        gtk_widget_show(app->mod_checks[i]);
+    }
+    refresh_primary_combo(app);
+    app->suppress = saved;
+    free(prev_ids);
+    free(prev_on);
 }
 
 static void refresh_primary_combo(PrefsApp *app) {
@@ -2705,7 +2771,11 @@ static void on_import_cin(GtkButton *button, gpointer data) {
         if (kk_linux_import_cin(&app->sess, path, err, sizeof(err)) == 0) {
             refresh_generic_list(app);
             fill_reverse_combo(app);
+            refresh_general_modules(app);
             select_generic_from_cin_path(app, path);
+            if (app->generic_sel >= 0 && app->generic_sel < app->generic_count) {
+                enable_general_module(app, app->generic_ids[app->generic_sel]);
+            }
             if (app->generic_error) gtk_label_set_text(GTK_LABEL(app->generic_error), "");
         } else if (app->generic_error) {
             gtk_label_set_text(GTK_LABEL(app->generic_error), err);
@@ -2725,6 +2795,7 @@ static void on_remove_cin(GtkButton *button, gpointer data) {
     if (kk_linux_remove_cin(&app->sess, app->generic_ids[app->generic_sel], err, sizeof(err)) == 0) {
         refresh_generic_list(app);
         fill_reverse_combo(app);
+        refresh_general_modules(app);
         load_generic_pane(app);
         if (app->generic_error) gtk_label_set_text(GTK_LABEL(app->generic_error), "");
     } else if (app->generic_error) {
@@ -3684,6 +3755,7 @@ static GtkWidget *build_general(PrefsApp *app) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
     gtk_container_set_border_width(GTK_CONTAINER(box), 14);
     GtkWidget *mods = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    app->mods_box = mods;
     reload_mods(app);
     prefs_localize_mod_names(app);
     app->primary = combo(app);
@@ -5322,6 +5394,16 @@ static void on_cancel(GtkButton *b, gpointer data) {
     gtk_main_quit();
 }
 
+static gboolean on_prefs_escape(GtkAccelGroup *group, GObject *acceleratable,
+                               guint keyval, GdkModifierType mods, gpointer data) {
+    (void)group;
+    (void)acceleratable;
+    (void)keyval;
+    (void)mods;
+    on_cancel(NULL, data);
+    return TRUE;
+}
+
 static gboolean on_prefs_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
     PrefsApp *app = (PrefsApp *)data;
     if (!event) return FALSE;
@@ -5432,6 +5514,13 @@ int main(int argc, char **argv) {
     gtk_widget_set_size_request(app.window, 820, 620);
     g_signal_connect(app.window, "destroy", G_CALLBACK(gtk_main_quit), NULL);
     g_signal_connect(app.window, "key-press-event", G_CALLBACK(on_prefs_key), &app);
+    {
+        GtkAccelGroup *accels = gtk_accel_group_new();
+        gtk_window_add_accel_group(GTK_WINDOW(app.window), accels);
+        gtk_accel_group_connect(accels, GDK_KEY_Escape, 0, GTK_ACCEL_VISIBLE,
+                                g_cclosure_new(G_CALLBACK(on_prefs_escape), &app, NULL));
+        g_object_unref(accels);
+    }
 
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_container_set_border_width(GTK_CONTAINER(root), 0);
@@ -5499,7 +5588,11 @@ int main(int argc, char **argv) {
         if (kk_linux_import_cin(&app.sess, import_cin, err, sizeof(err)) == 0) {
             refresh_generic_list(&app);
             fill_reverse_combo(&app);
+            refresh_general_modules(&app);
             select_generic_from_cin_path(&app, import_cin);
+            if (app.generic_sel >= 0 && app.generic_sel < app.generic_count) {
+                enable_general_module(&app, app.generic_ids[app.generic_sel]);
+            }
         } else if (app.generic_error) {
             gtk_label_set_text(GTK_LABEL(app.generic_error), err);
         } else {

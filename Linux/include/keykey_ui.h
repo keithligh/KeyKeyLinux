@@ -20,6 +20,8 @@ typedef struct {
     void (*select_candidate)(void *user, uint32_t page_local_idx);
     void (*change_page)(void *user, int next_page);
     void (*commit_text)(void *user, const char *text);
+    void (*commit_composition)(void *user);
+    void (*hold_preedit)(void *user, int hold);
     void (*open_prefs)(void *user);
     void (*open_pad)(void *user);
     void *user;
@@ -41,6 +43,7 @@ void kk_ui_toggle_punctuation(KkUiHost *ui);
 void kk_ui_toast(KkUiHost *ui, const char *text);
 int  kk_ui_symbols_visible(KkUiHost *ui);
 int  kk_ui_punctuation_visible(KkUiHost *ui);
+int  kk_ui_gear_menu_open(KkUiHost *ui);
 int  kk_ui_handle_symbol_key(KkUiHost *ui, uint32_t keyval, uint32_t state);
 int  kk_ui_dismiss_symbols_on_escape(KkUiHost *ui, uint32_t keyval);
 const char *kk_ui_punctuation_for_key(KkUiHost *ui, uint32_t keyval);

@@ -57,7 +57,7 @@ $(BUILD)/keykey-setup: src/keykey_setup.c $(BUILD)/kk_core.o $(BUILD)/linux_text
 	$(CC) $(CFLAGS) $(GTK_CFLAGS) src/keykey_setup.c $(BUILD)/kk_core.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) $(GTK_LIBS) -o $@
 
 $(BUILD)/ibus-engine-keykey: src/ibus_engine.c $(BUILD)/kk_core.o $(BUILD)/keykey_ui.o $(BUILD)/linux_text.o $(ENGINE_LIB)
-	$(CC) $(CFLAGS) $(GTK_CFLAGS) $(IBUS_CFLAGS) src/ibus_engine.c $(BUILD)/kk_core.o $(BUILD)/keykey_ui.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) $(GTK_LIBS) $(IBUS_LIBS) -o $@
+	$(CC) $(CFLAGS) $(GTK_CFLAGS) $(IBUS_CFLAGS) src/ibus_engine.c $(BUILD)/kk_core.o $(BUILD)/keykey_ui.o $(BUILD)/linux_text.o $(ENGINE_LIB) $(NATIVE_LIBS) $(GTK_LIBS) $(IBUS_LIBS) -lX11 -lXi -o $@
 
 clean:
 	rm -rf $(BUILD)

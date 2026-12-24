@@ -2784,6 +2784,13 @@ void kk_linux_adopt_shared_input_mode(KkLinuxSession *sess) {
     sess->alphanumeric = g_shared_alphanumeric;
 }
 
+char *kk_linux_residue_text(KkLinuxSession *sess) {
+    if (!sess || !sess->session || !sess->runtime) {
+        return strdup("");
+    }
+    return kk_bytes_to_cstr(kk_session_residue_text(sess->session, sess->runtime));
+}
+
 void kk_linux_commit_composition(KkLinuxSession *sess, KkSnapshot *out) {
     if (out) {
         kk_snapshot_free(out);

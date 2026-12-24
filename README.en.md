@@ -34,6 +34,7 @@ Ubuntu 24.04 or compatible, plus:
 ```bash
 sudo apt-get install -y build-essential pkg-config cargo \
   libgtk-3-dev libibus-1.0-dev ibus libsqlite3-dev libicu-dev \
+  libx11-dev libxi-dev \
   fonts-noto-cjk dpkg-dev gettext
 ```
 

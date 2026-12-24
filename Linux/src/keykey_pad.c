@@ -212,6 +212,14 @@ static void ui_commit(void *user, const char *text) {
     apply_snap(app, &snap);
     kk_snapshot_free(&snap);
 }
+static void ui_commit_composition(void *user) {
+    PadApp *app = (PadApp *)user;
+    KkSnapshot snap;
+    kk_snapshot_init(&snap);
+    kk_linux_commit_composition(&app->sess, &snap);
+    apply_snap(app, &snap);
+    kk_snapshot_free(&snap);
+}
 static void ui_prefs(void *user) {
     (void)user;
     g_spawn_command_line_async("keykey-preferences", NULL);
@@ -316,6 +324,9 @@ static gboolean on_pad_focus(GtkWidget *widget, GdkEventFocus *event, gpointer d
     PadApp *app = (PadApp *)data;
     if (!app->ui) return FALSE;
     if (!event->in) {
+        if (app->ui && kk_ui_gear_menu_open(app->ui)) {
+            return FALSE;
+        }
         KkSnapshot snap;
         kk_snapshot_init(&snap);
         kk_linux_focus_out(&app->sess, &snap);
@@ -404,6 +415,7 @@ int main(int argc, char **argv) {
         .select_candidate = ui_select,
         .change_page = ui_page,
         .commit_text = ui_commit,
+        .commit_composition = ui_commit_composition,
         .open_prefs = ui_prefs,
         .open_pad = ui_pad,
         .user = &app

@@ -106,6 +106,7 @@ struct KkUiHost {
     int symbol_rect_cap;
     int symbol_visible;
     int root_filter_installed;
+    int gear_menu_open;
 };
 
 int kk_ui_handle_symbol_key(KkUiHost *ui, uint32_t keyval, uint32_t state);
@@ -772,8 +773,30 @@ static void append_gear_tail_items(KkUiHost *ui, GtkWidget *menu) {
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), prefs);
 }
 
+static void on_gear_menu_done(GtkMenuShell *menu, gpointer data) {
+    KkUiHost *ui = (KkUiHost *)data;
+    if (ui) {
+        ui->gear_menu_open = 0;
+        if (ui->cb.hold_preedit) {
+            ui->cb.hold_preedit(ui->cb.user, 0);
+        }
+    }
+    if (menu) gtk_widget_destroy(GTK_WIDGET(menu));
+}
+
+int kk_ui_gear_menu_open(KkUiHost *ui) {
+    return ui && ui->gear_menu_open;
+}
+
 static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_y) {
+    /* KeyKeyMac NSMenu keeps the live composition while the gear menu is open.
+     * Switch the client preedit to CLEAR first so the GtkMenu grab cannot commit it. */
     GtkWidget *menu = gtk_menu_new();
+    ui->gear_menu_open = 1;
+    if (ui->cb.hold_preedit) {
+        ui->cb.hold_preedit(ui->cb.user, 1);
+    }
+    g_signal_connect(menu, "selection-done", G_CALLBACK(on_gear_menu_done), ui);
     GtkWidget *simp = gtk_check_menu_item_new_with_label(ui_t(ui, "簡體中文輸出", "简体中文输出", "Simplified Chinese Output"));
     gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(simp), kk_linux_is_sc(ui->sess));
     g_signal_connect(simp, "activate", G_CALLBACK(on_simp), ui);
@@ -1016,6 +1039,9 @@ static GdkFilterReturn on_root_button(GdkXEvent *xevent, GdkEvent *event, gpoint
             !event_on_widget(event, ui->symbols) && !event_on_widget(event, ui->punct) &&
             !event_on_widget(event, ui->tooltip) && !event_on_widget(event, ui->toast) &&
             !event_on_widget(event, ui->buffer)) {
+            /* KeyKeyMac global click cancels a pending Shift tap and dismisses
+             * associated phrases only when not composing. Residue stays until
+             * focus loss or an explicit commit. */
             KkSnapshot snap;
             kk_snapshot_init(&snap);
             if (ui->focused) kk_linux_on_global_click(ui->sess, &snap);

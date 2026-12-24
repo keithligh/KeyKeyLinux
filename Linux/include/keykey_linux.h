@@ -157,6 +157,7 @@ void kk_linux_toggle_full_width(KkLinuxSession *sess);
 void kk_linux_toggle_full_width_toast(KkLinuxSession *sess, KkSnapshot *out);
 void kk_linux_on_global_click(KkLinuxSession *sess, KkSnapshot *out);
 void kk_linux_focus_out(KkLinuxSession *sess, KkSnapshot *out);
+char *kk_linux_residue_text(KkLinuxSession *sess);
 void kk_linux_share_input_mode(KkLinuxSession *sess);
 void kk_linux_adopt_shared_input_mode(KkLinuxSession *sess);
 void kk_linux_commit_composition(KkLinuxSession *sess, KkSnapshot *out);

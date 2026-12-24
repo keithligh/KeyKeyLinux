@@ -41,7 +41,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | One-Key menu | `` ` ``, opt-in | present |
 | Associated phrases after commit | Shift+1..9 | present, engine: opening symbols, punctuation, or the simplified toggle dismisses the associated-phrase panel |
 | Reverse lookup tooltip, 10 s | after commit | present: 10 s hold, next key, and click dismiss |
-| Flush residue on focus loss / IM cycle / mode toggle | yes | present: IBus reset commits residue the same way as Mac `commitComposition`; IBus disable also deactivates the session and flushes learned phrases, matching Mac `deactivateServer` |
+| Flush residue on focus loss / IM cycle / mode toggle | yes | present: clicking away or Alt-Tab stages Mac residue in the departing client so Pinyin `dao` commits `到`, while Cantonese `唔該` still commits as marked text. IBus reset commits residue the same way as Mac `commitComposition`; IBus disable also deactivates the session and flushes learned phrases, matching Mac `deactivateServer`. While the pointer is outside the field and the field is still focused, the staged residue can briefly replace the reading until the pointer returns. |
 | Command shortcuts pass through | yes | platform: Super shortcuts pass through |
 | Caps Lock case inversion while locked | yes | present |
 
