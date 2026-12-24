@@ -15,7 +15,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.0.74"
+#define KEYKEY_APP_VERSION "1.0.75"
 
 typedef struct {
     char name[128];
@@ -2715,33 +2715,8 @@ static void on_phrase_mode_changed(GtkComboBox *box, gpointer data) {
 
 static void normalize_phrase_reading(PrefsApp *app, const char *raw, char *out, size_t out_len) {
     const char *mode = app->phrase_mode ? combo_id(app->phrase_mode) : "Cantonese";
-    if (!strcmp(mode, "Cantonese") &&
-        (g_str_has_prefix(raw, "粵:") || g_str_has_prefix(raw, "粵調:") ||
-         g_str_has_prefix(raw, "粵耶:") || strchr(raw, ':'))) {
-        snprintf(out, out_len, "%s", raw);
-        return;
-    }
-    GString *tokens = g_string_new("");
-    const char *p = raw;
-    while (*p) {
-        while (*p == ' ' || *p == ',') p++;
-        if (!*p) break;
-        const char *start = p;
-        while (*p && *p != ' ' && *p != ',') p++;
-        if (tokens->len) g_string_append_c(tokens, ',');
-        g_string_append_len(tokens, start, p - start);
-    }
-    if (!strcmp(mode, "Cantonese")) {
-        char scheme[32];
-        snprintf(scheme, sizeof(scheme), "%s", combo_id(app->canto_scheme));
-        for (char *s = scheme; *s; s++) *s = (char)g_ascii_tolower(*s);
-        snprintf(out, out_len, "%s:%s", scheme, tokens->str);
-    } else if (!strcmp(mode, "Pinyin")) {
-        snprintf(out, out_len, "pinyin:%s", tokens->str);
-    } else {
-        snprintf(out, out_len, "%s", tokens->str);
-    }
-    g_string_free(tokens, TRUE);
+    const char *scheme = app->canto_scheme ? combo_id(app->canto_scheme) : "newyale";
+    kk_linux_normalize_phrase_add(mode, scheme, raw, out, out_len);
 }
 
 static void on_phrase_add(GtkButton *b, gpointer data) {
@@ -2845,39 +2820,9 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
             continue;
         }
         char candidate[256];
-        if (!strchr(next, ':') && reading && (!strncmp(reading, "拼", strlen("拼")) || !strncmp(reading, "拼調:", strlen("拼調:")))) {
-            GString *tokens = g_string_new("");
-            const char *p = next;
-            while (*p) {
-                while (*p == ' ' || *p == ',') p++;
-                if (!*p) break;
-                const char *start = p;
-                while (*p && *p != ' ' && *p != ',') p++;
-                if (tokens->len) g_string_append_c(tokens, ',');
-                g_string_append_len(tokens, start, p - start);
-            }
-            snprintf(candidate, sizeof(candidate), "%s:%s",
-                     !strncmp(reading, "拼調:", strlen("拼調:")) ? "拼調" : "pinyin", tokens->str);
-            g_string_free(tokens, TRUE);
-        } else if (!strchr(next, ':') && reading && !strncmp(reading, "粵", strlen("粵"))) {
-            char scheme[32];
-            snprintf(scheme, sizeof(scheme), "%s", app->canto_scheme ? combo_id(app->canto_scheme) : "newyale");
-            for (char *s = scheme; *s; s++) *s = (char)g_ascii_tolower(*s);
-            GString *tokens = g_string_new("");
-            const char *p = next;
-            while (*p) {
-                while (*p == ' ' || *p == ',') p++;
-                if (!*p) break;
-                const char *start = p;
-                while (*p && *p != ' ' && *p != ',') p++;
-                if (tokens->len) g_string_append_c(tokens, ',');
-                g_string_append_len(tokens, start, p - start);
-            }
-            snprintf(candidate, sizeof(candidate), "%s:%s", scheme, tokens->str);
-            g_string_free(tokens, TRUE);
-        } else {
-            snprintf(candidate, sizeof(candidate), "%s", next);
-        }
+        char scheme[32];
+        snprintf(scheme, sizeof(scheme), "%s", app->canto_scheme ? combo_id(app->canto_scheme) : "newyale");
+        kk_linux_normalize_phrase_update(reading, scheme, next, candidate, sizeof(candidate));
         int before_count = 0, unused_old = 0, unused_new = 0;
         phrase_reading_flags(app, phrase, reading, candidate, &before_count, &unused_old, &unused_new);
         if (!kk_linux_phrase_add(&app->sess, phrase, candidate)) {

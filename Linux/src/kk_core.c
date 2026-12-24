@@ -2500,6 +2500,113 @@ void kk_linux_string_list_free(char **vals, int count) {
     free(vals);
 }
 
+static int phrase_is_sep(const char *p, size_t *width) {
+    unsigned char c = (unsigned char)*p;
+    if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == ',') {
+        if (width) *width = 1;
+        return 1;
+    }
+    /* KeyKeyMac also splits phrase readings on the full-width comma. */
+    if (c == 0xEF && (unsigned char)p[1] == 0xBC && (unsigned char)p[2] == 0x8C) {
+        if (width) *width = 3;
+        return 1;
+    }
+    return 0;
+}
+
+static int phrase_has_explicit_prefix(const char *s) {
+    for (; s && *s; s++) {
+        if (*s == ':') return 1;
+        if ((unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBC && (unsigned char)s[2] == 0x9A) return 1;
+    }
+    return 0;
+}
+
+static void phrase_trim_copy(const char *raw, char *out, size_t out_len) {
+    const char *start;
+    size_t n;
+    if (!out || out_len == 0) return;
+    out[0] = 0;
+    if (!raw) return;
+    start = raw;
+    while (*start == ' ' || *start == '\t' || *start == '\n' || *start == '\r') start++;
+    n = strlen(start);
+    while (n > 0 && (start[n - 1] == ' ' || start[n - 1] == '\t' || start[n - 1] == '\n' || start[n - 1] == '\r')) n--;
+    if (n >= out_len) n = out_len - 1;
+    memcpy(out, start, n);
+    out[n] = 0;
+}
+
+static void phrase_join_tokens(const char *raw, char *out, size_t out_len) {
+    size_t used = 0;
+    const char *p = raw ? raw : "";
+    if (!out || out_len == 0) return;
+    out[0] = 0;
+    while (*p) {
+        size_t width = 0;
+        const char *start;
+        size_t len;
+        while (*p && phrase_is_sep(p, &width)) p += width;
+        if (!*p) break;
+        start = p;
+        while (*p && !phrase_is_sep(p, &width)) p++;
+        len = (size_t)(p - start);
+        if (used && used + 1 < out_len) out[used++] = ',';
+        if (used + len >= out_len) len = out_len - used - 1;
+        memcpy(out + used, start, len);
+        used += len;
+        out[used] = 0;
+    }
+}
+
+void kk_linux_normalize_phrase_add(const char *mode, const char *scheme, const char *raw, char *out, size_t out_len) {
+    char trimmed[512];
+    char tokens[512];
+    char scheme_id[32];
+    const char *use_mode = mode && mode[0] ? mode : "Cantonese";
+    if (!out || out_len == 0) return;
+    phrase_trim_copy(raw, trimmed, sizeof(trimmed));
+    /* KeyKeyMac keeps an explicit 拼: / 拼調: / scheme prefix instead of rewriting it. */
+    if (phrase_has_explicit_prefix(trimmed)) {
+        snprintf(out, out_len, "%s", trimmed);
+        return;
+    }
+    phrase_join_tokens(trimmed, tokens, sizeof(tokens));
+    if (!strcmp(use_mode, "Cantonese")) {
+        snprintf(scheme_id, sizeof(scheme_id), "%s", scheme && scheme[0] ? scheme : "newyale");
+        for (char *s = scheme_id; *s; s++) *s = (char)tolower((unsigned char)*s);
+        snprintf(out, out_len, "%s:%s", scheme_id, tokens);
+    } else if (!strcmp(use_mode, "Pinyin")) {
+        snprintf(out, out_len, "pinyin:%s", tokens);
+    } else {
+        snprintf(out, out_len, "%s", tokens);
+    }
+}
+
+void kk_linux_normalize_phrase_update(const char *old_reading, const char *scheme, const char *raw, char *out, size_t out_len) {
+    char trimmed[512];
+    char tokens[512];
+    char scheme_id[32];
+    if (!out || out_len == 0) return;
+    phrase_trim_copy(raw, trimmed, sizeof(trimmed));
+    if (phrase_has_explicit_prefix(trimmed)) {
+        snprintf(out, out_len, "%s", trimmed);
+        return;
+    }
+    phrase_join_tokens(trimmed, tokens, sizeof(tokens));
+    if (old_reading && !strncmp(old_reading, "拼調:", strlen("拼調:"))) {
+        snprintf(out, out_len, "拼調:%s", tokens);
+    } else if (old_reading && !strncmp(old_reading, "拼:", strlen("拼:"))) {
+        snprintf(out, out_len, "pinyin:%s", tokens);
+    } else if (old_reading && !strncmp(old_reading, "粵", strlen("粵"))) {
+        snprintf(scheme_id, sizeof(scheme_id), "%s", scheme && scheme[0] ? scheme : "newyale");
+        for (char *s = scheme_id; *s; s++) *s = (char)tolower((unsigned char)*s);
+        snprintf(out, out_len, "%s:%s", scheme_id, tokens);
+    } else {
+        snprintf(out, out_len, "%s", trimmed);
+    }
+}
+
 void kk_linux_phrase_db_path(KkLinuxSession *sess, char *out, size_t out_len) {
     snprintf(out, out_len, "%s/OVIMMandarinPackage/SmartMandarinUserData.db", sess->user_dir);
     char dir[4200];

@@ -824,6 +824,62 @@ int main(int argc, char **argv) {
                 return 1;
             }
         }
+        {
+            char normalized[128];
+            char *phrase = NULL, *reading = NULL;
+            kk_linux_normalize_phrase_add("Pinyin", "newyale", "拼調:tiao2,yin1,ci2", normalized, sizeof(normalized));
+            if (strcmp(normalized, "拼調:tiao2,yin1,ci2")) {
+                fprintf(stderr, "parity-selftest: Pinyin add rewrote explicit 拼調 reading to %s\n", normalized);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_normalize_phrase_add("Pinyin", "newyale", "zhong qing xia", normalized, sizeof(normalized));
+            if (strcmp(normalized, "pinyin:zhong,qing,xia")) {
+                fprintf(stderr, "parity-selftest: unprefixed Pinyin add became %s\n", normalized);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_normalize_phrase_update("拼調:tiao2,yin1,ci2", "newyale", "diao4 yin1 ci2", normalized, sizeof(normalized));
+            if (strcmp(normalized, "拼調:diao4,yin1,ci2")) {
+                fprintf(stderr, "parity-selftest: toned Pinyin update became %s\n", normalized);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            if (!kk_linux_phrase_add(&sess, "調音詞", "拼調:tiao2,yin1,ci2")) {
+                fprintf(stderr, "parity-selftest: toned Pinyin phrase add failed\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            {
+                int found = 0;
+                int n = kk_linux_phrase_count(&sess);
+                for (int i = 0; i < n; i++) {
+                    free(phrase);
+                    free(reading);
+                    phrase = NULL;
+                    reading = NULL;
+                    if (kk_linux_phrase_row(&sess, i, &phrase, &reading) != 0) continue;
+                    if (phrase && reading && !strcmp(phrase, "調音詞") && !strcmp(reading, "拼調:tiao2,yin1,ci2")) {
+                        found = 1;
+                        break;
+                    }
+                }
+                if (!found) {
+                    fprintf(stderr, "parity-selftest: toned Pinyin phrase was not stored as 拼調:tiao2,yin1,ci2\n");
+                    free(phrase);
+                    free(reading);
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+            }
+            free(phrase);
+            free(reading);
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);

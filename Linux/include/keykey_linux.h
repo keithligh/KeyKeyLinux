@@ -188,6 +188,8 @@ void kk_linux_phrase_db_path(KkLinuxSession *sess, char *out, size_t out_len);
 int  kk_linux_phrase_count(KkLinuxSession *sess);
 int  kk_linux_phrase_row(KkLinuxSession *sess, int index, char **phrase, char **reading);
 int  kk_linux_phrase_add(KkLinuxSession *sess, const char *phrase, const char *reading);
+void kk_linux_normalize_phrase_add(const char *mode, const char *scheme, const char *raw, char *out, size_t out_len);
+void kk_linux_normalize_phrase_update(const char *old_reading, const char *scheme, const char *raw, char *out, size_t out_len);
 int  kk_linux_phrase_delete(KkLinuxSession *sess, int index);
 int  kk_linux_phrase_delete_phrase(KkLinuxSession *sess, const char *phrase, const char *reading);
 int  kk_linux_set_reverse_lookup(KkLinuxSession *sess, const char *identifier);
