@@ -758,6 +758,8 @@ static GtkWidget *gear_im_menu_item(const char *name, const char *identifier, in
     if (badge[0]) {
         GtkWidget *badge_lab = gtk_label_new(badge);
         gtk_widget_set_opacity(badge_lab, 0.55);
+        gtk_widget_set_margin_start(badge_lab, 16);
+        gtk_widget_set_margin_end(badge_lab, 8);
         gtk_box_pack_end(GTK_BOX(row), badge_lab, FALSE, FALSE, 0);
     }
     gtk_container_add(GTK_CONTAINER(item), row);
@@ -812,6 +814,43 @@ int kk_ui_gear_menu_open(KkUiHost *ui) {
     return ui && ui->gear_menu_open;
 }
 
+static void popup_gear_menu_on_bar(KkUiHost *ui, GtkWidget *menu, int use_click, int click_x, int click_y) {
+    GdkRectangle rect;
+    int bx = 0, by = 0;
+    gtk_window_get_position(GTK_WINDOW(ui->bar), &bx, &by);
+    if (use_click) {
+        rect.x = bx + click_x;
+        rect.y = by + click_y;
+        rect.width = 1;
+        rect.height = 1;
+    } else {
+        rect.x = bx + ui->bar_gear.x;
+        rect.y = by + ui->bar_gear.y + ui->bar_gear.h + 4;
+        rect.width = ui->bar_gear.w > 0 ? ui->bar_gear.w : 1;
+        rect.height = 1;
+    }
+    gtk_widget_show_all(menu);
+    GtkRequisition req = {0, 0};
+    gtk_widget_get_preferred_size(menu, NULL, &req);
+    GdkDisplay *display = gdk_display_get_default();
+    GdkMonitor *mon = display ? gdk_display_get_monitor_at_point(display, rect.x, rect.y) : NULL;
+    if (!mon && display) mon = gdk_display_get_primary_monitor(display);
+    GdkRectangle geo = {0, 0, 1280, 800};
+    if (mon) gdk_monitor_get_workarea(mon, &geo);
+    /* Keep Mac gear-menu badges fully on screen when the bar sits at the right edge. */
+    GdkGravity rect_gravity = GDK_GRAVITY_SOUTH_WEST;
+    GdkGravity menu_gravity = GDK_GRAVITY_NORTH_WEST;
+    if (rect.x + req.width > geo.x + geo.width - 8) {
+        rect_gravity = GDK_GRAVITY_SOUTH_EAST;
+        menu_gravity = GDK_GRAVITY_NORTH_EAST;
+        if (!use_click) {
+            rect.x = bx + ui->bar_gear.x + (ui->bar_gear.w > 0 ? ui->bar_gear.w : 1);
+        }
+    }
+    gtk_menu_popup_at_rect(GTK_MENU(menu), gtk_widget_get_window(ui->bar), &rect,
+                           rect_gravity, menu_gravity, NULL);
+}
+
 static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_y) {
     /* KeyKeyMac NSMenu keeps the live composition while the gear menu is open.
      * Switch the client preedit to CLEAR first so the GtkMenu grab cannot commit it. */
@@ -829,25 +868,7 @@ static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_
     if (!ui->focused) {
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), simp);
         append_gear_tail_items(ui, menu);
-        gtk_widget_show_all(menu);
-        {
-            GdkRectangle rect;
-            int bx = 0, by = 0;
-            gtk_window_get_position(GTK_WINDOW(ui->bar), &bx, &by);
-            if (use_click) {
-                rect.x = bx + click_x;
-                rect.y = by + click_y;
-                rect.width = 1;
-                rect.height = 1;
-            } else {
-                rect.x = bx + ui->bar_gear.x;
-                rect.y = by + ui->bar_gear.y + ui->bar_gear.h + 4;
-                rect.width = ui->bar_gear.w > 0 ? ui->bar_gear.w : 1;
-                rect.height = 1;
-            }
-            gtk_menu_popup_at_rect(GTK_MENU(menu), gtk_widget_get_window(ui->bar), &rect,
-                                   GDK_GRAVITY_SOUTH_WEST, GDK_GRAVITY_NORTH_WEST, NULL);
-        }
+        popup_gear_menu_on_bar(ui, menu, use_click, click_x, click_y);
         return;
     }
     if (!ui->appearance.caps_lock_alphanumeric) {
@@ -910,25 +931,7 @@ static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(rev_parent), rev_menu);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), rev_parent);
     append_gear_tail_items(ui, menu);
-    gtk_widget_show_all(menu);
-    {
-        GdkRectangle rect;
-        int bx = 0, by = 0;
-        gtk_window_get_position(GTK_WINDOW(ui->bar), &bx, &by);
-        if (use_click) {
-            rect.x = bx + click_x;
-            rect.y = by + click_y;
-            rect.width = 1;
-            rect.height = 1;
-        } else {
-            rect.x = bx + ui->bar_gear.x;
-            rect.y = by + ui->bar_gear.y + ui->bar_gear.h + 4;
-            rect.width = ui->bar_gear.w > 0 ? ui->bar_gear.w : 1;
-            rect.height = 1;
-        }
-        gtk_menu_popup_at_rect(GTK_MENU(menu), gtk_widget_get_window(ui->bar), &rect,
-                               GDK_GRAVITY_SOUTH_WEST, GDK_GRAVITY_NORTH_WEST, NULL);
-    }
+    popup_gear_menu_on_bar(ui, menu, use_click, click_x, click_y);
 }
 
 static void layout_bar(KkUiHost *ui, int *out_w, int *out_h) {

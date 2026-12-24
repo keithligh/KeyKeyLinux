@@ -3729,6 +3729,22 @@ static void expand_tree_column(GtkWidget *view, int index, int expand) {
     gtk_tree_view_column_set_resizable(col, TRUE);
 }
 
+static GtkCellRenderer *tree_column_renderer(GtkWidget *view, int index);
+
+/* Mac caption2 badges such as 內建 / Built-in must stay fully visible in the 230 px list. */
+static void mac_badge_column(GtkWidget *view, int index, int width) {
+    GtkTreeViewColumn *col = gtk_tree_view_get_column(GTK_TREE_VIEW(view), index);
+    GtkCellRenderer *badge = tree_column_renderer(view, index);
+    if (badge) {
+        g_object_set(badge, "foreground", "#888888", "xalign", 1.0, "scale", 0.85, NULL);
+    }
+    if (!col) return;
+    gtk_tree_view_column_set_expand(col, FALSE);
+    gtk_tree_view_column_set_sizing(col, GTK_TREE_VIEW_COLUMN_FIXED);
+    gtk_tree_view_column_set_fixed_width(col, width);
+    gtk_tree_view_column_set_resizable(col, FALSE);
+}
+
 static GtkCellRenderer *tree_column_renderer(GtkWidget *view, int index) {
     GtkTreeViewColumn *col = gtk_tree_view_get_column(GTK_TREE_VIEW(view), index);
     GList *cells;
@@ -4119,11 +4135,7 @@ static GtkWidget *build_generic(PrefsApp *app) {
     GtkWidget *left = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     app->generic_list = tree2(prefs_t(app, "碼表", "码表", "Table"), prefs_t(app, "來源", "来源", "Source"));
     gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(app->generic_list), FALSE);
-    {
-        GtkCellRenderer *badge = tree_column_renderer(app->generic_list, 1);
-        if (badge) g_object_set(badge, "foreground", "#888888", "xalign", 1.0, "scale", 0.85, NULL);
-        expand_tree_column(app->generic_list, 1, FALSE);
-    }
+    mac_badge_column(app->generic_list, 1, 64);
     g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->generic_list)), "changed", G_CALLBACK(on_generic_sel), app);
     gtk_box_pack_start(GTK_BOX(left), bordered_list(app->generic_list), TRUE, TRUE, 0);
     GtkWidget *btns = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
@@ -4178,6 +4190,8 @@ static GtkWidget *build_generic(PrefsApp *app) {
         "启用后：U I O J K = 一 丨 丿 丶 乛 · L = * 万用（未勾选时默认为 macOS JKLUIO：J K L U I = 一 丨 丿 丶 乛 · O = * 万用；标准 hspnz 与 wsadz 均维持不变）。",
         "When enabled: U I O J K = 一 丨 丿 丶 乛 · L = * wildcard (default unchecked uses macOS JKLUIO: J K L U I = 一 丨 丿 丶 乛 · O = * wildcard; hspnz & wsadz stay active)."));
     gtk_label_set_line_wrap(GTK_LABEL(uio_note), TRUE);
+    gtk_widget_set_halign(uio_note, GTK_ALIGN_START);
+    gtk_widget_set_opacity(uio_note, 0.55);
     gtk_box_pack_start(GTK_BOX(app->stroke_box), uio_note, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app->stroke_box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 4);
     gtk_box_pack_start(GTK_BOX(app->stroke_box), app->gen_numpad, FALSE, FALSE, 0);
@@ -4186,6 +4200,8 @@ static GtkWidget *build_generic(PrefsApp *app) {
         "键位：7=一  8=丨  9=丿  4=丶  5=乛  6=＊通配符  .=删除/解锁  0=锁定候选（再按 1–9 选字）  +/*=下页  -/÷=上页  Enter=送出。\n字母区同时支持 hspnz、wsadz，以及默认 macOS jklui+o 或上方六码／T5 uiojkl。",
         "Keys: 7=一  8=丨  9=丿  4=丶  5=乛  6=＊ wildcard  .=Delete/Unlock  0=Lock list for 1–9  +/*=Next  -/÷=Prev  Enter=Commit.\nMain keyboard simultaneously supports hspnz, wsadz, and default macOS jklui+o or opt-in G6/T5 uiojkl above."));
     gtk_label_set_line_wrap(GTK_LABEL(num_note), TRUE);
+    gtk_widget_set_halign(num_note, GTK_ALIGN_START);
+    gtk_widget_set_opacity(num_note, 0.55);
     gtk_box_pack_start(GTK_BOX(app->stroke_box), num_note, FALSE, FALSE, 0);
     app->stroke_frame = group_box(prefs_t(app, "五筆畫鍵位與小鍵盤模式", "五笔画键位与小键盘模式", "5-Stroke Keymap & Numpad Options"), app->stroke_box);
     gtk_box_pack_start(GTK_BOX(right), app->stroke_note, FALSE, FALSE, 0);
@@ -4489,11 +4505,10 @@ static GtkWidget *build_snippets(PrefsApp *app) {
     gtk_tree_view_append_column(GTK_TREE_VIEW(app->snip_list),
                                 gtk_tree_view_column_new_with_attributes("", gtk_cell_renderer_text_new(), "text", 0, NULL));
     GtkCellRenderer *badge = gtk_cell_renderer_text_new();
-    g_object_set(badge, "foreground", "#888888", "xalign", 1.0, NULL);
     gtk_tree_view_append_column(GTK_TREE_VIEW(app->snip_list),
                                 gtk_tree_view_column_new_with_attributes("", badge, "text", 1, NULL));
     expand_tree_column(app->snip_list, 0, TRUE);
-    expand_tree_column(app->snip_list, 1, FALSE);
+    mac_badge_column(app->snip_list, 1, 72);
     g_object_unref(store);
     g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_list)), "changed", G_CALLBACK(on_snip_sel), app);
     gtk_box_pack_start(GTK_BOX(left), bordered_list(app->snip_list), TRUE, TRUE, 0);

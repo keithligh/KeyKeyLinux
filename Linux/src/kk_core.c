@@ -55,7 +55,11 @@ enum {
     ST_LOCK = 1 << 1,
     ST_CTRL = 1 << 2,
     ST_ALT = 1 << 3,
+    /* IBus reports Super as MOD4 on many X11 backends, and as SUPER/META on others.
+     * KeyKeyMac always passes Command chords through. */
+    ST_MOD4 = 1 << 6,
     ST_SUPER = 1 << 26,
+    ST_META = 1 << 28,
     ST_RELEASE = 1 << 30
 };
 
@@ -585,7 +589,7 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
     int shift = (state & ST_SHIFT) != 0;
     int ctrl = (state & ST_CTRL) != 0;
     int alt = (state & ST_ALT) != 0;
-    int super = (state & ST_SUPER) != 0;
+    int super = (state & (ST_SUPER | ST_MOD4 | ST_META)) != 0;
 
     if (keyval == XK_SHIFT_L || keyval == XK_SHIFT_R) {
         note_modifier_keycode(keyval, keycode);

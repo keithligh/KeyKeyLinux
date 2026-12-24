@@ -312,6 +312,29 @@ static int focus_still_with_keykey_client(void) {
     return x_window_pid(g_watch_dpy, focus) == (int)getpid();
 }
 
+/* IBus can FocusIn a 1x1 InputOnly dummy at -1,-1 when the desktop is clicked.
+ * KeyKeyMac treats that as idle: the floating bar stays, but the gear menu
+ * omits mode, width, symbols, keyboard, and reverse lookup.
+ * A maximized GTK client can also park its 1x1 IM window at x=-1, so only the
+ * off-screen dummy at both coordinates negative counts as idle. */
+static int client_im_window_onscreen(void) {
+    XWindowAttributes attr;
+    Window child = None;
+    int x = 0, y = 0;
+    if (!g_watch_dpy || !g_watch_win) {
+        return 0;
+    }
+    if (!XGetWindowAttributes(g_watch_dpy, g_watch_win, &attr) ||
+        attr.map_state != IsViewable) {
+        return 0;
+    }
+    if (!XTranslateCoordinates(g_watch_dpy, g_watch_win, DefaultRootWindow(g_watch_dpy),
+                               0, 0, &x, &y, &child)) {
+        return 0;
+    }
+    return !(x < 0 && y < 0);
+}
+
 static void flush_dbus(void) {
     if (!g_bus) {
         return;
@@ -979,15 +1002,16 @@ static void keykey_engine_focus_in(IBusEngine *ibus) {
         if (getenv("KEYKEY_DEBUG_FOCUS")) {
             FILE *fp = fopen("/tmp/keykey-focus.log", "a");
             if (fp) {
-                fprintf(fp, "ibus-focus-in watch=0x%lx top=0x%lx\n",
-                        (unsigned long)g_watch_win, (unsigned long)g_watch_top);
+                fprintf(fp, "ibus-focus-in watch=0x%lx top=0x%lx onscreen=%d\n",
+                        (unsigned long)g_watch_win, (unsigned long)g_watch_top,
+                        client_im_window_onscreen());
                 fclose(fp);
             }
         }
         if (engine->ui) {
             kk_ui_refresh_appearance(engine->ui);
             kk_ui_set_im_active(engine->ui, 1);
-            kk_ui_set_focused(engine->ui, 1);
+            kk_ui_set_focused(engine->ui, client_im_window_onscreen());
         }
         if (engine->sess.session &&
             (kk_session_is_composing(engine->sess.session) ||

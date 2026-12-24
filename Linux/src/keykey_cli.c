@@ -178,6 +178,47 @@ int main(int argc, char **argv) {
             kk_linux_session_close(&sess);
             return 1;
         }
+        kk_session_clear(sess.session);
+        kk_linux_handle_key(&sess, 'm', 0, 0, &snap);
+        kk_linux_handle_key(&sess, 'g', 0, 0, &snap);
+        kk_linux_handle_key(&sess, 'o', 0, 0, &snap);
+        kk_linux_handle_key(&sess, 'i', 0, 0, &snap);
+        if (!snap.composing_text || !snap.composing_text[0]) {
+            fprintf(stderr, "parity-selftest: expected composing text before Super pass-through\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        /* KeyKeyMac Command chords pass through. IBus may report Super as MOD4. */
+        kk_linux_handle_key_ex(&sess, 'c', 0, 1u << 6, 0, &snap);
+        if (snap.handled) {
+            fprintf(stderr, "parity-selftest: Super/MOD4+C should pass through while composing\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_snapshot(&sess, 0, &snap);
+        if (!snap.composing_text || !snap.composing_text[0]) {
+            fprintf(stderr, "parity-selftest: Super/MOD4+C cleared composition\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_handle_key_ex(&sess, 'c', 0, 1u << 26, 0, &snap);
+        if (snap.handled) {
+            fprintf(stderr, "parity-selftest: Super+C should pass through while composing\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_snapshot(&sess, 0, &snap);
+        if (!snap.composing_text || !snap.composing_text[0]) {
+            fprintf(stderr, "parity-selftest: Super+C cleared composition\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_session_clear(sess.session);
         g = kk_linux_plist_open(&sess, NULL);
         kk_linux_plist_set_bool(g, "ShouldUseFloatingInputBuffer", 1);
         kk_linux_plist_write(g);
