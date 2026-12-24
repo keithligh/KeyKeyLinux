@@ -15,7 +15,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.0.62"
+#define KEYKEY_APP_VERSION "1.0.63"
 
 typedef struct {
     char name[128];
@@ -2612,10 +2612,21 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
     snprintf(title, sizeof(title), "%s %s",
              prefs_t(app, "編輯詞彙讀音：", "编辑词汇读音：", "Edit Phrase Reading:"),
              phrase ? phrase : "");
-    GtkWidget *dialog = gtk_dialog_new_with_buttons(title,
+    GtkWidget *dialog = gtk_dialog_new_with_buttons("",
                                                     GTK_WINDOW(app->window), GTK_DIALOG_MODAL,
                                                     prefs_t(app, "取消", "取消", "Cancel"), GTK_RESPONSE_CANCEL,
                                                     prefs_t(app, "儲存", "保存", "Save"), GTK_RESPONSE_ACCEPT, NULL);
+    GtkWidget *content = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
+    gtk_container_set_border_width(GTK_CONTAINER(content), 18);
+    gtk_box_set_spacing(GTK_BOX(content), 12);
+    GtkWidget *headline = gtk_label_new(title);
+    gtk_widget_set_halign(headline, GTK_ALIGN_START);
+    {
+        PangoAttrList *attrs = pango_attr_list_new();
+        pango_attr_list_insert(attrs, pango_attr_weight_new(PANGO_WEIGHT_SEMIBOLD));
+        gtk_label_set_attributes(GTK_LABEL(headline), attrs);
+        pango_attr_list_unref(attrs);
+    }
     GtkWidget *entry = gtk_entry_new();
     gtk_entry_set_text(GTK_ENTRY(entry), reading ? reading : "");
     gtk_entry_set_placeholder_text(GTK_ENTRY(entry), prefs_t(app,
@@ -2625,7 +2636,8 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
     gtk_widget_set_size_request(entry, 340, -1);
     gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
     gtk_entry_set_activates_default(GTK_ENTRY(entry), TRUE);
-    gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), entry, FALSE, FALSE, 8);
+    gtk_box_pack_start(GTK_BOX(content), headline, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), entry, FALSE, FALSE, 0);
     gtk_widget_show_all(dialog);
     gtk_widget_grab_focus(entry);
     while (phrase) {
@@ -2705,12 +2717,25 @@ static void on_excl_manage(GtkButton *b, gpointer data) {
     (void)b;
     PrefsApp *app = (PrefsApp *)data;
     GtkWidget *dialog = gtk_dialog_new_with_buttons(
-        prefs_t(app, "已排除的候選詞彙", "已排除的候选词汇", "Excluded Phrases"),
+        "",
         GTK_WINDOW(app->window), GTK_DIALOG_MODAL,
         prefs_t(app, "關閉", "关闭", "Close"), GTK_RESPONSE_CLOSE, NULL);
-    gtk_window_set_default_size(GTK_WINDOW(dialog), 440, 240);
+    gtk_window_set_default_size(GTK_WINDOW(dialog), 440, 280);
     GtkWidget *content = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
-    gtk_box_pack_start(GTK_BOX(content), scrolled(app->excl_list), TRUE, TRUE, 8);
+    gtk_container_set_border_width(GTK_CONTAINER(content), 16);
+    gtk_box_set_spacing(GTK_BOX(content), 10);
+    GtkWidget *headline = gtk_label_new(prefs_t(app, "已排除的候選詞彙", "已排除的候选词汇", "Excluded Phrases"));
+    gtk_widget_set_halign(headline, GTK_ALIGN_START);
+    {
+        PangoAttrList *attrs = pango_attr_list_new();
+        pango_attr_list_insert(attrs, pango_attr_weight_new(PANGO_WEIGHT_SEMIBOLD));
+        gtk_label_set_attributes(GTK_LABEL(headline), attrs);
+        pango_attr_list_unref(attrs);
+    }
+    gtk_box_pack_start(GTK_BOX(content), headline, FALSE, FALSE, 0);
+    GtkWidget *excl_scroll = scrolled(app->excl_list);
+    gtk_widget_set_size_request(excl_scroll, 440, 240);
+    gtk_box_pack_start(GTK_BOX(content), excl_scroll, TRUE, TRUE, 0);
     gtk_widget_show_all(dialog);
     gtk_dialog_run(GTK_DIALOG(dialog));
     GtkWidget *parent = gtk_widget_get_parent(app->excl_list);

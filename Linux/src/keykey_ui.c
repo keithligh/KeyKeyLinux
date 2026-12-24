@@ -988,11 +988,12 @@ static GdkFilterReturn on_root_button(GdkXEvent *xevent, GdkEvent *event, gpoint
     (void)xevent;
     KkUiHost *ui = (KkUiHost *)data;
     if (event && event->type == GDK_BUTTON_PRESS) {
+        /* KeyKeyMac dismisses the reverse-lookup tooltip on any mouse down. */
+        kk_ui_dismiss_tooltip(ui);
         if (!event_on_widget(event, ui->cand) && !event_on_widget(event, ui->bar) &&
             !event_on_widget(event, ui->symbols) && !event_on_widget(event, ui->punct) &&
             !event_on_widget(event, ui->tooltip) && !event_on_widget(event, ui->toast) &&
             !event_on_widget(event, ui->buffer)) {
-            kk_ui_dismiss_tooltip(ui);
             KkSnapshot snap;
             kk_snapshot_init(&snap);
             if (ui->focused) kk_linux_on_global_click(ui->sess, &snap);
@@ -1957,9 +1958,10 @@ int kk_ui_symbols_visible(KkUiHost *ui) {
 }
 
 int kk_ui_dismiss_symbols_on_escape(KkUiHost *ui, uint32_t keyval) {
-    if (!ui || keyval != GDK_KEY_Escape || !kk_ui_symbols_visible(ui)) return 0;
-    gtk_widget_hide(ui->symbols);
-    return 1;
+    /* KeyKeyMac leaves the symbol table open and routes Escape to the engine. */
+    (void)ui;
+    (void)keyval;
+    return 0;
 }
 
 int kk_ui_punctuation_visible(KkUiHost *ui) {
@@ -1976,10 +1978,6 @@ int kk_ui_handle_symbol_key(KkUiHost *ui, uint32_t keyval, uint32_t state) {
     int alt = (state & GDK_MOD1_MASK) ? 1 : 0;
     int ctrl = (state & GDK_CONTROL_MASK) ? 1 : 0;
     if (ctrl) return 0;
-    if (keyval == GDK_KEY_Escape) {
-        gtk_widget_hide(ui->symbols);
-        return 1;
-    }
     if (keyval == GDK_KEY_F4 || (alt && keyval == GDK_KEY_Down)) {
         gtk_widget_grab_focus(ui->symbol_combo);
         gtk_combo_box_popup(GTK_COMBO_BOX(ui->symbol_combo));

@@ -1,0 +1,25 @@
+{
+  "plan_id": "KKU-2026-12-24-V1063",
+  "service": "keykey",
+  "created_date": "2026-12-24",
+  "package": {
+    "kind": "deb",
+    "arch": "amd64",
+    "filename": "keykey_1.0.63_amd64.deb"
+  },
+  "ux": {
+    "ssot": "KeyKeyMac",
+    "preferences_tabs": 9,
+    "floating_bar": true,
+    "candidate_panel": true,
+    "symbol_panel": true,
+    "punctuation_keyboard": true,
+    "atomic_port": true
+  },
+  "verification": {
+    "smoke_required": true,
+    "human_release_approval_required": true
+  },
+  "results_summary": "Ubuntu desktop smoke checks passed after Escape left the KeyKey symbol table open, phrase-edit and exclusions sheets showed the Mac headlines, a document click dismissed the reverse-lookup tooltip, and the Preferences sandbox committed mgoi as 唔該.",
+  "decision": "Awaiting explicit human approval before a user-facing GitHub Release."
+}
