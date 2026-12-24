@@ -51,6 +51,9 @@ echo "$UX" | grep -q "candidate_panel=1" || fail "candidate panel missing from U
 echo "$UX" | grep -q "symbol_panel=1" || fail "symbol panel missing from UX contract"
 echo "$UX" | grep -q "punctuation_keyboard=1" || fail "punctuation keyboard missing from UX contract"
 echo "$UX" | grep -q "ssot=KeyKeyMac" || fail "UX SSOT is not KeyKeyMac"
+echo "$UX" | grep -q "^tab.0=" || fail "dump-ux did not emit live Preferences tab titles"
+echo "$UX" | grep -q "^sandbox_placeholder=" || fail "dump-ux did not emit the Mac sandbox placeholder"
+echo "$UX" | grep -q "^im.SmartCantonese=" || fail "dump-ux did not emit localized SmartCantonese"
 
 grep -q 'Name\[zh_CN\]=KeyKey 偏好设置' "$ROOT_DIR/Linux/data/keykey-preferences.desktop" || fail "Preferences desktop entry is missing Simplified Chinese"
 grep -q 'Name\[zh_CN\]=开始使用 KeyKey' "$ROOT_DIR/Linux/data/keykey-setup.desktop" || fail "Setup desktop entry is missing Simplified Chinese"

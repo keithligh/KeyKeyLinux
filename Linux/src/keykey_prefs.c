@@ -5423,12 +5423,62 @@ static gboolean on_prefs_key(GtkWidget *widget, GdkEventKey *event, gpointer dat
 }
 
 static int dump_ux(void) {
+    KkLinuxSession sess;
+    char lang[16];
+    const char *tabs_hk[] = {"一般", "粵語", "拼音／注音", "倉頡/速成", "通用", "外觀", "詞庫", "符號", "關於"};
+    const char *tabs_cn[] = {"一般", "粤语", "拼音／注音", "仓颉/速成", "通用", "外观", "词库", "符号", "关于"};
+    const char *tabs_en[] = {"General", "Cantonese", "Pinyin / Phonetic", "Cangjie", "Generic", "Appearance", "Phrases", "Snippets", "About"};
+    const char **tabs = tabs_hk;
+    int i;
+
     printf("preferences_tabs=9\n");
     printf("floating_bar=1\n");
     printf("candidate_panel=1\n");
     printf("symbol_panel=1\n");
     printf("punctuation_keyboard=1\n");
     printf("ssot=KeyKeyMac\n");
+
+    memset(&sess, 0, sizeof(sess));
+    snprintf(lang, sizeof(lang), "zh-HK");
+    if (kk_linux_session_open(&sess, NULL, NULL) == 0) {
+        KkPlist *g = kk_linux_plist_open(&sess, NULL);
+        char *saved = kk_linux_plist_get(g, "UiLanguage", "zh-HK");
+        normalize_ui_language(saved && saved[0] ? saved : "zh-HK", lang, sizeof(lang));
+        free(saved);
+        kk_linux_plist_close(g);
+        if (!strcmp(lang, "en")) tabs = tabs_en;
+        else if (!strcmp(lang, "zh-CN")) tabs = tabs_cn;
+        printf("ui_language=%s\n", lang);
+        printf("window_title=%s\n", !strcmp(lang, "en") ? "KeyKey — Preferences" :
+               !strcmp(lang, "zh-CN") ? "KeyKey — 偏好设置" : "KeyKey — 偏好設定");
+        for (i = 0; i < 9; i++) {
+            printf("tab.%d=%s\n", i, tabs[i]);
+        }
+        printf("sandbox_placeholder=%s\n",
+               !strcmp(lang, "en") ? "Type here with KeyKey to test..." :
+               !strcmp(lang, "zh-CN") ? "在此处直接切换 KeyKey 测试输入..." :
+               "在此處直接切換 KeyKey 測試輸入...");
+        printf("gear_symbols=%s\n",
+               !strcmp(lang, "en") ? "Symbols & Snippets (Ctrl+Alt+.)" :
+               !strcmp(lang, "zh-CN") ? "符号与罐头讯息表 (Ctrl+Alt+.)" :
+               "符號與罐頭訊息表 (Ctrl+Alt+.)");
+        printf("gear_keyboard=%s\n",
+               !strcmp(lang, "en") ? "Punctuation Keyboard (Ctrl+Alt+,)" :
+               !strcmp(lang, "zh-CN") ? "标点符号键盘 (Ctrl+Alt+,)" :
+               "標點符號鍵盤 (Ctrl+Alt+,)");
+        printf("gear_reverse=%s\n",
+               !strcmp(lang, "en") ? "Reverse Lookup" :
+               !strcmp(lang, "zh-CN") ? "反查编码" : "反查編碼");
+        {
+            KkImInfo *ims = NULL;
+            int n = kk_linux_list_ims_all(&sess, 0, &ims);
+            for (i = 0; i < n; i++) {
+                printf("im.%s=%s\n", ims[i].identifier, ims[i].localized_name);
+            }
+            kk_linux_ims_free(ims);
+        }
+        kk_linux_session_close(&sess);
+    }
     return 0;
 }
 

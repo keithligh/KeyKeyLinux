@@ -37,6 +37,8 @@ void kk_ui_set_im_active(KkUiHost *ui, int active);
 void kk_ui_set_bar_visible(KkUiHost *ui, int visible);
 void kk_ui_hide_transient(KkUiHost *ui);
 void kk_ui_hide_all(KkUiHost *ui);
+void kk_ui_show_reading_cover(KkUiHost *ui, const char *reading);
+void kk_ui_hide_reading_cover(KkUiHost *ui);
 void kk_ui_dismiss_tooltip(KkUiHost *ui);
 void kk_ui_toggle_symbols(KkUiHost *ui);
 void kk_ui_toggle_punctuation(KkUiHost *ui);

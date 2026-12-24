@@ -259,19 +259,35 @@ static int x_window_pid(Display *dpy, Window win) {
     if (atom == None) {
         return 0;
     }
-    top = x_toplevel_window(dpy, win);
-    if (!top) {
-        return 0;
+    top = win;
+    while (top) {
+        if (XGetWindowProperty(dpy, top, atom, 0, 1, False, XA_CARDINAL,
+                               &type, &format, &nitems, &after, &prop) == Success && prop) {
+            if (format == 32 && nitems >= 1) {
+                pid = (int)(*(unsigned long *)prop);
+            }
+            XFree(prop);
+            prop = NULL;
+            if (pid) {
+                return pid;
+            }
+        }
+        {
+            Window root = 0, parent = 0, *children = NULL;
+            unsigned n = 0;
+            if (!XQueryTree(dpy, top, &root, &parent, &children, &n)) {
+                break;
+            }
+            if (children) {
+                XFree(children);
+            }
+            if (!parent || parent == root) {
+                break;
+            }
+            top = parent;
+        }
     }
-    if (XGetWindowProperty(dpy, top, atom, 0, 1, False, XA_CARDINAL,
-                           &type, &format, &nitems, &after, &prop) != Success || !prop) {
-        return 0;
-    }
-    if (format == 32 && nitems >= 1) {
-        pid = (int)(*(unsigned long *)prop);
-    }
-    XFree(prop);
-    return pid;
+    return 0;
 }
 
 static int focus_still_with_keykey_client(void) {
@@ -373,12 +389,12 @@ static void flush_residue_while_client_bound(KeyKeyEngine *engine, const char *w
     if (!engine->sess.session || !kk_session_is_composing(engine->sess.session)) {
         return;
     }
-    /* KeyKeyMac deactivateServer inserts residue into the departing client.
-     * IBus FocusOut arrives after the shared engine has rebound, so commit
-     * while this client is still focused. */
+    /* KeyKeyMac deactivateServer inserts residue into the departing client. */
     kk_snapshot_init(&snap);
     kk_linux_commit_composition(&engine->sess, &snap);
     apply_snapshot(engine, &snap);
+    engine->client_handles_focus_preedit = 0;
+    engine->residue_staged = 0;
     kk_snapshot_free(&snap);
     flush_dbus();
     if (getenv("KEYKEY_DEBUG_FOCUS")) {
@@ -458,6 +474,19 @@ static void stage_residue_preedit(KeyKeyEngine *engine) {
         free(residue);
         return;
     }
+    {
+        KkSnapshot snap;
+        KkAppearance appearance;
+        kk_linux_get_appearance(&engine->sess, &appearance);
+        kk_snapshot_init(&snap);
+        kk_linux_snapshot(&engine->sess, 1, &snap);
+        if (engine->ui && !appearance.use_floating_input_buffer &&
+            snap.composing_text && snap.composing_text[0] &&
+            strcmp(snap.composing_text, residue) != 0) {
+            kk_ui_show_reading_cover(engine->ui, snap.composing_text);
+        }
+        kk_snapshot_free(&snap);
+    }
     rlen = (guint)g_utf8_strlen(residue, -1);
     staged = ibus_text_new_from_string(residue);
     ibus_text_append_attribute(staged, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0, rlen);
@@ -476,6 +505,9 @@ static void restore_reading_preedit(KeyKeyEngine *engine) {
         return;
     }
     engine->residue_staged = 0;
+    if (engine->ui) {
+        kk_ui_hide_reading_cover(engine->ui);
+    }
     if (!engine->sess.session || !kk_session_is_composing(engine->sess.session)) {
         return;
     }
@@ -497,16 +529,23 @@ static gboolean on_press_wake(gint fd, GIOCondition condition, gpointer data) {
         return TRUE;
     }
     if (!focus_still_with_keykey_client()) {
+        debug_focus_line("wake skip focus-moved");
         return TRUE;
     }
     if (pointer_on_keykey_or_client() &&
         !x_key_down(g_watch_dpy, XK_Alt_L) && !x_key_down(g_watch_dpy, XK_Alt_R) &&
         !x_key_down(g_watch_dpy, XK_Super_L) && !x_key_down(g_watch_dpy, XK_Super_R)) {
+        debug_focus_line("wake pointer-inside");
+        if (engine->ui) {
+            kk_ui_hide_reading_cover(engine->ui);
+        }
         restore_reading_preedit(engine);
         return TRUE;
     }
     /* Pointer left the field, or an app-switch modifier is down. Stage Mac
-     * residue now so the departing client can commit it on focus loss. */
+     * residue so the departing client can commit it. The reading cover keeps
+     * the live Mac reading visible until focus leaves or the pointer returns. */
+    debug_focus_line("wake stage-residue");
     stage_residue_preedit(engine);
     return TRUE;
 }
@@ -546,19 +585,35 @@ static int window_pid_on(Display *dpy, Window win) {
     if (atom == None) {
         return 0;
     }
-    top = thread_toplevel(dpy, win);
-    if (!top) {
-        return 0;
+    top = win;
+    while (top) {
+        if (XGetWindowProperty(dpy, top, atom, 0, 1, False, XA_CARDINAL,
+                               &type, &format, &nitems, &after, &prop) == Success && prop) {
+            if (format == 32 && nitems >= 1) {
+                pid = (int)(*(unsigned long *)prop);
+            }
+            XFree(prop);
+            prop = NULL;
+            if (pid) {
+                return pid;
+            }
+        }
+        {
+            Window root = 0, parent = 0, *children = NULL;
+            unsigned n = 0;
+            if (!XQueryTree(dpy, top, &root, &parent, &children, &n)) {
+                break;
+            }
+            if (children) {
+                XFree(children);
+            }
+            if (!parent || parent == root) {
+                break;
+            }
+            top = parent;
+        }
     }
-    if (XGetWindowProperty(dpy, top, atom, 0, 1, False, XA_CARDINAL,
-                           &type, &format, &nitems, &after, &prop) != Success || !prop) {
-        return 0;
-    }
-    if (format == 32 && nitems >= 1) {
-        pid = (int)(*(unsigned long *)prop);
-    }
-    XFree(prop);
-    return pid;
+    return 0;
 }
 
 static int thread_pointer_outside_client(Display *dpy) {
@@ -576,7 +631,14 @@ static int thread_pointer_outside_client(Display *dpy) {
     if (!child) {
         return 1;
     }
-    client_pid = window_pid_on(dpy, g_watch_top ? g_watch_top : g_watch_win);
+    {
+        Window top = thread_toplevel(dpy, child);
+        if (child == g_watch_win || child == g_watch_top ||
+            (top && (top == g_watch_top || top == g_watch_win))) {
+            return 0;
+        }
+    }
+    client_pid = window_pid_on(dpy, g_watch_win ? g_watch_win : g_watch_top);
     pointer_pid = window_pid_on(dpy, child);
     if (pointer_pid && client_pid && pointer_pid == client_pid) {
         return 0;
@@ -600,6 +662,7 @@ static void *press_poll_thread(void *arg) {
     Display *dpy;
     int last_outside = -1;
     int last_mod = -1;
+    int last_buttons = -1;
     (void)arg;
     dpy = XOpenDisplay(NULL);
     if (!dpy) {
@@ -611,18 +674,35 @@ static void *press_poll_thread(void *arg) {
         int revert = 0;
         int outside;
         int mod;
+        int buttons = 0;
+        Window root = 0, child = 0;
+        int rx = 0, ry = 0, wx = 0, wy = 0;
+        unsigned mask = 0;
         XGetInputFocus(dpy, &focus, &revert);
         outside = thread_pointer_outside_client(dpy);
         mod = (x_key_down(dpy, XK_Alt_L) || x_key_down(dpy, XK_Alt_R) ||
-               x_key_down(dpy, XK_Super_L) || x_key_down(dpy, XK_Super_R)) ? 1 : 0;
-        if ((focus == g_watch_win || focus == g_watch_top) &&
-            (outside != last_outside || mod != last_mod)) {
+               x_key_down(dpy, XK_Super_L) || x_key_down(dpy, XK_Super_R) ||
+               x_key_down(dpy, XK_Tab)) ? 1 : 0;
+        if (XQueryPointer(dpy, DefaultRootWindow(dpy), &root, &child, &rx, &ry, &wx, &wy, &mask)) {
+            buttons = (mask & (Button1Mask | Button2Mask | Button3Mask)) != 0;
+        }
+        {
+            int focus_on_client = (focus == g_watch_win || focus == g_watch_top);
+            if (!focus_on_client && focus != None && focus != PointerRoot) {
+                Window top = thread_toplevel(dpy, focus);
+                focus_on_client = top && (top == g_watch_top || top == g_watch_win);
+            }
+        if (focus_on_client &&
+            (outside != last_outside || mod != last_mod || buttons != last_buttons)) {
             last_outside = outside;
             last_mod = mod;
+            last_buttons = buttons;
             wake_main_loop();
-        } else if (focus != g_watch_win && focus != g_watch_top) {
+        } else if (!focus_on_client) {
             last_outside = -1;
             last_mod = -1;
+            last_buttons = -1;
+        }
         }
         usleep(1000);
     }
@@ -970,6 +1050,9 @@ static void keykey_engine_focus_out(IBusEngine *ibus) {
         }
         engine->client_handles_focus_preedit = 0;
         engine->residue_staged = 0;
+        if (engine->ui) {
+            kk_ui_hide_reading_cover(engine->ui);
+        }
         kk_snapshot_free(&snap);
         ibus_engine_hide_preedit_text(ibus);
         ibus_engine_hide_lookup_table(ibus);

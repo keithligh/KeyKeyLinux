@@ -64,6 +64,9 @@ struct KkUiHost {
     GtkWidget *tooltip_area;
     GtkWidget *toast;
     GtkWidget *toast_area;
+    GtkWidget *reading_cover;
+    GtkWidget *reading_cover_area;
+    char reading_cover_text[512];
     GtkWidget *symbols;
     GtkWidget *symbol_combo;
     GtkWidget *symbol_area;
@@ -76,6 +79,11 @@ struct KkUiHost {
     int caret_x, caret_y, caret_w, caret_h;
     int last_caret_x, last_caret_y, last_caret_w, last_caret_h;
     int have_last_caret;
+    int composing;
+    int have_preedit_origin;
+    int preedit_origin_x, preedit_origin_y;
+    int preedit_caret0_x;
+    int preedit_len0;
     int focused;
     int im_active;
     int dragging;
@@ -438,6 +446,22 @@ static void draw_text_wrap(cairo_t *cr, const char *text, const char *font, Rgba
 
 static int hit(Rect r, double x, double y) {
     return r.w > 0 && x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
+}
+
+static gboolean on_reading_cover_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
+    KkUiHost *ui = (KkUiHost *)data;
+    int w = gtk_widget_get_allocated_width(widget);
+    int h = gtk_widget_get_allocated_height(widget);
+    cairo_set_source_rgb(cr, 1, 1, 1);
+    cairo_rectangle(cr, 0, 0, w, h);
+    cairo_fill(cr);
+    draw_text(cr, ui->reading_cover_text, "Sans 11", (Rgba){0.1, 0.1, 0.1, 1}, 0, 0);
+    cairo_set_source_rgb(cr, 0.1, 0.1, 0.1);
+    cairo_set_line_width(cr, 1.0);
+    cairo_move_to(cr, 0, h - 2);
+    cairo_line_to(cr, w, h - 2);
+    cairo_stroke(cr);
+    return FALSE;
 }
 
 static void raise_popup(GtkWidget *win) {
@@ -1758,6 +1782,11 @@ KkUiHost *kk_ui_create(KkLinuxSession *sess, const KkUiCallbacks *cb) {
     g_signal_connect(ui->toast_area, "button-press-event", G_CALLBACK(on_toast_click), ui);
     gtk_container_add(GTK_CONTAINER(ui->toast), ui->toast_area);
 
+    ui->reading_cover = make_float_window("KeyKey Reading");
+    ui->reading_cover_area = gtk_drawing_area_new();
+    g_signal_connect(ui->reading_cover_area, "draw", G_CALLBACK(on_reading_cover_draw), ui);
+    gtk_container_add(GTK_CONTAINER(ui->reading_cover), ui->reading_cover_area);
+
     GdkWindow *root = gdk_get_default_root_window();
     if (root) {
         gdk_window_add_filter(root, on_root_button, ui);
@@ -1805,6 +1834,7 @@ void kk_ui_destroy(KkUiHost *ui) {
     gtk_widget_destroy(ui->buffer);
     gtk_widget_destroy(ui->tooltip);
     gtk_widget_destroy(ui->toast);
+    if (ui->reading_cover) gtk_widget_destroy(ui->reading_cover);
     if (ui->symbols) gtk_widget_destroy(ui->symbols);
     if (ui->punct) gtk_widget_destroy(ui->punct);
     g_object_unref(ui->css);
@@ -1857,9 +1887,42 @@ void kk_ui_set_im_active(KkUiHost *ui, int active) {
     if (!active) kk_ui_hide_all(ui);
 }
 
+void kk_ui_hide_reading_cover(KkUiHost *ui) {
+    if (!ui || !ui->reading_cover) return;
+    gtk_widget_hide(ui->reading_cover);
+    ui->reading_cover_text[0] = 0;
+}
+
+void kk_ui_show_reading_cover(KkUiHost *ui, const char *reading) {
+    int tw = 0, th = 0;
+    int w, h;
+    if (!ui || !ui->reading_cover || !reading || !reading[0] ||
+        ui->appearance.use_floating_input_buffer) {
+        kk_ui_hide_reading_cover(ui);
+        return;
+    }
+    snprintf(ui->reading_cover_text, sizeof(ui->reading_cover_text), "%s", reading);
+    measure_text(ui->reading_cover_text, "Sans 11", &tw, &th);
+    w = tw + 4;
+    h = ui->caret_h > 0 ? ui->caret_h : th + 2;
+    /* Cover the live reading at the composition origin, not the moving caret. */
+    {
+        int x = ui->have_preedit_origin ? ui->preedit_origin_x : ui->caret_x - tw;
+        int y = ui->have_preedit_origin ? ui->preedit_origin_y : ui->caret_y;
+        if (x < 0) x = 0;
+        gtk_window_move(GTK_WINDOW(ui->reading_cover), x, y);
+    }
+    gtk_window_resize(GTK_WINDOW(ui->reading_cover), w, h);
+    gtk_widget_set_size_request(ui->reading_cover_area, w, h);
+    gtk_widget_show_all(ui->reading_cover);
+    raise_popup(ui->reading_cover);
+    gtk_widget_queue_draw(ui->reading_cover_area);
+}
+
 void kk_ui_hide_transient(KkUiHost *ui) {
     gtk_widget_hide(ui->cand);
     gtk_widget_hide(ui->buffer);
+    kk_ui_hide_reading_cover(ui);
     kk_ui_dismiss_tooltip(ui);
 }
 
@@ -1872,6 +1935,32 @@ void kk_ui_hide_all(KkUiHost *ui) {
 }
 
 void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
+    int now_composing = snap && snap->composing_text && snap->composing_text[0];
+    if (!now_composing) {
+        ui->have_preedit_origin = 0;
+        ui->preedit_len0 = 0;
+        kk_ui_hide_reading_cover(ui);
+    } else {
+        int len = (int)g_utf8_strlen(snap->composing_text, -1);
+        if (!ui->composing || !ui->have_preedit_origin) {
+            int tw = 0, th = 0;
+            measure_text(snap->composing_text, "Sans 11", &tw, &th);
+            ui->preedit_caret0_x = ui->caret_x;
+            ui->preedit_len0 = len > 0 ? len : 1;
+            ui->preedit_origin_x = ui->caret_x > tw ? ui->caret_x - tw : 0;
+            ui->preedit_origin_y = ui->caret_y;
+            ui->have_preedit_origin = 1;
+        } else if (len > ui->preedit_len0 && ui->caret_x > ui->preedit_caret0_x) {
+            int steps = len - ui->preedit_len0;
+            int dx = ui->caret_x - ui->preedit_caret0_x;
+            int unit = steps > 0 ? dx / steps : 0;
+            if (unit > 0) {
+                int origin = ui->preedit_caret0_x - unit * ui->preedit_len0;
+                ui->preedit_origin_x = origin > 0 ? origin : 0;
+            }
+        }
+    }
+    ui->composing = now_composing;
     refresh_bar(ui);
     if ((ui->focused || ui->im_active) && ui->appearance.show_floating_bar) {
         gtk_widget_show_all(ui->bar);
