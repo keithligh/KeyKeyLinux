@@ -1241,7 +1241,8 @@ static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     if (ui->cand_header[0]) {
         int hh = 0, hw = 0;
         measure_text(ui->cand_header, header_desc, &hw, &hh);
-        rounded_rect(cr, 1, 1, alloc.width - 2, hh + 10, 8);
+        /* KeyKeyMac candidate header bar is the header font height plus 8 pt. */
+        rounded_rect(cr, 1, 1, alloc.width - 2, hh + 8, 8);
         set_rgba(cr, pal.header_bg);
         cairo_fill(cr);
         draw_text(cr, ui->cand_header, header_desc, pal.header_fg, 12, 5);
