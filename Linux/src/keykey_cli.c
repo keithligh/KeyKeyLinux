@@ -331,6 +331,23 @@ int main(int argc, char **argv) {
             return 1;
         }
         if (kk_linux_is_sc(&sess)) kk_linux_toggle_sc(&sess);
+        for (const char *p = commit_keys; *p; p++) {
+            kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+        }
+        if (!snap.candidate_visible) {
+            fprintf(stderr, "parity-selftest: associated candidates did not reopen before Ctrl+Alt+S\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_handle_key_ex(&sess, 's', 39, 12, 0, &snap);
+        if (snap.candidate_visible || !kk_linux_is_sc(&sess)) {
+            fprintf(stderr, "parity-selftest: Ctrl+Alt+S did not dismiss associated phrases and switch to simplified\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        if (kk_linux_is_sc(&sess)) kk_linux_toggle_sc(&sess);
         kk_session_clear(sess.session);
         kk_session_activate(sess.session, sess.runtime);
         sess.alphanumeric = 0;

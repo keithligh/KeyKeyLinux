@@ -728,12 +728,7 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
     }
 
     if (ctrl && alt && key_matches_shortcut(keyval, appearance.chinese_converter_toggle_key)) {
-        cancel_shift_tap(sess);
-        kk_linux_snapshot(sess, 1, out);
-        kk_linux_toggle_sc(sess);
-        out->handled = 1;
-        out->state_changed = 1;
-        toast_simp(sess, out);
+        kk_linux_toggle_sc_toast(sess, out);
         return;
     }
     if (ctrl && alt && key_matches_shortcut(keyval, appearance.repeat_last_commit_text_key) && !composing) {

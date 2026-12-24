@@ -34,7 +34,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | Manual syllable split | Tab | present |
 | Symbol picker | Ctrl+Opt+. | present: Ctrl+Alt+., including evdev keycodes and transformed Ctrl/Alt keyvals |
 | Punctuation keyboard | Ctrl+Opt+, | present: Ctrl+Alt+, and the Mac 4×13 map |
-| Traditional/Simplified toggle | Ctrl+Opt+S, opt-in | present: Ctrl+Alt+S |
+| Traditional/Simplified toggle | Ctrl+Opt+S, opt-in | present: Ctrl+Alt+S dismisses associated phrases before switching, matching KeyKeyMac |
 | Repeat last commit | Ctrl+Opt+G, opt-in, idle only | present: Ctrl+Alt+G |
 | Inline evaluator | Ctrl+9 | present if engine receives the key |
 | One-Key menu | `` ` ``, opt-in | present |
@@ -63,7 +63,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 ### General
 Enabled modules, primary IM, initial mode, UI language (`zh-HK` / `zh-CN` / `en`), OpenCC simplified output, associated phrases, associated-phrase mode (`Cantonese` / `Written`), custom associated-phrase import/reset with 4 MiB parser and head/tail counts, reverse lookup including custom `.cin`, Shift/Caps/Ctrl+\, Traditional/Simplified shortcut, repeat-last shortcut, One-Key `` ` ``.
 
-Ubuntu: present. Primary IM lists only enabled methods, refuses unchecking the last method, and uses the Mac Preferences names, including `智慧注音` / `Smart Phonetic` and English CinHelper names such as `NewYale Cantonese (新耶魯)` and `RelaxHK Cantonese (鬆馳耶魯)`. Shift, Caps Lock, and `CommitRawAsciiOnShiftToggle` use the Mac labels and 3-way coordination. Custom associated-phrase import has no 4096-head cap, matching Mac.
+Ubuntu: present. Primary IM lists only enabled methods, refuses unchecking the last method, and uses the Mac Preferences names, including `智慧注音` / `Smart Phonetic` and English CinHelper names such as `NewYale Cantonese (新耶魯)` and `RelaxHK Cantonese (鬆馳耶魯)`. Shift, Caps Lock, and `CommitRawAsciiOnShiftToggle` use the Mac labels and 3-way coordination. Custom associated-phrase import has no 4096-head cap, matching Mac. Changing the UI language keeps module checkboxes and other drafts, marks Apply dirty, and saves on OK, matching Mac.
 
 ### Cantonese
 Scheme order with Jyutping last, extra fuzzy lazy sounds, initial abbreviations, mixed abbreviations, numeric tones, space behavior, selection keys, buffer size, punctuation style, dynamic frequency, Esc clears, Shift uppercase, move cursor after selection.
@@ -103,7 +103,7 @@ Ubuntu: present. Custom categories appear above built-in categories, built-in ro
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.63` version. Changing the UI language keeps the current update status and retranslates it, matching Mac. About notices load `LICENSE.txt` from the data directory first, matching Mac, and the View Notices button shares one horizontal row with the notices copy. A release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key. Save failures show the Mac banner with the locale error text.
+Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.64` version. Changing the UI language keeps the current update status and retranslates it, matching Mac. About notices load `LICENSE.txt` from the data directory first, matching Mac, and the View Notices button shares one horizontal row with the notices copy. A release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key. Save failures show the Mac banner with the locale error text.
 
 Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escape cancels, Return confirms OK, `--tab`, `--import-cin`. Tab chips stay 74×46 and do not stretch across the window, matching Mac. A divider sits under the nine-tab strip and above the footer, matching Mac. Save failures show the Mac red banner above the footer. Stepper labels include the live value once, matching Mac, including `候選字體大小： N pt`. Scrolling a Preferences page leaves combo values unchanged, matching Mac pickers.
 

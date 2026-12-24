@@ -15,7 +15,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.0.63"
+#define KEYKEY_APP_VERSION "1.0.64"
 
 typedef struct {
     char name[128];
@@ -496,9 +496,10 @@ static void on_stepper_changed(GtkWidget *w, gpointer data) {
 
 static void on_any_changed(GtkWidget *w, gpointer data) {
     PrefsApp *app = (PrefsApp *)data;
-    if (app && app->preview_area) refresh_preview(app);
     (void)w;
-    mark_dirty((PrefsApp *)data);
+    if (!app || app->suppress) return;
+    if (app->preview_area) refresh_preview(app);
+    mark_dirty(app);
 }
 
 static GtkWidget *labeled_row(GtkWidget *grid, int row, const char *label, GtkWidget *ctrl) {
@@ -996,6 +997,7 @@ static void stash_live_prefs(PrefsApp *app, LivePrefs *live) {
 }
 
 static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
+    int saved_suppress = app->suppress;
     app->suppress = 1;
     prefs_localize_mod_names(app);
     for (int i = 0; i < app->mod_count; i++) {
@@ -1092,16 +1094,17 @@ static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
     }
     app->dirty = live->dirty;
     if (app->apply_btn) gtk_widget_set_sensitive(app->apply_btn, live->dirty);
-    app->suppress = 0;
+    app->suppress = saved_suppress;
 }
 
-static void on_ui_lang_changed(GtkComboBox *box, gpointer data) {
-    (void)box;
+static guint g_ui_lang_rebuild_id;
+
+static gboolean rebuild_ui_language(gpointer data) {
     PrefsApp *app = (PrefsApp *)data;
-    if (app->suppress) return;
+    g_ui_lang_rebuild_id = 0;
+    if (!app || !app->window) return G_SOURCE_REMOVE;
     LivePrefs live;
     stash_live_prefs(app, &live);
-    normalize_ui_language(combo_id(app->ui_lang), app->ui_lang_code, sizeof(app->ui_lang_code));
     gtk_window_set_title(GTK_WINDOW(app->window), prefs_t(app, "KeyKey — 偏好設定", "KeyKey — 偏好设置", "KeyKey — Preferences"));
     const char *tabs[][3] = {
         {"一般", "一般", "General"}, {"粵語", "粤语", "Cantonese"}, {"注音", "注音", "Phonetic"},
@@ -1129,6 +1132,8 @@ static void on_ui_lang_changed(GtkComboBox *box, gpointer data) {
             g_object_unref(app->excl_list);
             app->excl_list = NULL;
         }
+        app->preview_area = NULL;
+        app->font_size = NULL;
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_general(app), gtk_label_new(prefs_t(app, "一般", "一般", "General")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_cantonese(app), gtk_label_new(prefs_t(app, "粵語", "粤语", "Cantonese")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_phonetic(app), gtk_label_new(prefs_t(app, "注音", "注音", "Phonetic")));
@@ -1154,7 +1159,18 @@ static void on_ui_lang_changed(GtkComboBox *box, gpointer data) {
         app->dirty = live.dirty;
         if (app->apply_btn) gtk_widget_set_sensitive(app->apply_btn, live.dirty);
     }
-    if (live.dirty) mark_dirty(app);
+    mark_dirty(app);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_ui_lang_changed(GtkComboBox *box, gpointer data) {
+    (void)box;
+    PrefsApp *app = (PrefsApp *)data;
+    if (!app || app->suppress) return;
+    normalize_ui_language(combo_id(app->ui_lang), app->ui_lang_code, sizeof(app->ui_lang_code));
+    if (!g_ui_lang_rebuild_id) {
+        g_ui_lang_rebuild_id = g_idle_add(rebuild_ui_language, app);
+    }
 }
 
 static void fill_shortcut_combo(PrefsApp *app, GtkWidget *combo) {
@@ -1340,6 +1356,14 @@ static void fill_charset_combo(PrefsApp *app, GtkWidget *combo) {
 static int array_contains(char **vals, int n, const char *want) {
     for (int i = 0; i < n; i++) {
         if (vals[i] && !strcmp(vals[i], want)) return 1;
+    }
+    return 0;
+}
+
+static int module_suppressed(char **vals, int n, const char *want) {
+    if (!want) return 0;
+    for (int i = 0; i < n; i++) {
+        if (vals[i] && !strcasecmp(vals[i], want)) return 1;
     }
     return 0;
 }
@@ -1555,7 +1579,7 @@ static void load_all(PrefsApp *app) {
     int sup_n = 0;
     kk_linux_plist_get_array(g, "ModulesSuppressedFromUI", &sup, &sup_n);
     for (int i = 0; i < app->mod_count; i++) {
-        int enabled = !array_contains(sup, sup_n, app->mods[i].identifier);
+        int enabled = !module_suppressed(sup, sup_n, app->mods[i].identifier);
         if (app->mod_checks && app->mod_checks[i]) {
             gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->mod_checks[i]), enabled);
         }
@@ -2359,7 +2383,7 @@ static gboolean on_preview_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
 }
 
 static void refresh_preview(PrefsApp *app) {
-    if (!app->preview_area) return;
+    if (!app || !app->preview_area || !GTK_IS_WIDGET(app->preview_area)) return;
     int font = 14;
     if (app->font_size) font = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->font_size));
     if (font < 11) font = 11;
