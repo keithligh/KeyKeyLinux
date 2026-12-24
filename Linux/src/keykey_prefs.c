@@ -15,7 +15,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.0.72"
+#define KEYKEY_APP_VERSION "1.0.73"
 
 typedef struct {
     char name[128];
@@ -733,7 +733,7 @@ static void prefs_localize_mod_names(PrefsApp *app) {
                      prefs_t(app, "漢語拼音", "汉语拼音", "Hanyu Pinyin"));
         } else if (!strcmp(app->mods[i].identifier, "SmartMandarin")) {
             snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
-                     prefs_t(app, "智慧注音", "智慧注音", "Smart Phonetic"));
+                     prefs_t(app, "好打注音", "好打注音", "Smart Phonetic"));
         } else if (!strcmp(app->mods[i].identifier, "TraditionalMandarin")) {
             snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
                      prefs_t(app, "傳統注音", "传统注音", "Traditional Phonetic"));
