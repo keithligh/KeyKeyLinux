@@ -665,9 +665,12 @@ static void tab_icon_set_color(GtkWidget *widget, cairo_t *cr) {
     while (host && !GTK_IS_BUTTON(host)) {
         host = gtk_widget_get_parent(host);
     }
+    /* KeyKeyMac selected tabs keep primary label color; WhiteSur paints checked buttons white. */
     GtkStyleContext *ctx = gtk_widget_get_style_context(host ? host : widget);
     GdkRGBA color;
-    gtk_style_context_get_color(ctx, gtk_widget_get_state_flags(host ? host : widget), &color);
+    GtkStateFlags flags = gtk_widget_get_state_flags(host ? host : widget);
+    flags &= ~(GTK_STATE_FLAG_CHECKED | GTK_STATE_FLAG_ACTIVE | GTK_STATE_FLAG_SELECTED);
+    gtk_style_context_get_color(ctx, flags, &color);
     cairo_set_source_rgba(cr, color.red, color.green, color.blue, color.alpha);
 }
 
@@ -1076,6 +1079,8 @@ static void on_excl_restore(GtkButton *b, gpointer data);
 static void on_excl_manage(GtkButton *b, gpointer data);
 static void on_phrase_row(GtkTreeView *tv, GtkTreePath *path, GtkTreeViewColumn *col, gpointer data);
 static GtkWidget *scrolled(GtkWidget *child);
+static GtkWidget *bordered_list(GtkWidget *child);
+static gboolean reveal_pref_lists(gpointer data);
 static void on_assoc_mode_changed(GtkComboBox *box, gpointer data);
 static void on_sx_assoc_mode_changed(GtkComboBox *box, gpointer data);
 static void sync_generic_stroke_visibility(PrefsApp *app);
@@ -2146,8 +2151,17 @@ static int save_all(PrefsApp *app) {
 
     {
         const char *raw = gtk_entry_get_text(GTK_ENTRY(app->pinyin_sel));
-        const char *sel = (raw && strlen(raw) >= 4) ? raw : "123456789";
+        char trimmed[64];
+        snprintf(trimmed, sizeof(trimmed), "%s", raw ? raw : "");
+        g_strstrip(trimmed);
+        const char *sel = (strlen(trimmed) >= 4) ? trimmed : "123456789";
         kk_linux_plist_set(py, "CandidateSelectionKeys", sel);
+        if (strcmp(gtk_entry_get_text(GTK_ENTRY(app->pinyin_sel)), sel) != 0) {
+            int saved = app->suppress;
+            app->suppress = 1;
+            gtk_entry_set_text(GTK_ENTRY(app->pinyin_sel), sel);
+            app->suppress = saved;
+        }
     }
     kk_linux_plist_set(py, "UseOverrideTable", combo_id(app->pinyin_punct));
     kk_linux_plist_set(py, "UseCharactersSupportedByEncoding", combo_id(app->pinyin_charset));
@@ -3080,7 +3094,7 @@ static void on_excl_manage(GtkButton *b, gpointer data) {
     gtk_widget_set_halign(headline, GTK_ALIGN_START);
     mac_headline(headline);
     gtk_box_pack_start(GTK_BOX(content), headline, FALSE, FALSE, 0);
-    GtkWidget *excl_scroll = scrolled(app->excl_list);
+    GtkWidget *excl_scroll = bordered_list(app->excl_list);
     gtk_widget_set_size_request(excl_scroll, 440, 240);
     gtk_box_pack_start(GTK_BOX(content), excl_scroll, TRUE, TRUE, 0);
     gtk_widget_show_all(dialog);
@@ -3593,6 +3607,49 @@ static GtkWidget *scrolled(GtkWidget *child) {
     return sw;
 }
 
+static GtkWidget *bordered_list(GtkWidget *child) {
+    /* KeyKeyMac Preferences lists use SwiftUI .listStyle(.bordered).
+     * Keep the CSS border on a wrapper so GtkScrolledWindow allocation
+     * still shows the first selected row. */
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_name(box, "kk-bordered-list");
+    GtkWidget *sw = scrolled(child);
+    gtk_scrolled_window_set_shadow_type(GTK_SCROLLED_WINDOW(sw), GTK_SHADOW_NONE);
+    gtk_box_pack_start(GTK_BOX(box), sw, TRUE, TRUE, 0);
+    gtk_widget_set_vexpand(box, TRUE);
+    gtk_widget_set_hexpand(box, TRUE);
+    return box;
+}
+
+static void reveal_tree_selection(GtkWidget *view) {
+    if (!view || !GTK_IS_TREE_VIEW(view)) return;
+    if (!gtk_widget_get_realized(view) || !gtk_widget_get_mapped(view)) return;
+    GtkTreeSelection *sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(view));
+    GtkTreeModel *model = NULL;
+    GtkTreeIter iter;
+    GtkAdjustment *adj = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(view));
+    if (!gtk_tree_selection_get_selected(sel, &model, &iter)) {
+        if (adj) gtk_adjustment_set_value(adj, gtk_adjustment_get_lower(adj));
+        return;
+    }
+    GtkTreePath *path = gtk_tree_model_get_path(model, &iter);
+    if (path && gtk_tree_path_get_indices(path) && gtk_tree_path_get_indices(path)[0] == 0 && adj) {
+        gtk_adjustment_set_value(adj, gtk_adjustment_get_lower(adj));
+    } else if (path) {
+        gtk_tree_view_scroll_to_cell(GTK_TREE_VIEW(view), path, NULL, FALSE, 0.0, 0.0);
+    }
+    if (path) gtk_tree_path_free(path);
+}
+
+static gboolean reveal_pref_lists(gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    reveal_tree_selection(app->generic_list);
+    reveal_tree_selection(app->phrase_list);
+    reveal_tree_selection(app->snip_list);
+    reveal_tree_selection(app->excl_list);
+    return G_SOURCE_REMOVE;
+}
+
 static void expand_tree_column(GtkWidget *view, int index, int expand) {
     GtkTreeViewColumn *col = gtk_tree_view_get_column(GTK_TREE_VIEW(view), index);
     if (!col) return;
@@ -3996,7 +4053,7 @@ static GtkWidget *build_generic(PrefsApp *app) {
         expand_tree_column(app->generic_list, 1, FALSE);
     }
     g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->generic_list)), "changed", G_CALLBACK(on_generic_sel), app);
-    gtk_box_pack_start(GTK_BOX(left), scrolled(app->generic_list), TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(left), bordered_list(app->generic_list), TRUE, TRUE, 0);
     GtkWidget *btns = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     GtkWidget *imp = gtk_button_new_with_label(prefs_t(app, "匯入 .cin...", "导入 .cin...", "Import .cin..."));
     app->generic_rm = gtk_button_new_with_label(prefs_t(app, "移除", "移除", "Remove"));
@@ -4295,7 +4352,7 @@ static GtkWidget *build_phrases(PrefsApp *app) {
         expand_tree_column(app->phrase_list, 1, TRUE);
     }
     g_signal_connect(app->phrase_list, "row-activated", G_CALLBACK(on_phrase_row), app);
-    gtk_box_pack_start(GTK_BOX(box), scrolled(app->phrase_list), TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(box), bordered_list(app->phrase_list), TRUE, TRUE, 0);
     GtkWidget *add_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     app->phrase_text = gtk_entry_new();
@@ -4363,7 +4420,7 @@ static GtkWidget *build_snippets(PrefsApp *app) {
     expand_tree_column(app->snip_list, 1, FALSE);
     g_object_unref(store);
     g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_list)), "changed", G_CALLBACK(on_snip_sel), app);
-    gtk_box_pack_start(GTK_BOX(left), scrolled(app->snip_list), TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(left), bordered_list(app->snip_list), TRUE, TRUE, 0);
     GtkWidget *cat_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     app->snip_name = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->snip_name), prefs_t(app, "新增自訂分類...", "新增自定义分类...", "New category..."));
@@ -4391,7 +4448,7 @@ static GtkWidget *build_snippets(PrefsApp *app) {
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(app->snip_items), GTK_SELECTION_SINGLE);
     gtk_widget_set_hexpand(app->snip_items, TRUE);
     g_signal_connect(app->snip_items, "row-selected", G_CALLBACK(on_snip_item_sel), app);
-    gtk_box_pack_start(GTK_BOX(right), scrolled(app->snip_items), TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(right), bordered_list(app->snip_items), TRUE, TRUE, 0);
     app->snip_item = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->snip_item), prefs_t(app, "新增符號或罐頭訊息...", "新增符号或罐头讯息...", "New symbol or snippet..."));
     app->snip_add_item = gtk_button_new_with_label(prefs_t(app, "加入", "加入", "Add"));
@@ -4972,6 +5029,7 @@ static void on_notebook_switch(GtkNotebook *nb, GtkWidget *page, guint index, gp
     for (int i = 0; i < 9; i++) {
         if (!app->tab_btns[i]) continue;
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->tab_btns[i]), (int)index == i);
+        gtk_widget_queue_draw(app->tab_btns[i]);
     }
     app->tab_syncing = 0;
     if (!app->suppress) {
@@ -4979,6 +5037,7 @@ static void on_notebook_switch(GtkNotebook *nb, GtkWidget *page, guint index, gp
         else if ((int)index == 4) load_generic_pane(app);
         else if ((int)index == 5) refresh_sandbox_apply_bar(app);
     }
+    g_idle_add(reveal_pref_lists, app);
 }
 
 static GtkWidget *build_tab_bar(PrefsApp *app) {
@@ -5004,6 +5063,7 @@ static GtkWidget *build_tab_bar(PrefsApp *app) {
         gtk_widget_set_hexpand(btn, FALSE);
         gtk_widget_set_vexpand(btn, FALSE);
         gtk_widget_set_halign(btn, GTK_ALIGN_START);
+        gtk_button_set_relief(GTK_BUTTON(btn), GTK_RELIEF_NONE);
         gtk_widget_set_name(btn, "kk-tab");
         g_object_set_data(G_OBJECT(btn), "kk-tab", GINT_TO_POINTER(i));
         g_signal_connect(btn, "clicked", G_CALLBACK(on_tab_clicked), app);
@@ -5324,10 +5384,19 @@ int main(int argc, char **argv) {
             "#kk-save-error { color: #c0392b; font-size: smaller; }"
             "#kk-save-banner { background-color: rgba(192, 57, 43, 0.08); padding: 6px 14px; }"
             "#kk-sandbox-info { color: #e67e22; font-size: 13pt; }"
-            "#kk-tab { min-width: 74px; min-height: 46px; padding: 1px 4px; }"
-            "#kk-tab label { font-size: 11pt; }"
+            "#kk-tab, #kk-tab:hover, #kk-tab:active, #kk-tab:checked {"
+            "  min-width: 74px; min-height: 46px; padding: 1px 4px;"
+            "  background-image: none; border: none; box-shadow: none;"
+            "  color: @theme_fg_color;"
+            "}"
+            "#kk-tab label, #kk-tab:hover label, #kk-tab:checked label { font-size: 11pt; color: @theme_fg_color; }"
             "#kk-tab:checked { background-color: rgba(53, 132, 228, 0.18); border-radius: 7px; }"
-            "#kk-tab:checked label { font-weight: 600; font-size: 11pt; }"
+            "#kk-tab:checked label { font-weight: 600; font-size: 11pt; color: @theme_fg_color; }"
+            "#kk-bordered-list {"
+            "  border: 1px solid rgba(60, 60, 67, 0.22);"
+            "  border-radius: 6px;"
+            "  background-color: @theme_base_color;"
+            "}"
             "#kk-seg-left, #kk-seg-right { border-radius: 0; min-height: 28px; padding: 4px 12px; }"
             "#kk-seg-left { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }"
             "#kk-seg-right { border-top-right-radius: 6px; border-bottom-right-radius: 6px; margin-left: -1px; }"
@@ -5448,6 +5517,7 @@ int main(int argc, char **argv) {
         gtk_notebook_set_current_page(GTK_NOTEBOOK(app.notebook), tab_index_for_name(open_tab));
     }
     on_notebook_switch(GTK_NOTEBOOK(app.notebook), NULL, (guint)gtk_notebook_get_current_page(GTK_NOTEBOOK(app.notebook)), &app);
+    g_idle_add(reveal_pref_lists, &app);
     if (check_update) {
         on_check_update(NULL, &app);
     }
