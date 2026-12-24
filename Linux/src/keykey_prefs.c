@@ -5317,6 +5317,35 @@ int main(int argc, char **argv) {
     if (!g_getenv("GTK_IM_MODULE")) g_setenv("GTK_IM_MODULE", "ibus", FALSE);
     if (!g_getenv("XMODIFIERS")) g_setenv("XMODIFIERS", "@im=ibus", FALSE);
     gtk_init(&argc, &argv);
+    /* GtkEntry caches placeholder layout on first size request, so install CSS first. */
+    {
+        GtkCssProvider *css = gtk_css_provider_new();
+        gtk_css_provider_load_from_data(css,
+            "#kk-save-error { color: #c0392b; font-size: smaller; }"
+            "#kk-save-banner { background-color: rgba(192, 57, 43, 0.08); padding: 6px 14px; }"
+            "#kk-sandbox-info { color: #e67e22; font-size: 13pt; }"
+            "#kk-tab { min-width: 74px; min-height: 46px; padding: 1px 4px; }"
+            "#kk-tab label { font-size: 11pt; }"
+            "#kk-tab:checked { background-color: rgba(53, 132, 228, 0.18); border-radius: 7px; }"
+            "#kk-tab:checked label { font-weight: 600; font-size: 11pt; }"
+            "#kk-seg-left, #kk-seg-right { border-radius: 0; min-height: 28px; padding: 4px 12px; }"
+            "#kk-seg-left { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }"
+            "#kk-seg-right { border-top-right-radius: 6px; border-bottom-right-radius: 6px; margin-left: -1px; }"
+            "#kk-seg-left:checked, #kk-seg-right:checked { background-image: none; background-color: #3584e4; color: #ffffff; border-color: #2f74c8; }"
+            "#kk-seg-left:checked label, #kk-seg-right:checked label { color: #ffffff; }"
+            "#kk-mac-w44 { min-width: 44px; }"
+            "#kk-mac-w96 { min-width: 96px; }"
+            "#kk-mac-w160 { min-width: 160px; }"
+            "#kk-mac-w240 { min-width: 240px; }"
+            "#kk-mac-w340 { min-width: 340px; }"
+            /* KeyKeyMac placeholders use secondary gray, not theme warning orange. */
+            "@define-color placeholder_text_color rgba(60, 60, 67, 0.55);",
+            -1, NULL);
+        gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
+                                                 GTK_STYLE_PROVIDER(css),
+                                                 GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        g_object_unref(css);
+    }
     PrefsApp app;
     memset(&app, 0, sizeof(app));
     if (kk_linux_session_open(&app.sess, NULL, NULL) != 0) return 1;
@@ -5366,38 +5395,6 @@ int main(int argc, char **argv) {
     app.error_banner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_set_name(app.error_banner, "kk-save-banner");
     gtk_widget_hide(app.error_banner);
-    {
-        GtkCssProvider *css = gtk_css_provider_new();
-        gtk_css_provider_load_from_data(css,
-            "#kk-save-error { color: #c0392b; font-size: smaller; }"
-            "#kk-save-banner { background-color: rgba(192, 57, 43, 0.08); padding: 6px 14px; }"
-            "#kk-sandbox-info { color: #e67e22; font-size: 13pt; }"
-            "#kk-tab { min-width: 74px; min-height: 46px; padding: 1px 4px; }"
-            "#kk-tab label { font-size: 11pt; }"
-            "#kk-tab:checked { background-color: rgba(53, 132, 228, 0.18); border-radius: 7px; }"
-            "#kk-tab:checked label { font-weight: 600; font-size: 11pt; }"
-            "#kk-seg-left, #kk-seg-right { border-radius: 0; min-height: 28px; padding: 4px 12px; }"
-            "#kk-seg-left { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }"
-            "#kk-seg-right { border-top-right-radius: 6px; border-bottom-right-radius: 6px; margin-left: -1px; }"
-            "#kk-seg-left:checked, #kk-seg-right:checked { background-image: none; background-color: #3584e4; color: #ffffff; border-color: #2f74c8; }"
-            "#kk-seg-left:checked label, #kk-seg-right:checked label { color: #ffffff; }"
-            "#kk-mac-w44 { min-width: 44px; }"
-            "#kk-mac-w96 { min-width: 96px; }"
-            "#kk-mac-w160 { min-width: 160px; }"
-            "#kk-mac-w240 { min-width: 240px; }"
-            "#kk-mac-w340 { min-width: 340px; }",
-            -1, NULL);
-        gtk_style_context_add_provider(gtk_widget_get_style_context(app.error),
-                                       GTK_STYLE_PROVIDER(css),
-                                       GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-        gtk_style_context_add_provider(gtk_widget_get_style_context(app.error_banner),
-                                       GTK_STYLE_PROVIDER(css),
-                                       GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-        gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
-                                                 GTK_STYLE_PROVIDER(css),
-                                                 GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-        g_object_unref(css);
-    }
     gtk_box_pack_start(GTK_BOX(app.error_banner), gtk_label_new("⚠"), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app.error_banner), app.error, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(root), app.error_banner, FALSE, FALSE, 0);
