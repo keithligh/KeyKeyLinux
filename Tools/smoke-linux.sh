@@ -52,6 +52,11 @@ echo "$UX" | grep -q "symbol_panel=1" || fail "symbol panel missing from UX cont
 echo "$UX" | grep -q "punctuation_keyboard=1" || fail "punctuation keyboard missing from UX contract"
 echo "$UX" | grep -q "ssot=KeyKeyMac" || fail "UX SSOT is not KeyKeyMac"
 
+grep -q 'Name\[zh_CN\]=KeyKey 偏好设置' "$ROOT_DIR/Linux/data/keykey-preferences.desktop" || fail "Preferences desktop entry is missing Simplified Chinese"
+grep -q 'Name\[zh_CN\]=开始使用 KeyKey' "$ROOT_DIR/Linux/data/keykey-setup.desktop" || fail "Setup desktop entry is missing Simplified Chinese"
+grep -q 'Name\[zh_CN\]=KeyKey 打字练习' "$ROOT_DIR/Linux/data/keykey-pad.desktop" || fail "Typing pad desktop entry is missing Simplified Chinese"
+grep -q 'xml:lang="zh_CN"' "$ROOT_DIR/Linux/data/keykey-cin.xml" || fail ".cin MIME comment is missing Simplified Chinese"
+
 assoc_ok="$(mktemp /tmp/keykey-assoc-ok-XXXX)"
 assoc_bad="$(mktemp /tmp/keykey-assoc-bad-XXXX)"
 printf '唔 該,該晒\n傾 偈\n' > "$assoc_ok"

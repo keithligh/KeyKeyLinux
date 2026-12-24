@@ -2,7 +2,12 @@
 Type=Application
 Name=Start KeyKey
 Name[zh_HK]=開始使用 KeyKey
+Name[zh_TW]=開始使用 KeyKey
+Name[zh_CN]=开始使用 KeyKey
 Comment=Finish KeyKey setup after installation
+Comment[zh_HK]=安裝完成後繼續設定 KeyKey
+Comment[zh_TW]=安裝完成後繼續設定 KeyKey
+Comment[zh_CN]=安装完成后继续设置 KeyKey
 Exec=keykey-setup --first-run
 Icon=keykey
 Terminal=false

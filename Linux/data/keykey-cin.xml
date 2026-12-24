@@ -3,6 +3,8 @@
   <mime-type type="text/x-cin">
     <comment>Chinese input method table</comment>
     <comment xml:lang="zh_HK">中文輸入法碼表</comment>
+    <comment xml:lang="zh_TW">中文輸入法碼表</comment>
+    <comment xml:lang="zh_CN">中文输入法码表</comment>
     <glob pattern="*.cin"/>
     <glob pattern="*.CIN"/>
   </mime-type>
