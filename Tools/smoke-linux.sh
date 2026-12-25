@@ -63,6 +63,9 @@ echo "$UX" | grep -q "^symbol_window_title=${want_symbol_title}$" || fail "symbo
 echo "$UX" | grep -q "^punctuation_window_title=${want_punct_title}$" || fail "punctuation keyboard title is not the KeyKeyMac window title: $UX"
 echo "$UX" | grep -q "^im.SmartCantonese=" || fail "dump-ux did not emit localized SmartCantonese"
 grep -q 'kk-about-github' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "About GitHub link is not the KeyKeyMac leading caption link"
+grep -q 'gtk_label_set_single_line_mode' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences tab titles can wrap unlike KeyKeyMac lineLimit(1)"
+grep -q '#kk-tab label.*font-size: 11pt' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences tab titles are not the KeyKeyMac 11 pt size"
+grep -q '僅傳統 Big5 字集（預設）' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Character-set picker is missing the KeyKeyMac Traditional Big5 default label"
 grep -q '跟隨 Ubuntu 系統主題' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Appearance Auto theme still names macOS instead of Ubuntu"
 grep -q '橫式候選窗 (現代 Ubuntu)' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Appearance horizontal candidate label still names macOS instead of Ubuntu"
 if grep -n 'macOS' "$ROOT_DIR/Linux/src/keykey_prefs.c" | grep -v 'KeyKeyMac'; then

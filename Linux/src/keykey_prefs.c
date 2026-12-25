@@ -1665,13 +1665,18 @@ static void load_color(PrefsApp *app, GtkWidget *preset, GtkWidget *entry, const
     apply_color_button(app, (GtkWidget *)g_object_get_data(G_OBJECT(preset), "kk-color"), norm);
 }
 
-static void fill_charset_combo_ex(PrefsApp *app, GtkWidget *combo, int unicode_default) {
-    const char *hkscs = unicode_default
-        ? prefs_t(app, "常用字集（Big5 + 香港 HKSCS，隱藏生僻字）", "常用字符集（Big5 + 香港 HKSCS，隐藏生僻字）", "Big5 + Hong Kong HKSCS (Hide Rare Ext-A/B+)")
-        : prefs_t(app, "常用字集（Big5 + 香港 HKSCS，隱藏生僻字，預設）", "常用字符集（Big5 + 香港 HKSCS，隐藏生僻字，默认）", "Big5 + Hong Kong HKSCS (Hide Rare Ext-A/B+, Default)");
+static void fill_charset_combo_ex(PrefsApp *app, GtkWidget *combo, const char *default_key) {
+    int unicode_default = default_key && !default_key[0];
+    int big5_default = default_key && !strcmp(default_key, "BIG-5");
+    const char *hkscs = (!unicode_default && !big5_default)
+        ? prefs_t(app, "常用字集（Big5 + 香港 HKSCS，隱藏生僻字，預設）", "常用字符集（Big5 + 香港 HKSCS，隐藏生僻字，默认）", "Big5 + Hong Kong HKSCS (Hide Rare Ext-A/B+, Default)")
+        : prefs_t(app, "常用字集（Big5 + 香港 HKSCS，隱藏生僻字）", "常用字符集（Big5 + 香港 HKSCS，隐藏生僻字）", "Big5 + Hong Kong HKSCS (Hide Rare Ext-A/B+)");
     const char *all = unicode_default
         ? prefs_t(app, "全部 Unicode 字元（預設）", "全部 Unicode 字符（默认）", "All Unicode Characters (Default)")
         : prefs_t(app, "全部 Unicode 字元", "全部 Unicode 字符", "All Unicode Characters");
+    const char *big5 = big5_default
+        ? prefs_t(app, "僅傳統 Big5 字集（預設）", "仅传统 Big5 字符集（默认）", "Traditional Big5 Only (Default)")
+        : prefs_t(app, "僅傳統 Big5 字集", "仅传统 Big5 字符集", "Traditional Big5 Only");
     if (unicode_default) {
         gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "", all);
         gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "BIG5-HKSCS", hkscs);
@@ -1679,11 +1684,11 @@ static void fill_charset_combo_ex(PrefsApp *app, GtkWidget *combo, int unicode_d
         gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "BIG5-HKSCS", hkscs);
         gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "", all);
     }
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "BIG-5", prefs_t(app, "僅傳統 Big5 字集", "仅传统 Big5 字符集", "Traditional Big5 Only"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "BIG-5", big5);
 }
 
 static void fill_charset_combo(PrefsApp *app, GtkWidget *combo) {
-    fill_charset_combo_ex(app, combo, 0);
+    fill_charset_combo_ex(app, combo, "BIG5-HKSCS");
 }
 
 static int array_contains(char **vals, int n, const char *want) {
@@ -4018,7 +4023,7 @@ static GtkWidget *build_phonetic(PrefsApp *app) {
     labeled_row(py_grid, 0, prefs_t(app, "選字鍵：", "选字键：", "Selection Keys:"), mac_lock_box(app->pinyin_sel, 160));
     app->pinyin_punct = combo(app); fill_punct_combo(app, app->pinyin_punct);
     labeled_row(py_grid, 1, prefs_t(app, "標點符號寬度：", "标点符号宽度：", "Punctuation Style:"), app->pinyin_punct);
-    app->pinyin_charset = combo(app); fill_charset_combo_ex(app, app->pinyin_charset, 1);
+    app->pinyin_charset = combo(app); fill_charset_combo_ex(app, app->pinyin_charset, "");
     labeled_row(py_grid, 2, prefs_t(app, "輸出字元集範圍：", "输出字符集范围：", "Character Set:"), app->pinyin_charset);
     gtk_box_pack_start(GTK_BOX(pinyin), py_grid, FALSE, FALSE, 0);
     app->pinyin_tones = check(prefs_t(app,
@@ -5226,8 +5231,13 @@ static GtkWidget *build_tab_bar(PrefsApp *app) {
         GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
         GtkWidget *icon = tab_icon(i);
         GtkWidget *label = gtk_label_new(prefs_t(app, tabs[i][0], tabs[i][1], tabs[i][2]));
+        /* KeyKeyMac tab titles use lineLimit(1); chips grow past 74 px instead of wrapping. */
         gtk_label_set_line_wrap(GTK_LABEL(label), FALSE);
+        gtk_label_set_lines(GTK_LABEL(label), 1);
+        gtk_label_set_single_line_mode(GTK_LABEL(label), TRUE);
         gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_NONE);
+        gtk_label_set_width_chars(GTK_LABEL(label), -1);
+        gtk_label_set_max_width_chars(GTK_LABEL(label), -1);
         gtk_box_pack_start(GTK_BOX(inner), icon, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(inner), label, FALSE, FALSE, 0);
         gtk_container_add(GTK_CONTAINER(btn), inner);
