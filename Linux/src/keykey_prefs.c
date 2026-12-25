@@ -5941,6 +5941,11 @@ int main(int argc, char **argv) {
     int sync_selftest = 0;
     int exit_code = 0;
     for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
+            printf("Usage: keykey-preferences [--tab NAME] [--import-cin FILE] [--dump-ux]\n"
+                   "       keykey-preferences --prefs-sync-selftest\n");
+            return 0;
+        }
         if (!strcmp(argv[i], "--dump-ux")) return dump_ux();
         if (!strcmp(argv[i], "--prefs-sync-selftest")) sync_selftest = 1;
         if (!strcmp(argv[i], "--tab") && i + 1 < argc) open_tab = argv[++i];

@@ -8,7 +8,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 
 | Feature | Shared KeyKey | Ubuntu Linux |
 | :--- | :---: | :--- |
-| Smart Cantonese (`智慧粵語`, badge `粵`) | yes | present, engine: a fresh profile follows the KeyKeyMac system locale, so `zh-CN` starts with simplified names until Preferences saves `UiLanguage` |
+| Smart Cantonese (`智慧粵語`, badge `粵`) | yes | present, engine: a fresh profile follows the Ubuntu system locale, so `zh-CN` starts with simplified names until Preferences saves `UiLanguage` |
 | NewYale default, then Yale, Sidney Lau, EduHK, Jyutping last | yes | present, Cantonese prefs |
 | RelaxHK (`鬆馳耶魯`, `鬆`) | yes | present, engine |
 | NewYale table (`新耶魯`, `耶`) | yes | present, engine |
@@ -16,8 +16,8 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | Quick 3 / Cangjie 3 | yes | present, engine |
 | 5-Stroke (`筆`): `hspnz`, `wsadz`, `jklui`, G6 numpad, UIOJKL | yes | present |
 | Hanyu Pinyin (`漢語拼音`, badge `拼`) | yes | present: orthodox full-syllable input, `v` for `ü`, Tab tone cycle, HK education glyphs |
-| Smart Phonetic / Traditional Phonetic (`注`) | yes | present |
-| Custom `.cin` import UTF-8 / UTF-16 / Big5 | yes | present: Preferences import and `.cin` open-with validate and write normalized UTF-8, matching Mac CinHelper |
+| Smart Phonetic / Traditional Phonetic (`注`) | yes | present: Smart Phonetic `su3` + Space commits `你`; Traditional Phonetic `su3` + Enter commits `你` |
+| Custom `.cin` import UTF-8 / UTF-16 / Big5 | yes | present: Preferences import and `.cin` open-with validate and write normalized UTF-8 |
 | Unlimited user tables, HKSCS Plane-2 | yes | present, engine; the `.deb` depends on `fonts-hanazono` so Plane-2 candidates render |
 
 ## 2. Everyday typing behavior
@@ -27,21 +27,21 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | Switch OS input source to KeyKey | Ctrl+Space / Globe | platform: Super+Space |
 | Shift tap Chinese/English, 300 ms, opt-in, off by default | yes | present: flushes residue while composing, clears associated candidates without extra commit, and ignores Shift chords with Ctrl/Alt/Super |
 | Caps Lock Chinese/English, opt-in | yes | present: Caps Lock key flushes residue and follows lock state |
-| Cycle enabled methods | Ctrl+\ | present: Ctrl/Alt shortcuts follow the KeyKeyMac hardware key, including raw evdev IBus keycodes |
+| Cycle enabled methods | Ctrl+\ | present: Ctrl/Alt shortcuts follow the hardware key, including raw evdev IBus keycodes; cycling while composing or while associated phrases are open clears the candidate panel |
 | Half / full width | Shift+Space | present: associated-phrase panels dismiss; mid-composition stays a no-op and keeps the live candidate snapshot |
 | Direct candidate select | 1–9, 0 | present |
 | Space commits first/highlighted or pages | Cantonese prefs | present: IBus Space commits even when the backend reports raw evdev keycodes |
-| Inline Cantonese phrase save | Ctrl+2..6 or Shift+arrows + Enter | present if engine receives the key |
+| Inline Cantonese phrase save | Ctrl+2..6 or Shift+arrows + Enter | present |
 | Manual syllable split | Tab | present: Hanyu Pinyin Tab cycles tones, and Tab/Return/Esc/arrows keep their key identity when IBus sends hardware keycodes |
 | Symbol picker | Ctrl+Opt+. | present: Ctrl+Alt+., including evdev keycodes and transformed Ctrl/Alt keyvals |
-| Punctuation keyboard | Ctrl+Opt+, | present: Ctrl+Alt+, and the Mac 4×13 map |
-| Traditional/Simplified toggle | Ctrl+Opt+S, opt-in | present: Ctrl+Alt+S dismisses associated phrases before switching, matching KeyKeyMac |
+| Punctuation keyboard | Ctrl+Opt+, | present: Ctrl+Alt+, and the 4×13 map |
+| Traditional/Simplified toggle | Ctrl+Opt+S, opt-in | present: Ctrl+Alt+S dismisses associated phrases before switching |
 | Repeat last commit | Ctrl+Opt+G, opt-in, idle only | present: Ctrl+Alt+G |
-| Inline evaluator | Ctrl+9 | present if engine receives the key |
+| Inline evaluator | Ctrl+9 | present: Ctrl+9 `1+2` + Space commits `3` |
 | One-Key menu | `` ` ``, opt-in | present |
 | Associated phrases after commit | Shift+1..9 | present, engine: opening symbols, punctuation, or the simplified toggle dismisses the associated-phrase panel |
 | Reverse lookup tooltip, 10 s | after commit | present: 10 s hold, next key, and click dismiss |
-| Flush residue on focus loss / IM cycle / mode toggle | yes | present: clicking away or Alt-Tab stages Mac residue in the departing client so Pinyin `dao` commits `倒` and `xianggang` commits `香港`, while Cantonese `唔該` still commits as marked text. While the pointer is outside the field and the field is still focused, a reading cover keeps the live Mac reading visible until the pointer returns or focus leaves. IBus reset commits residue the same way as Mac `commitComposition`; IBus disable also deactivates the session and flushes learned phrases, matching Mac `deactivateServer`. |
+| Flush residue on focus loss / IM cycle / mode toggle | yes | present: clicking away or Alt-Tab stages residue in the departing client so Pinyin `dao` commits `倒` and `xianggang` commits `香港`, while Cantonese `唔該` still commits as marked text. While the pointer is outside the field and the field is still focused, a reading cover keeps the live reading visible until the pointer returns or focus leaves. IBus reset commits residue; IBus disable also deactivates the session and flushes learned phrases. |
 | Command shortcuts pass through | yes | platform: Super shortcuts pass through |
 | Caps Lock case inversion while locked | yes | present |
 
@@ -49,14 +49,14 @@ Status values: `present`, `partial`, `missing`, `platform`.
 
 | Window | Shared KeyKey | Ubuntu Linux |
 | :--- | :--- | :--- |
-| Floating bar | IM name, 中/英, 半/全, 繁/簡, symbols, keyboard, gear menu, drag, saved `FloatingBarPosX/Y`, hide 中/英 when Caps Lock drives mode, mini mode shows the Mac method badge and keeps 半/全 | present |
+| Floating bar | IM name, 中/英, 半/全, 繁/簡, symbols, keyboard, gear menu, drag, saved `FloatingBarPosX/Y`, hide 中/英 when Caps Lock drives mode, mini mode shows the method badge and keeps 半/全 | present |
 | Candidate panel | vertical/horizontal, header preedit, paging, click select, `⇧1`–`⇧9`, `␣`, OneKey masked `·` keys, locked vs live highlight, clamp to monitor, candidate font 11–32 with key font 10–28 and header font 11–28 | present: Cairo-drawn panel walks UTF-8 selection keys and draws every candidate on the current page, including pages longer than 32 |
 | Inline preedit | single underline, double underline for highlight and reading ranges; highlight uses the same candidate highlight color, including Classic purple and a custom highlight | present |
 | Floating input buffer | used when `ShouldUseFloatingInputBuffer`; font `max(13, min(32, candidateFontSize))` | present: drawn text, underline, and caret |
-| Reverse-lookup tooltip | 10 s, dismiss on next key or click; font `max(12, min(22, candidateFontSize - 1))` | present: floating-bar 中/英, 半/全, and 繁/簡 clicks keep the tooltip, matching Mac |
-| Mode toast | 750 ms, only if `ShouldUseNotifyWindow` | present: shown only while a text field is focused, matching Mac |
-| Symbol table | 380×270, category popup, 8-column 38×32 grid or 26 px list, last page remembered | present: closing and reopening restores the last category; Escape stays with the engine and leaves the table open, matching KeyKeyMac |
-| Punctuation keyboard | 576×184, Mac 4×13 QWERTY map from `PunctuationKeyboardPanel.swift` | present |
+| Reverse-lookup tooltip | 10 s, dismiss on next key or click; font `max(12, min(22, candidateFontSize - 1))` | present: floating-bar 中/英, 半/全, and 繁/簡 clicks keep the tooltip |
+| Mode toast | 750 ms, only if `ShouldUseNotifyWindow` | present: shown only while a text field is focused |
+| Symbol table | 380×270, category popup, 8-column 38×32 grid or 26 px list, last page remembered | present: closing and reopening restores the last category; Escape stays with the engine and leaves the table open |
+| Punctuation keyboard | 576×184, 4×13 QWERTY map | present |
 | Gear menu | methods, mode, width, simplified, symbols, keyboard, reverse lookup, floating bar, updates, preferences | present: idle menu omits mode, width, symbols, keyboard, and reverse lookup when no text field is focused |
 
 ## 4. Preferences: nine tabs
@@ -64,7 +64,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 ### General
 Enabled modules, primary IM, initial mode, UI language (`zh-HK` / `zh-CN` / `en`), OpenCC simplified output, associated phrases, associated-phrase mode (`Cantonese` / `Written`), custom associated-phrase import/reset with 4 MiB parser and head/tail counts, reverse lookup including custom `.cin`, Shift/Caps/Ctrl+\, Traditional/Simplified shortcut, repeat-last shortcut, One-Key `` ` ``.
 
-Ubuntu: present. Primary IM lists only enabled methods, refuses unchecking the last method, and uses the Mac Preferences names, including `好打注音` / `Smart Phonetic` and English CinHelper names such as `NewYale Cantonese (新耶魯)` and `RelaxHK Cantonese (鬆馳耶魯)`. Custom `.cin` names follow the Mac CinHelper language chain as soon as the UI language changes, including `示範` / `示范` / `Demo`. Shift, Caps Lock, and `CommitRawAsciiOnShiftToggle` use the Mac labels and 3-way coordination. Custom associated-phrase import has no 4096-head cap, matching Mac. Changing the UI language keeps module checkboxes and other drafts, marks Apply dirty, and saves on OK, matching Mac.
+Ubuntu: present. Primary IM lists only enabled methods, refuses unchecking the last method, and uses the Preferences names, including `好打注音` / `Smart Phonetic` and English table names such as `NewYale Cantonese (新耶魯)` and `RelaxHK Cantonese (鬆馳耶魯)`. Custom `.cin` names follow the UI language as soon as it changes, including `示範` / `示范` / `Demo`. Shift, Caps Lock, and `CommitRawAsciiOnShiftToggle` use the shared labels and 3-way coordination. Custom associated-phrase import has no 4096-head cap. Changing the UI language keeps module checkboxes and other drafts, marks Apply dirty, and saves on OK. A clean window reloads when the live input method changes, and Apply keeps that live method unless the user picked another one.
 
 ### Cantonese
 Scheme order with Jyutping last, extra fuzzy lazy sounds, initial abbreviations, mixed abbreviations, numeric tones, space behavior, selection keys, buffer size, punctuation style, dynamic frequency, Esc clears, Shift uppercase, move cursor after selection.
@@ -74,39 +74,39 @@ Ubuntu: present.
 ### Pinyin / Phonetic
 Hanyu Pinyin selection keys, punctuation, character set defaulting to all Unicode, numeric tones, dynamic frequency, Esc, Shift uppercase. Smart and Traditional layouts (Standard, ETen, Hsu, ETen26, HanyuPinyin), selection keys, buffer size, space shows candidates, Esc, Shift uppercase, move cursor, Bopomofo correction, Traditional non-Big5.
 
-Ubuntu: present. The tab title is the Mac `拼音／注音` / `Pinyin / Phonetic` label.
+Ubuntu: present. The tab title is `拼音／注音` / `Pinyin / Phonetic`.
 
 ### Cangjie / Quick
-Generation 3 vs 5, commit at max, dynamic frequency, compose while typing, clear on error, wildcards, Shift uppercase, punctuation, character set, Quick space-as-first. Compose-while-typing and clear-on-error stay independent, matching KeyKeyMac.
+Generation 3 vs 5, commit at max, dynamic frequency, compose while typing, clear on error, wildcards, Shift uppercase, punctuation, character set, Quick space-as-first. Compose-while-typing and clear-on-error stay independent.
 
-Ubuntu: present. Generation uses a joined segmented control matching the Mac picker. The wildcard toggle follows `MatchZeroOrMoreChar`, matching Mac. Generation defaults to 3 unless the primary method is Cangjie 5 or Quick 5 HK. Cangjie dynamic frequency defaults off when the plist key is missing. Switching generation, Generic table, or the Cangjie/Generic tabs keeps unstaged edits until Apply or Cancel. Cangjie/Quick edits stay in sync with the same table on the Generic tab, matching KeyKeyMac.
+Ubuntu: present. Generation uses a joined segmented control. The wildcard toggle follows `MatchZeroOrMoreChar`. Generation defaults to 3 unless the primary method is Cangjie 5 or Quick 5 HK. Cangjie dynamic frequency defaults off when the plist key is missing. Switching generation, Generic table, or the Cangjie/Generic tabs keeps unstaged edits until Apply or Cancel. Cangjie/Quick edits stay in sync with the same table on the Generic tab.
 
 ### Generic
 Module list, import/remove `.cin`, max radical length, punctuation, typing flags, wildcards, 5-Stroke UIOJKL and numpad.
 
-Ubuntu: present. `.cin` open-with is registered. Built-in tables have no `內建` badge, custom tables show a muted `自訂` badge, and `移除` is disabled for built-in tables. Preferences, the gear menu, and reverse lookup list every installed custom table, matching Mac unlimited user tables. Custom table remove and default seeding resolve the installed filename, including hyphenated names such as `custom-juFE.cin`. The Generic left pane is the Mac 220 px width, and custom tables follow the Mac case-insensitive filename order. Built-in names follow Mac CinHelper, including English `RelaxHK Cantonese (鬆馳耶魯)` and `NewYale Cantonese (新耶魯)`. Custom names follow the same CinHelper language chain as Mac. RelaxHK and NewYale show the Mac built-in subtitle. Import errors appear under the Import/Remove row. Selection-key and wildcard fields use the Mac placeholders. Language changes keep the selected table and hide the 5-Stroke pane unless `五筆畫` is selected. Importing a `.cin` selects the new table. Missing Generic plist keys use the KeyKeyMac module defaults, including NewYale max length 12 with compose-while-typing on, Quick 5 max length 2 with empty wildcards, and 5-Stroke max length 24. 5-Stroke help maps the Mac `macOS jklui` keymap name to `Ubuntu jklui`.
+Ubuntu: present. `.cin` open-with is registered. Built-in tables have no `內建` badge, custom tables show a muted `自訂` badge, and `移除` is disabled for built-in tables. Preferences, the gear menu, and reverse lookup list every installed custom table. Custom table remove and default seeding resolve the installed filename, including hyphenated names such as `custom-juFE.cin`. The Generic left pane is 220 px wide, and custom tables follow case-insensitive filename order. Built-in names include English `RelaxHK Cantonese (鬆馳耶魯)` and `NewYale Cantonese (新耶魯)`. Custom names follow the same language chain. RelaxHK and NewYale show the built-in subtitle. Import errors appear under the Import/Remove row. Selection-key and wildcard fields use the shared placeholders. Language changes keep the selected table and hide the 5-Stroke pane unless `五筆畫` is selected. Importing a `.cin` selects the new table. Missing Generic plist keys use the module defaults, including NewYale max length 12 with compose-while-typing on, Quick 5 max length 2 with empty wildcards, and 5-Stroke max length 24. 5-Stroke help uses the `Ubuntu jklui` keymap name.
 
 ### Appearance
 Orientation, theme Auto/Light/Dark/Classic, font size 10–32, named color presets plus hex, live candidate preview, floating bar, transparent bar, floating buffer, punctuation follows cursor, 750 ms toast, error sound, live typing sandbox.
 
-Ubuntu: present. Orientation uses a joined segmented control matching the Mac picker. Candidate font size is clamped to the Mac `11...32` range. The vertical live preview highlight row uses the Mac `max(180, fontSize * 7.5)` width. Appearance copy maps Mac platform names to Ubuntu: `跟隨 Ubuntu 系統主題` and `橫式候選窗 (現代 Ubuntu)`. The sandbox is a normal text field, matching the Mac `TextField`. When settings are dirty, the Mac Apply Now bar appears above the sandbox with the orange info icon. When KeyKey is the active IBus input source, typing goes through KeyKey: the sandbox committed `唔該` from `mgoi`. Apply normalizes candidate colors and removes legacy `BackgroundColor` / `TextColor`, matching Mac. A custom highlight, background, or text hex updates the preset combo to the Mac `自訂 (#RRGGBB)` row. Apply writes the Mac canonical color value back into the hex field. Choosing `跟隨主題預設` clears the hex field and restores the theme fallback swatch, matching Mac. Changing the UI language keeps the sandbox text, matching Mac. Apply while a composition is open refreshes the candidate panel, floating buffer, and inline preedit.
+Ubuntu: present. Orientation uses a joined segmented control. Candidate font size is clamped to `11...32`. The vertical live preview highlight row uses `max(180, fontSize * 7.5)` width. Appearance copy uses Ubuntu names: `跟隨 Ubuntu 系統主題` and `橫式候選窗 (現代 Ubuntu)`. The sandbox is a normal text field. When settings are dirty, the Apply Now bar appears above the sandbox with the orange info icon. When KeyKey is the active IBus input source, typing goes through KeyKey: the sandbox committed `唔該` from `mgoi`. Apply normalizes candidate colors and removes legacy `BackgroundColor` / `TextColor`. A custom highlight, background, or text hex updates the preset combo to the `自訂 (#RRGGBB)` row. Apply writes the canonical color value back into the hex field. Choosing `跟隨主題預設` clears the hex field and restores the theme fallback swatch. Changing the UI language keeps the sandbox text. Apply while a composition is open refreshes the candidate panel, floating buffer, and inline preedit.
 
 ### Phrases
 Filter, Cantonese/Pinyin/Phonetic reading mode, autofill from lexicon (`@CANTO_SCHEME:scheme:char` in Cantonese mode, `@PINYIN:char` in Pinyin mode), add with scheme-prefix or `pinyin:` normalization, reject retired `粵簡:` / `ca:`, edit selected reading, delete, import, export, exclusions restore.
 
-Ubuntu: present. Phrase names use medium weight and readings use secondary color, matching Mac. The reading-mode combo is the Mac 240 px width and includes `漢語拼音`. Reading mode defaults from the primary input method, and the Cantonese label tracks the current romanization scheme. The edit sheet shows the Mac headline `編輯詞彙讀音：` plus the phrase above the reading field, and the reading placeholder keeps the Mac `拼:` prefix. Gear-menu reverse lookup maps `漢語拼音` to `ReverseLookup-Mandarin-bpmf-cin-HanyuPinyin`, so committing `香港` shows `xiāng · gǎng`. The exclusions sheet shows the Mac headline `已排除的候選詞彙`, then phrase, reading, and a per-row `恢復` button. Custom associated-phrase import and reset stay staged until Apply or OK; Cancel reloads the file from disk. Phrase add/update failures use the Mac error copy, and editing a reading inserts the new row before deleting the old one. Pinyin add keeps an explicit `拼調:` reading, and a toned update such as `diao4 yin1 ci2` stores `拼調:diao4,yin1,ci2`. Return in the edit sheet saves, matching Mac. Changing the UI language keeps the phrase filter, reading mode, and in-progress add fields, matching Mac.
+Ubuntu: present. Phrase names use medium weight and readings use secondary color. The reading-mode combo is 240 px wide and includes `漢語拼音`. Reading mode defaults from the primary input method, and the Cantonese label tracks the current romanization scheme. The edit sheet shows the headline `編輯詞彙讀音：` plus the phrase above the reading field, and the reading placeholder keeps the `拼:` prefix. Gear-menu reverse lookup maps `漢語拼音` to `ReverseLookup-Mandarin-bpmf-cin-HanyuPinyin`, so committing `香港` shows `xiāng · gǎng`. The exclusions sheet shows the headline `已排除的候選詞彙`, then phrase, reading, and a per-row `恢復` button. Custom associated-phrase import and reset stay staged until Apply or OK; Cancel reloads the file from disk. Phrase add/update failures use the shared error copy, and editing a reading inserts the new row before deleting the old one. Pinyin add keeps an explicit `拼調:` reading, and a toned update such as `diao4 yin1 ci2` stores `拼調:diao4,yin1,ci2`. Return in the edit sheet saves. Changing the UI language keeps the phrase filter, reading mode, and in-progress add fields.
 
 ### Symbols
 Built-in categories, custom category add/delete, item add/delete/reorder, button-grid toggle.
 
-Ubuntu: present. Custom categories appear above built-in categories, built-in rows show a separate `內建` badge, and built-in categories hide the Mac add/delete/reorder row. Built-in and custom lists are unbounded, matching Mac, including hiragana, katakana, and kaomoji. Custom category names survive Apply and reload. Symbol item rows show the full glyph, including CJK punctuation such as `，` `。` `、`. Changing the UI language keeps the selected category, selected item, and in-progress add fields, matching Mac.
+Ubuntu: present. Custom categories appear above built-in categories, built-in rows show a separate `內建` badge, and built-in categories hide the add/delete/reorder row. Built-in and custom lists are unbounded, including hiragana, katakana, and kaomoji. Custom category names survive Apply and reload. Symbol item rows show the full glyph, including CJK punctuation such as `，` `。` `、`. Changing the UI language keeps the selected category, selected item, and in-progress add fields.
 
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Mac Cancel, idle status is empty, diagnostics use the Mac `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.75` version. The GitHub releases link is a leading caption link under the author row, matching Mac. Changing the UI language keeps the current update status and retranslates it, matching Mac. About notices load `LICENSE.txt` from the data directory first, matching Mac, and the View Notices button shares one horizontal row with the notices copy. A release that is not newer reports `目前已是最新版本`. Preferences load and save the Mac `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key. Save failures show the Mac banner with the locale error text.
+Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Cancel, idle status is empty, diagnostics use the `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.75` version. The GitHub releases link is a leading caption link under the author row. Changing the UI language keeps the current update status and retranslates it. About notices load `LICENSE.txt` from the data directory first, and the View Notices button shares one horizontal row with the notices copy. A release that is not newer reports `目前已是最新版本`. Preferences load and save the `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key. Save failures show the red banner with the locale error text.
 
-Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escape cancels, Return confirms OK, `--tab`, `--import-cin`. Tab chips stay 74×46 and do not stretch across the window, matching Mac. A divider sits under the nine-tab strip and above the footer, matching Mac. Save failures show the Mac red banner above the footer. Stepper labels include the live value once, matching Mac, including `候選字體大小： N pt`. Scrolling a Preferences page leaves combo values unchanged, matching Mac pickers.
+Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escape cancels, Return confirms OK, `--tab`, `--import-cin`, `--help`. Tab chips stay 74×46 and do not stretch across the window. A divider sits under the nine-tab strip and above the footer. Save failures show the red banner above the footer. Stepper labels include the live value once, including `候選字體大小： N pt`. Scrolling a Preferences page leaves combo values unchanged.
 
 ## 5. Install, privacy, packaging
 
@@ -119,18 +119,23 @@ Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escap
 | MIT license in package | present |
 | Third-party notices in package | present |
 | SHA-256 verified update download | present |
+| CLI `--help` for Preferences, setup, pad, IBus engine, and `keykey-cli` | present |
 
 ## 6. Implementation order
 
 1. Keep this inventory as the checklist.
-2. Preferences: Mac One-Key `` ` ``, associated-phrase modes, color presets, Cancel/Apply/OK order, independent Cangjie toggles.
-3. IME chrome: Mac punctuation map, 8-column symbol table, named candidate colors, Mac gear menu.
+2. Preferences: One-Key `` ` ``, associated-phrase modes, color presets, Cancel/Apply/OK order, independent Cangjie toggles, live input-method reload.
+3. IME chrome: punctuation map, 8-column symbol table, named candidate colors, gear menu.
 4. Packaging: notices, `.cin` open-with.
 5. Linux chrome is drawn with Cairo and GTK. Shortcuts, setup, and packaging follow Ubuntu. Preferences reloads a clean window when the live input method changes, and Apply keeps that live method unless the user picked another one.
 
 ## 7. Verification
 
 - `./Tools/smoke-linux.sh` still commits `mgoi` → `唔該`.
+- Smoke also commits Cangjie 3, Quick 3, Quick 5, 5-Stroke, Hanyu Pinyin, Smart Phonetic, and Traditional Phonetic.
 - Preferences `--dump-ux` reports nine tabs, the four IME windows, and `ssot=KeyKey`.
+- Preferences, setup, pad, and the IBus engine print usage for `--help` without opening a window.
+- `--prefs-sync-selftest` reloads a live input-method change and keeps that method on Apply.
+- `--parity-selftest` cycles with Ctrl+\ while composing and while associated phrases are open, and Ctrl+9 commits `3`.
 - Custom associated-phrase parser accepts `唔 該,該晒` and rejects empty, oversized, and control-character files.
-- Pad checks: candidate select, Mac punctuation map, symbol table remaining open on Escape, phrase edit.
+- Pad checks: candidate select, punctuation map, symbol table remaining open on Escape, phrase edit.

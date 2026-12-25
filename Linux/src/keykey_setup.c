@@ -284,6 +284,10 @@ static GtkWidget *make_card(const char *title, GtkWidget **status_out) {
 int main(int argc, char **argv) {
     int first_run = 0;
     for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
+            printf("Usage: keykey-setup [--first-run]\n");
+            return 0;
+        }
         if (!strcmp(argv[i], "--first-run")) {
             first_run = 1;
         }

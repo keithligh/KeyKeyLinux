@@ -389,6 +389,12 @@ static gboolean on_pad_focus(GtkWidget *widget, GdkEventFocus *event, gpointer d
 }
 
 int main(int argc, char **argv) {
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
+            printf("Usage: keykey-pad\n");
+            return 0;
+        }
+    }
     gtk_init(&argc, &argv);
 
     PadApp app;

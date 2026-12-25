@@ -2,8 +2,8 @@
 
 ## KKU-2026-12-25-LINUX — Native Linux last-mile closeout
 
-- **Hypothesis:** KeyKey for Ubuntu is finished as a native Linux IME when Preferences cannot overwrite a live input-method change, and the product copy no longer describes a Mac port.
-- **Smoke:** `mgoi` + Space committed `唔該`; `--dump-ux` reported `ssot=KeyKey`; `--prefs-sync-selftest` reloaded a live input-method change and kept that method on Apply.
+- **Hypothesis:** KeyKey for Ubuntu is finished as a native Linux IME when Preferences cannot overwrite a live input-method change, every built-in method still commits, GUI tools answer `--help` without opening a window, and the product copy no longer describes a Mac port.
+- **Smoke:** `mgoi` + Space committed `唔該`; Cangjie 3, Quick 3, Quick 5, 5-Stroke, Hanyu Pinyin, Smart Phonetic, and Traditional Phonetic committed; `--dump-ux` reported `ssot=KeyKey`; `--prefs-sync-selftest` reloaded a live input-method change and kept that method on Apply; `--parity-selftest` cycled with Ctrl+\ while composing and committed Ctrl+9 `3`; Preferences, setup, pad, and the IBus engine printed `--help`.
 - **Decision:** Still awaiting explicit human release approval.
 
 ## KKU-2026-12-25-CINLANG — Custom .cin names follow Preferences language

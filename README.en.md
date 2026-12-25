@@ -52,9 +52,12 @@ sudo apt install ./dist/keykey_1.0.75_amd64.deb
 | `neihou` + Space | 你好 |
 | `hai` + Space | 係 |
 | RelaxHK `ngo` + `1` | 我 |
-| Cangjie 5 `a` + Space + `1` | 日 |
+| Cangjie / Quick `a` + Space + `1` | 日 |
+| Five-Stroke `hspnz` + Space | 札 |
 | Hanyu Pinyin `wo` + Space | 我 |
 | Hanyu Pinyin `dao` + `Tab` + Space | 刀 |
+| Smart Phonetic `su3` + Space | 你 |
+| Traditional Phonetic `su3` + `Enter` | 你 |
 
 Useful shortcuts: `Ctrl+\` cycles methods, `1–9, 0` selects candidates, Space commits the first Smart Cantonese candidate, `Shift+Space` toggles full-width, and `Tab` cycles Hanyu Pinyin tones.
 

@@ -20,6 +20,6 @@
     "smoke_required": true,
     "human_release_approval_required": true
   },
-  "results_summary": "Ubuntu desktop smoke checks passed after Preferences Pinyin add kept an explicit 拼調: reading and a toned update stored 拼調:diao4,yin1,ci2, matching KeyKeyMac.",
+  "results_summary": "Ubuntu desktop smoke checks passed for native Linux KeyKey: mgoi committed 唔該, remaining built-in methods committed, Preferences reloaded a live input-method change, and GUI tools answered --help.",
   "decision": "Awaiting explicit human approval before a user-facing GitHub Release."
 }

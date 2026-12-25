@@ -1269,6 +1269,10 @@ static void start_ibus(void) {
 int main(int argc, char **argv) {
     int ibus_mode = 0;
     for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
+            printf("Usage: ibus-engine-keykey --ibus\n");
+            return 0;
+        }
         if (!strcmp(argv[i], "--ibus")) {
             ibus_mode = 1;
         }

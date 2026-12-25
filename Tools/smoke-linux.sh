@@ -46,29 +46,61 @@ has "committed=日" "$out" || fail "Cangjie 5 a did not commit 日: $out"
 out="$("$CLI" --im Generic-NewYale-cin --keys "m1")"
 has "committed=唔" "$out" || fail "NewYale m1 did not commit 唔: $out"
 
+out="$("$CLI" --im Generic-cj-cin --keys "a 1")"
+has "committed=日" "$out" || fail "Cangjie 3 a did not commit 日: $out"
+
+out="$("$CLI" --im Generic-simplex-cin --keys "a 1")"
+has "committed=日" "$out" || fail "Quick 3 a did not commit 日: $out"
+
+out="$("$CLI" --im Generic-simplex5-hk-cin --keys "a 1")"
+has "committed=日" "$out" || fail "Quick 5 a did not commit 日: $out"
+
+out="$("$CLI" --im Generic-stroke5-cin --keys "hspnz ")"
+has "committed=札" "$out" || fail "5-Stroke hspnz did not commit 札: $out"
+
+out="$("$CLI" --im HanyuPinyin --keys "wo ")"
+has "committed=我" "$out" || fail "Hanyu Pinyin wo did not commit 我: $out"
+
+out="$("$CLI" --im SmartMandarin --keys "su3 ")"
+has "committed=你" "$out" || fail "Smart Phonetic su3 did not commit 你: $out"
+
+out="$("$CLI" --im TraditionalMandarin --keys $'su3\n')"
+has "committed=你" "$out" || fail "Traditional Phonetic su3 did not commit 你: $out"
+
 PREFS="$ROOT_DIR/build/keykey-preferences"
+PAD="$ROOT_DIR/build/keykey-pad"
+SETUP="$ROOT_DIR/build/keykey-setup"
+ENGINE="$ROOT_DIR/build/ibus-engine-keykey"
+prefs_help="$("$PREFS" --help)"
+has "Usage: keykey-preferences" "$prefs_help" || fail "Preferences --help did not print usage: $prefs_help"
+pad_help="$("$PAD" --help)"
+has "Usage: keykey-pad" "$pad_help" || fail "Typing pad --help did not print usage: $pad_help"
+setup_help="$("$SETUP" --help)"
+has "Usage: keykey-setup" "$setup_help" || fail "Setup --help did not print usage: $setup_help"
+engine_help="$("$ENGINE" --help)"
+has "Usage: ibus-engine-keykey --ibus" "$engine_help" || fail "IBus engine --help did not print usage: $engine_help"
 UX="$("$PREFS" --dump-ux)"
-has "preferences_tabs=9" "$UX" || fail "preferences are not the nine upstream tabs"
+has "preferences_tabs=9" "$UX" || fail "preferences are not the nine KeyKey tabs"
 has "floating_bar=1" "$UX" || fail "floating bar missing from UX contract"
 has "candidate_panel=1" "$UX" || fail "candidate panel missing from UX contract"
 has "symbol_panel=1" "$UX" || fail "symbol panel missing from UX contract"
 has "punctuation_keyboard=1" "$UX" || fail "punctuation keyboard missing from UX contract"
 has "ssot=KeyKey" "$UX" || fail "UX contract is not the native Linux KeyKey product"
 has "^tab.0=" "$UX" || fail "dump-ux did not emit live Preferences tab titles"
-has "^sandbox_placeholder=" "$UX" || fail "dump-ux did not emit the Mac sandbox placeholder"
+has "^sandbox_placeholder=" "$UX" || fail "dump-ux did not emit the Preferences sandbox placeholder"
 ui_lang="$(awk -F= '/^ui_language=/{print $2; exit}' <<< "$UX")"
 case "$ui_lang" in
   en) want_symbol_title="Symbols & Snippets"; want_punct_title="Punctuation Keyboard" ;;
   zh-CN) want_symbol_title="符号与罐头讯息表"; want_punct_title="标点符号键盘" ;;
   *) want_symbol_title="符號與罐頭訊息表"; want_punct_title="標點符號鍵盤" ;;
 esac
-has "^symbol_window_title=${want_symbol_title}$" "$UX" || fail "symbol table title is not the KeyKeyMac window title: $UX"
-has "^punctuation_window_title=${want_punct_title}$" "$UX" || fail "punctuation keyboard title is not the KeyKeyMac window title: $UX"
+has "^symbol_window_title=${want_symbol_title}$" "$UX" || fail "symbol table title is not the KeyKey window title: $UX"
+has "^punctuation_window_title=${want_punct_title}$" "$UX" || fail "punctuation keyboard title is not the KeyKey window title: $UX"
 has "^im.SmartCantonese=" "$UX" || fail "dump-ux did not emit localized SmartCantonese"
-grep -q 'kk-about-github' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "About GitHub link is not the KeyKeyMac leading caption link"
-grep -q 'gtk_label_set_single_line_mode' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences tab titles can wrap unlike KeyKeyMac lineLimit(1)"
-grep -q '#kk-tab label.*font-size: 11pt' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences tab titles are not the KeyKeyMac 11 pt size"
-grep -q '僅傳統 Big5 字集（預設）' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Character-set picker is missing the KeyKeyMac Traditional Big5 default label"
+grep -q 'kk-about-github' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "About GitHub link is not the leading caption link"
+grep -q 'gtk_label_set_single_line_mode' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences tab titles can wrap"
+grep -q '#kk-tab label.*font-size: 11pt' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences tab titles are not the 11 pt size"
+grep -q '僅傳統 Big5 字集（預設）' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Character-set picker is missing the Traditional Big5 default label"
 grep -q '跟隨 Ubuntu 系統主題' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Appearance Auto theme still names macOS instead of Ubuntu"
 grep -q 'Could not load the KeyKey lexicon' "$ROOT_DIR/Linux/src/keykey_pad.c" || fail "Typing pad lexicon error is not localized for English"
 grep -q '无法加载 KeyKey 词库' "$ROOT_DIR/Linux/src/keykey_pad.c" || fail "Typing pad lexicon error is not localized for zh-CN"
@@ -101,7 +133,7 @@ order_ux="$(KEYKEY_USER_DIR="$order_dir" "$PREFS" --dump-ux)"
 alpha_at="$(grep -n '^im.Generic-alpha-cin=' <<< "$order_ux" | cut -d: -f1)"
 zebra_at="$(grep -n '^im.Generic-Zebra-cin=' <<< "$order_ux" | cut -d: -f1)"
 if [ -z "$alpha_at" ] || [ -z "$zebra_at" ] || [ "$alpha_at" -ge "$zebra_at" ]; then
-  fail "Preferences custom tables are not in KeyKeyMac filename order: $order_ux"
+  fail "Preferences custom tables are not in filename order: $order_ux"
 fi
 rm -rf "$order_dir"
 loc_dir="$(mktemp -d /tmp/keykey-cin-lang-XXXX)"
@@ -113,27 +145,27 @@ for loc in zh-HK zh-CN en; do
   loc_ux="$(KEYKEY_USER_DIR="$loc_dir" "$PREFS" --dump-ux)"
   case "$loc" in
     en)
-      has '^im.Generic-custom-juFE-cin=Demo$' "$loc_ux" || fail "English Preferences custom .cin name is not the KeyKeyMac CinHelper name: $loc_ux"
-      has '^im.Generic-MyTable-cin=MyCustomEN$' "$loc_ux" || fail "English Preferences MyTable name is not the KeyKeyMac CinHelper name: $loc_ux"
+      has '^im.Generic-custom-juFE-cin=Demo$' "$loc_ux" || fail "English Preferences custom .cin name is not the localized table name: $loc_ux"
+      has '^im.Generic-MyTable-cin=MyCustomEN$' "$loc_ux" || fail "English Preferences MyTable name is not the localized table name: $loc_ux"
       ;;
     zh-CN)
-      has '^im.Generic-custom-juFE-cin=示范$' "$loc_ux" || fail "zh-CN Preferences custom .cin name is not the KeyKeyMac CinHelper name: $loc_ux"
-      has '^im.Generic-MyTable-cin=简体显示$' "$loc_ux" || fail "zh-CN Preferences MyTable name is not the KeyKeyMac CinHelper name: $loc_ux"
+      has '^im.Generic-custom-juFE-cin=示范$' "$loc_ux" || fail "zh-CN Preferences custom .cin name is not the localized table name: $loc_ux"
+      has '^im.Generic-MyTable-cin=简体显示$' "$loc_ux" || fail "zh-CN Preferences MyTable name is not the localized table name: $loc_ux"
       ;;
     *)
-      has '^im.Generic-custom-juFE-cin=示範$' "$loc_ux" || fail "zh-HK Preferences custom .cin name is not the KeyKeyMac CinHelper name: $loc_ux"
-      has '^im.Generic-MyTable-cin=繁體顯示$' "$loc_ux" || fail "zh-HK Preferences MyTable name is not the KeyKeyMac CinHelper name: $loc_ux"
+      has '^im.Generic-custom-juFE-cin=示範$' "$loc_ux" || fail "zh-HK Preferences custom .cin name is not the localized table name: $loc_ux"
+      has '^im.Generic-MyTable-cin=繁體顯示$' "$loc_ux" || fail "zh-HK Preferences MyTable name is not the localized table name: $loc_ux"
       ;;
   esac
 done
 rm -rf "$loc_dir"
 case "$ui_lang" in
   en)
-    has "^im.Generic-Relaxhk-cin=RelaxHK Cantonese (鬆馳耶魯)$" "$UX" || fail "dump-ux English RelaxHK name is not the KeyKeyMac Preferences name: $UX"
-    has "^im.Generic-NewYale-cin=NewYale Cantonese (新耶魯)$" "$UX" || fail "dump-ux English NewYale name is not the KeyKeyMac Preferences name: $UX"
-    has "^im.Generic-simplex5-hk-cin=Quick 5 (HK)$" "$UX" || fail "dump-ux English Quick 5 name is not the KeyKeyMac Preferences name: $UX"
-    has "^im.Generic-cj5-hk-cin=Cangjie 5 (HK)$" "$UX" || fail "dump-ux English Cangjie 5 name is not the KeyKeyMac Preferences name: $UX"
-    has "^im.Generic-stroke5-cin=5-Stroke$" "$UX" || fail "dump-ux English 5-Stroke name is not the KeyKeyMac Preferences name: $UX"
+    has "^im.Generic-Relaxhk-cin=RelaxHK Cantonese (鬆馳耶魯)$" "$UX" || fail "dump-ux English RelaxHK name mismatch: $UX"
+    has "^im.Generic-NewYale-cin=NewYale Cantonese (新耶魯)$" "$UX" || fail "dump-ux English NewYale name mismatch: $UX"
+    has "^im.Generic-simplex5-hk-cin=Quick 5 (HK)$" "$UX" || fail "dump-ux English Quick 5 name mismatch: $UX"
+    has "^im.Generic-cj5-hk-cin=Cangjie 5 (HK)$" "$UX" || fail "dump-ux English Cangjie 5 name mismatch: $UX"
+    has "^im.Generic-stroke5-cin=5-Stroke$" "$UX" || fail "dump-ux English 5-Stroke name mismatch: $UX"
     ;;
   zh-CN)
     has "^im.Generic-Relaxhk-cin=松驰耶鲁$" "$UX" || fail "dump-ux zh-CN RelaxHK name mismatch: $UX"
@@ -167,11 +199,11 @@ if "$CLI" --parse-assoc "$assoc_bad" >/dev/null 2>&1; then
   fail "custom associated-phrase parser accepted an empty table"
 fi
 assoc_bad_err="$("$CLI" --parse-assoc "$assoc_bad" 2>&1 || true)"
-has "The custom associated-phrase file is empty." "$assoc_bad_err" || fail "empty associated-phrase import did not use the KeyKeyMac error text"
+has "The custom associated-phrase file is empty." "$assoc_bad_err" || fail "empty associated-phrase import did not use the KeyKey error text"
 assoc_tails="$(mktemp /tmp/keykey-assoc-tails-XXXX)"
 printf '唔\t,,,\n' > "$assoc_tails"
 assoc_tails_err="$("$CLI" --parse-assoc "$assoc_tails" 2>&1 || true)"
-has "Line 1 has no continuation tails after the delimiter." "$assoc_tails_err" || fail "delimiter-only associated-phrase line did not use the KeyKeyMac error text"
+has "Line 1 has no continuation tails after the delimiter." "$assoc_tails_err" || fail "delimiter-only associated-phrase line did not use the KeyKey error text"
 rm -f "$assoc_tails"
 rm -f "$assoc_ok" "$assoc_bad"
 assoc_utf16_nul="$(mktemp /tmp/keykey-assoc-utf16-nul-XXXX)"
@@ -181,10 +213,10 @@ text = "唔 該,該晒\n".encode("utf-16le")
 open(sys.argv[1], "wb").write(b"\xff\xfe" + text[:8] + b"\x00\x00" + text[8:])
 PY
 assoc_utf16_err="$("$CLI" --parse-assoc "$assoc_utf16_nul" 2>&1 || true)"
-has "Binary NUL code unit detected in UTF-16LE file." "$assoc_utf16_err" || fail "UTF-16LE NUL associated-phrase file did not use the KeyKeyMac CinHelper error text"
+has "Binary NUL code unit detected in UTF-16LE file." "$assoc_utf16_err" || fail "UTF-16LE NUL associated-phrase file did not use the KeyKey error text"
 rm -f "$assoc_utf16_nul"
 
 parity_out="$("$CLI" --parity-selftest)"
-has "parity-selftest OK" "$parity_out" || fail "KeyKeyMac Shift/associated key parity checks failed"
+has "parity-selftest OK" "$parity_out" || fail "KeyKey Shift/associated/cycle/evaluator checks failed"
 
 echo "SMOKE OK"

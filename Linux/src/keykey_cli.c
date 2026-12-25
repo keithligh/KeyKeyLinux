@@ -1026,6 +1026,74 @@ int main(int argc, char **argv) {
             free(phrase);
             free(reading);
         }
+        {
+            kk_linux_set_primary_im(&sess, "SmartCantonese");
+            kk_session_clear(sess.session);
+            kk_session_activate(sess.session, sess.runtime);
+            sess.alphanumeric = 0;
+            kk_linux_handle_key(&sess, 'm', 0, 0, &snap);
+            kk_linux_handle_key(&sess, 'g', 0, 0, &snap);
+            kk_linux_handle_key(&sess, 'o', 0, 0, &snap);
+            kk_linux_handle_key(&sess, 'i', 0, 0, &snap);
+            if (!snap.composing_text || !snap.composing_text[0] || !snap.candidate_visible) {
+                fprintf(stderr, "parity-selftest: expected composing candidates before Ctrl+\\\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_handle_key_ex(&sess, '\\', 51, 1u << 2, 0, &snap);
+            {
+                char *primary = kk_bytes_to_cstr(kk_runtime_primary_im(sess.runtime));
+                int cycled = primary && strcmp(primary, "SmartCantonese") != 0;
+                if (!snap.handled || !cycled || snap.candidate_visible ||
+                    (snap.composing_text && snap.composing_text[0])) {
+                    fprintf(stderr, "parity-selftest: Ctrl+\\ while composing left candidates open (im %s visible %d composing %s)\n",
+                            primary ? primary : "", snap.candidate_visible,
+                            snap.composing_text ? snap.composing_text : "");
+                    free(primary);
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+                free(primary);
+            }
+            kk_linux_set_primary_im(&sess, "SmartCantonese");
+            kk_session_clear(sess.session);
+            kk_session_activate(sess.session, sess.runtime);
+            kk_linux_handle_key(&sess, 'm', 0, 0, &snap);
+            kk_linux_handle_key(&sess, 'g', 0, 0, &snap);
+            kk_linux_handle_key(&sess, 'o', 0, 0, &snap);
+            kk_linux_handle_key(&sess, 'i', 0, 0, &snap);
+            kk_linux_handle_key(&sess, ' ', 0, 0, &snap);
+            if (!snap.candidate_visible) {
+                fprintf(stderr, "parity-selftest: associated candidates did not open before Ctrl+\\\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_handle_key_ex(&sess, '\\', 51, 1u << 2, 0, &snap);
+            if (snap.candidate_visible) {
+                fprintf(stderr, "parity-selftest: Ctrl+\\ left associated candidates open\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_set_primary_im(&sess, "SmartCantonese");
+            kk_session_clear(sess.session);
+            kk_session_activate(sess.session, sess.runtime);
+            kk_linux_handle_key_ex(&sess, '9', 18, 1u << 2, 0, &snap);
+            kk_linux_handle_key(&sess, '1', 0, 0, &snap);
+            kk_linux_handle_key(&sess, '+', 0, 0, &snap);
+            kk_linux_handle_key(&sess, '2', 0, 0, &snap);
+            kk_linux_handle_key(&sess, ' ', 0, 0, &snap);
+            if (!snap.committed_text || strcmp(snap.committed_text, "3") != 0) {
+                fprintf(stderr, "parity-selftest: Ctrl+9 evaluator did not commit 3 (got %s)\n",
+                        snap.committed_text ? snap.committed_text : "");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);
