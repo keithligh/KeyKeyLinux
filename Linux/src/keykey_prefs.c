@@ -891,12 +891,17 @@ static const char *prefs_builtin_cin_name(PrefsApp *app, const char *id) {
     return NULL;
 }
 
+static int is_builtin_generic(const char *id);
+static void sort_custom_im_list(const char *user_dir, KkImInfo *ims, int n);
+
 static int refresh_mod_list(PrefsApp *app) {
     KkImInfo *ims = NULL;
     int n = kk_linux_list_ims_all(&app->sess, 1, &ims);
     free(app->mods);
     app->mods = ims;
     app->mod_count = n;
+    /* KeyKeyMac Preferences lists custom .cin tables in case-insensitive filename order. */
+    sort_custom_im_list(app->sess.user_dir, app->mods, app->mod_count);
     return n;
 }
 
@@ -2518,11 +2523,11 @@ static int is_builtin_generic(const char *id) {
     return 0;
 }
 
-static void generic_cin_filename(PrefsApp *app, const char *id, char *out, size_t out_len) {
+static void cin_filename_for_user_dir(const char *user_dir, const char *id, char *out, size_t out_len) {
     snprintf(out, out_len, "%s", id && id[0] ? id : "");
-    if (!app || !id || strncmp(id, "Generic-", 8) != 0) return;
+    if (!user_dir || !id || strncmp(id, "Generic-", 8) != 0) return;
     char dir[4200];
-    snprintf(dir, sizeof(dir), "%s/DataTables/Generic", app->sess.user_dir);
+    snprintf(dir, sizeof(dir), "%s/DataTables/Generic", user_dir);
     DIR *d = opendir(dir);
     if (d) {
         struct dirent *ent;
@@ -2548,16 +2553,39 @@ static void generic_cin_filename(PrefsApp *app, const char *id, char *out, size_
     snprintf(out, out_len, "%s.cin", id + 8);
 }
 
-static int generic_filename_casecmp(PrefsApp *app, const char *id_a, const char *id_b) {
+static int cin_filename_casecmp_for_user_dir(const char *user_dir, const char *id_a, const char *id_b) {
     char fa[256], fb[256];
-    generic_cin_filename(app, id_a, fa, sizeof(fa));
-    generic_cin_filename(app, id_b, fb, sizeof(fb));
+    cin_filename_for_user_dir(user_dir, id_a, fa, sizeof(fa));
+    cin_filename_for_user_dir(user_dir, id_b, fb, sizeof(fb));
     gchar *ca = g_utf8_casefold(fa, -1);
     gchar *cb = g_utf8_casefold(fb, -1);
     int cmp = g_utf8_collate(ca ? ca : fa, cb ? cb : fb);
     g_free(ca);
     g_free(cb);
     return cmp;
+}
+
+static void sort_custom_im_list(const char *user_dir, KkImInfo *ims, int n) {
+    int start = 0;
+    if (!ims || n <= 1) return;
+    while (start < n) {
+        const char *id = ims[start].identifier;
+        if (strncmp(id, "Generic-", 8) == 0 && !is_builtin_generic(id)) break;
+        start++;
+    }
+    for (int i = start; i < n; i++) {
+        for (int j = i + 1; j < n; j++) {
+            if (cin_filename_casecmp_for_user_dir(user_dir, ims[j].identifier, ims[i].identifier) < 0) {
+                KkImInfo tmp = ims[i];
+                ims[i] = ims[j];
+                ims[j] = tmp;
+            }
+        }
+    }
+}
+
+static int generic_filename_casecmp(PrefsApp *app, const char *id_a, const char *id_b) {
+    return cin_filename_casecmp_for_user_dir(app ? app->sess.user_dir : NULL, id_a, id_b);
 }
 
 static void swap_generic_rows(PrefsApp *app, int a, int b) {
@@ -4208,9 +4236,9 @@ static GtkWidget *build_generic(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(right), app->gen_subtitle, FALSE, FALSE, 0);
     app->stroke_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     app->stroke_note = gtk_label_new(prefs_t(app,
-        "內建香港五筆畫表格，支援標準 hspnz、粵語順手 wsadz，以及右側字母鍵 macOS jklui（預設）或六碼／T5 uiojkl 模式與數字小鍵盤單手模式。",
-        "内置香港五笔画码表，支持标准 hspnz、粤语顺手 wsadz，以及右侧字母键 macOS jklui（默认）或六码／T5 uiojkl 模式与数字小键盘单手模式。",
-        "Built-in Hong Kong 5-Stroke table supporting hspnz, Cantonese wsadz, right-hand macOS jklui (default) or G6/T5 uiojkl mode, plus G6 one-handed Numpad mode below."));
+        "內建香港五筆畫表格，支援標準 hspnz、粵語順手 wsadz，以及右側字母鍵 Ubuntu jklui（預設）或六碼／T5 uiojkl 模式與數字小鍵盤單手模式。",
+        "内置香港五笔画码表，支持标准 hspnz、粤语顺手 wsadz，以及右侧字母键 Ubuntu jklui（默认）或六码／T5 uiojkl 模式与数字小键盘单手模式。",
+        "Built-in Hong Kong 5-Stroke table supporting hspnz, Cantonese wsadz, right-hand Ubuntu jklui (default) or G6/T5 uiojkl mode, plus G6 one-handed Numpad mode below."));
     gtk_label_set_line_wrap(GTK_LABEL(app->stroke_note), TRUE);
     gtk_widget_set_halign(app->stroke_note, GTK_ALIGN_START);
     gtk_widget_set_opacity(app->stroke_note, 0.55);
@@ -4219,9 +4247,9 @@ static GtkWidget *build_generic(PrefsApp *app) {
     app->gen_numpad = check(prefs_t(app, "啟用 G6 數字鍵盤單手操作 (NumPad 78945)", "启用 G6 数字键盘单手操作 (NumPad 78945)", "Enable G6 One-Handed Numpad Stroke Keys (NumPad 78945)"), app);
     gtk_box_pack_start(GTK_BOX(app->stroke_box), app->gen_uiojkl, FALSE, FALSE, 0);
     GtkWidget *uio_note = gtk_label_new(prefs_t(app,
-        "啟用後：U I O J K = 一 丨 丿 丶 乛 · L = * 萬用（未勾選時預設為 macOS JKLUIO：J K L U I = 一 丨 丿 丶 乛 · O = * 萬用；標準 hspnz 與 wsadz 均維持不變）。",
-        "启用后：U I O J K = 一 丨 丿 丶 乛 · L = * 万用（未勾选时默认为 macOS JKLUIO：J K L U I = 一 丨 丿 丶 乛 · O = * 万用；标准 hspnz 与 wsadz 均维持不变）。",
-        "When enabled: U I O J K = 一 丨 丿 丶 乛 · L = * wildcard (default unchecked uses macOS JKLUIO: J K L U I = 一 丨 丿 丶 乛 · O = * wildcard; hspnz & wsadz stay active)."));
+        "啟用後：U I O J K = 一 丨 丿 丶 乛 · L = * 萬用（未勾選時預設為 Ubuntu JKLUIO：J K L U I = 一 丨 丿 丶 乛 · O = * 萬用；標準 hspnz 與 wsadz 均維持不變）。",
+        "启用后：U I O J K = 一 丨 丿 丶 乛 · L = * 万用（未勾选时默认为 Ubuntu JKLUIO：J K L U I = 一 丨 丿 丶 乛 · O = * 万用；标准 hspnz 与 wsadz 均维持不变）。",
+        "When enabled: U I O J K = 一 丨 丿 丶 乛 · L = * wildcard (default unchecked uses Ubuntu JKLUIO: J K L U I = 一 丨 丿 丶 乛 · O = * wildcard; hspnz & wsadz stay active)."));
     gtk_label_set_line_wrap(GTK_LABEL(uio_note), TRUE);
     gtk_widget_set_halign(uio_note, GTK_ALIGN_START);
     gtk_widget_set_opacity(uio_note, 0.55);
@@ -4229,9 +4257,9 @@ static GtkWidget *build_generic(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(app->stroke_box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 4);
     gtk_box_pack_start(GTK_BOX(app->stroke_box), app->gen_numpad, FALSE, FALSE, 0);
     GtkWidget *num_note = gtk_label_new(prefs_t(app,
-        "鍵位：7=一  8=丨  9=丿  4=丶  5=乛  6=＊萬用字元  .=刪除/解鎖  0=鎖定候選（再按 1–9 選字）  +/*=下頁  -/÷=上頁  Enter=送出。\n字母區同時支援 hspnz、wsadz，以及預設 macOS jklui+o 或上方六碼／T5 uiojkl。",
-        "键位：7=一  8=丨  9=丿  4=丶  5=乛  6=＊通配符  .=删除/解锁  0=锁定候选（再按 1–9 选字）  +/*=下页  -/÷=上页  Enter=送出。\n字母区同时支持 hspnz、wsadz，以及默认 macOS jklui+o 或上方六码／T5 uiojkl。",
-        "Keys: 7=一  8=丨  9=丿  4=丶  5=乛  6=＊ wildcard  .=Delete/Unlock  0=Lock list for 1–9  +/*=Next  -/÷=Prev  Enter=Commit.\nMain keyboard simultaneously supports hspnz, wsadz, and default macOS jklui+o or opt-in G6/T5 uiojkl above."));
+        "鍵位：7=一  8=丨  9=丿  4=丶  5=乛  6=＊萬用字元  .=刪除/解鎖  0=鎖定候選（再按 1–9 選字）  +/*=下頁  -/÷=上頁  Enter=送出。\n字母區同時支援 hspnz、wsadz，以及預設 Ubuntu jklui+o 或上方六碼／T5 uiojkl。",
+        "键位：7=一  8=丨  9=丿  4=丶  5=乛  6=＊通配符  .=删除/解锁  0=锁定候选（再按 1–9 选字）  +/*=下页  -/÷=上页  Enter=送出。\n字母区同时支持 hspnz、wsadz，以及默认 Ubuntu jklui+o 或上方六码／T5 uiojkl。",
+        "Keys: 7=一  8=丨  9=丿  4=丶  5=乛  6=＊ wildcard  .=Delete/Unlock  0=Lock list for 1–9  +/*=Next  -/÷=Prev  Enter=Commit.\nMain keyboard simultaneously supports hspnz, wsadz, and default Ubuntu jklui+o or opt-in G6/T5 uiojkl above."));
     gtk_label_set_line_wrap(GTK_LABEL(num_note), TRUE);
     gtk_widget_set_halign(num_note, GTK_ALIGN_START);
     gtk_widget_set_opacity(num_note, 0.55);
@@ -4298,11 +4326,11 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     gtk_container_set_border_width(GTK_CONTAINER(box), 14);
     app->horiz = combo(app);
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->horiz), "vertical", prefs_t(app, "直式候選窗 (經典 KeyKey)", "竖式候选窗 (经典 KeyKey)", "Vertical (Classic KeyKey)"));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->horiz), "horizontal", prefs_t(app, "橫式候選窗 (現代 macOS)", "横式候选窗 (现代 macOS)", "Horizontal (Modern macOS)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->horiz), "horizontal", prefs_t(app, "橫式候選窗 (現代 Ubuntu)", "横式候选窗 (现代 Ubuntu)", "Horizontal (Modern Ubuntu)"));
     g_signal_connect(app->horiz, "changed", G_CALLBACK(on_preview_changed), app);
     gtk_widget_set_no_show_all(app->horiz, TRUE);
     app->theme = combo(app);
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Auto", prefs_t(app, "跟隨 macOS 系統主題", "跟随 macOS 系统主题", "Follow macOS System Theme"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Auto", prefs_t(app, "跟隨 Ubuntu 系統主題", "跟随 Ubuntu 系统主题", "Follow Ubuntu System Theme"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Light", prefs_t(app, "淺色主題 (Light)", "浅色主题 (Light)", "Light"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Dark", prefs_t(app, "深色主題 (Dark)", "深色主题 (Dark)", "Dark"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Classic", prefs_t(app, "經典 KeyKey 紫黑主題", "经典 KeyKey 紫黑主题", "Classic KeyKey Purple Dark"));
@@ -4366,7 +4394,7 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     GtkWidget *horiz_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_set_halign(horiz_box, GTK_ALIGN_START);
     app->horiz_v = gtk_radio_button_new_with_label(NULL, prefs_t(app, "直式候選窗 (經典 KeyKey)", "竖式候选窗 (经典 KeyKey)", "Vertical (Classic KeyKey)"));
-    app->horiz_h = gtk_radio_button_new_with_label_from_widget(GTK_RADIO_BUTTON(app->horiz_v), prefs_t(app, "橫式候選窗 (現代 macOS)", "横式候选窗 (现代 macOS)", "Horizontal (Modern macOS)"));
+    app->horiz_h = gtk_radio_button_new_with_label_from_widget(GTK_RADIO_BUTTON(app->horiz_v), prefs_t(app, "橫式候選窗 (現代 Ubuntu)", "横式候选窗 (现代 Ubuntu)", "Horizontal (Modern Ubuntu)"));
     gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(app->horiz_v), FALSE);
     gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(app->horiz_h), FALSE);
     gtk_widget_set_name(app->horiz_v, "kk-seg-left");
@@ -5602,6 +5630,7 @@ static int dump_ux(void) {
         {
             KkImInfo *ims = NULL;
             int n = kk_linux_list_ims_all(&sess, 0, &ims);
+            sort_custom_im_list(sess.user_dir, ims, n);
             for (i = 0; i < n; i++) {
                 char prefs_name[128];
                 dump_prefs_im_name(lang, ims[i].identifier, ims[i].localized_name,

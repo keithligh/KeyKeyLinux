@@ -62,6 +62,22 @@ esac
 echo "$UX" | grep -q "^symbol_window_title=${want_symbol_title}$" || fail "symbol table title is not the KeyKeyMac window title: $UX"
 echo "$UX" | grep -q "^punctuation_window_title=${want_punct_title}$" || fail "punctuation keyboard title is not the KeyKeyMac window title: $UX"
 echo "$UX" | grep -q "^im.SmartCantonese=" || fail "dump-ux did not emit localized SmartCantonese"
+grep -q '跟隨 Ubuntu 系統主題' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Appearance Auto theme still names macOS instead of Ubuntu"
+grep -q '橫式候選窗 (現代 Ubuntu)' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Appearance horizontal candidate label still names macOS instead of Ubuntu"
+if grep -n 'macOS' "$ROOT_DIR/Linux/src/keykey_prefs.c" | grep -v 'KeyKeyMac'; then
+  fail "Preferences still shows macOS copy on Ubuntu"
+fi
+order_dir="$(mktemp -d /tmp/keykey-order-XXXX)"
+mkdir -p "$order_dir/DataTables/Generic"
+printf '%%ename Zebra\n%%tcname 斑馬\n%%keyname begin\na a\n%%keyname end\n%%chardef begin\na 甲\n%%chardef end\n' > "$order_dir/DataTables/Generic/Zebra.cin"
+printf '%%ename Alpha\n%%tcname 字母\n%%keyname begin\na a\n%%keyname end\n%%chardef begin\na 乙\n%%chardef end\n' > "$order_dir/DataTables/Generic/alpha.cin"
+order_ux="$(KEYKEY_USER_DIR="$order_dir" "$PREFS" --dump-ux)"
+alpha_at="$(echo "$order_ux" | grep -n '^im.Generic-alpha-cin=' | cut -d: -f1)"
+zebra_at="$(echo "$order_ux" | grep -n '^im.Generic-Zebra-cin=' | cut -d: -f1)"
+if [ -z "$alpha_at" ] || [ -z "$zebra_at" ] || [ "$alpha_at" -ge "$zebra_at" ]; then
+  fail "Preferences custom tables are not in KeyKeyMac filename order: $order_ux"
+fi
+rm -rf "$order_dir"
 case "$ui_lang" in
   en)
     echo "$UX" | grep -q "^im.Generic-Relaxhk-cin=RelaxHK Cantonese (鬆馳耶魯)$" || fail "dump-ux English RelaxHK name is not the KeyKeyMac Preferences name: $UX"
