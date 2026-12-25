@@ -19,13 +19,63 @@ typedef struct {
     int preedit_chars;
 } PadApp;
 
+static const char *pad_pick(const char *lang, const char *hk, const char *cn, const char *en) {
+    if (lang && !strncasecmp(lang, "en", 2)) return en;
+    if (lang && (strstr(lang, "CN") || strstr(lang, "cn") || strstr(lang, "Hans"))) return cn;
+    return hk;
+}
+
+static void pad_boot_language(char *out, size_t out_len) {
+    char locale[16];
+    char user_dir[4096];
+    char path[4200];
+    FILE *f;
+    kk_linux_detect_system_locale(locale, sizeof(locale));
+    snprintf(out, out_len, "%s", !strcmp(locale, "zh_CN") ? "zh-CN" : "zh-HK");
+    {
+        const char *sys = getenv("LANGUAGE");
+        if (!sys || !sys[0]) sys = getenv("LC_ALL");
+        if (!sys || !sys[0]) sys = getenv("LC_MESSAGES");
+        if (!sys || !sys[0]) sys = getenv("LANG");
+        if (sys && !strncasecmp(sys, "en", 2)) {
+            snprintf(out, out_len, "en");
+        }
+    }
+    kk_resolve_user_dir(user_dir, sizeof(user_dir));
+    snprintf(path, sizeof(path), "%s/com.keykeywin.KeyKey.plist", user_dir);
+    f = fopen(path, "r");
+    if (!f) return;
+    char line[512];
+    int saw_key = 0;
+    while (fgets(line, sizeof(line), f)) {
+        if (strstr(line, "<key>UiLanguage</key>")) {
+            saw_key = 1;
+            continue;
+        }
+        if (saw_key) {
+            char *start = strstr(line, "<string>");
+            char *end = strstr(line, "</string>");
+            if (start && end && end > start) {
+                start += 8;
+                *end = 0;
+                if (!strncasecmp(start, "en", 2)) snprintf(out, out_len, "en");
+                else if (strstr(start, "CN") || strstr(start, "cn") || strstr(start, "Hans")) {
+                    snprintf(out, out_len, "zh-CN");
+                } else {
+                    snprintf(out, out_len, "zh-HK");
+                }
+            }
+            break;
+        }
+    }
+    fclose(f);
+}
+
 static const char *pad_t(PadApp *app, const char *hk, const char *cn, const char *en) {
     KkAppearance appearance;
     kk_linux_get_appearance(&app->sess, &appearance);
     const char *lang = appearance.ui_language[0] ? appearance.ui_language : "zh-HK";
-    if (!strncasecmp(lang, "en", 2)) return en;
-    if (strstr(lang, "CN") || strstr(lang, "cn") || strstr(lang, "Hans")) return cn;
-    return hk;
+    return pad_pick(lang, hk, cn, en);
 }
 
 static void clear_preedit(PadApp *app) {
@@ -344,8 +394,14 @@ int main(int argc, char **argv) {
     PadApp app;
     memset(&app, 0, sizeof(app));
     if (kk_linux_session_open(&app.sess, NULL, NULL) != 0) {
-        GtkWidget *dialog = gtk_message_dialog_new(NULL, 0, GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE,
-                                                   "無法載入 KeyKey 詞庫。請確認 Databases/KeyKeyLexicon.klm 存在。");
+        char lang[16];
+        pad_boot_language(lang, sizeof(lang));
+        GtkWidget *dialog = gtk_message_dialog_new(
+            NULL, 0, GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE, "%s",
+            pad_pick(lang,
+                     "無法載入 KeyKey 詞庫。請確認 Databases/KeyKeyLexicon.klm 存在。",
+                     "无法加载 KeyKey 词库。请确认 Databases/KeyKeyLexicon.klm 存在。",
+                     "Could not load the KeyKey lexicon. Confirm that Databases/KeyKeyLexicon.klm exists."));
         gtk_dialog_run(GTK_DIALOG(dialog));
         gtk_widget_destroy(dialog);
         return 1;
