@@ -1,5 +1,11 @@
 # Engineering Run Notes
 
+## KKU-2026-12-25-CINLANG — Custom .cin names follow Preferences language
+
+- **Hypothesis:** Preferences matches KeyKeyMac only when custom `.cin` names follow CinHelper as soon as the UI language changes, and hyphenated table filenames still remove and seed correctly.
+- **Smoke:** `mgoi` + Space committed `唔該`; `--dump-ux` reported `ssot=KeyKeyMac`; English Preferences showed `Demo` and `MyCustomEN` before Apply; Simplified Chinese showed `示范` and `简体显示`; hyphenated `custom-juFE.cin` removed cleanly.
+- **Decision:** Still awaiting explicit human release approval.
+
 ## KKU-2026-12-25-UX — About GitHub link alignment
 
 - **Hypothesis:** The About tab matches KeyKeyMac only when the GitHub releases link sits as a leading caption link under the author row.

@@ -816,6 +816,50 @@ int main(int argc, char **argv) {
             }
         }
         {
+            char path[560];
+            char name[128];
+            char err[160];
+            snprintf(path, sizeof(path), "%s/DataTables/Generic/custom-juFE.cin", sess.user_dir);
+            FILE *f = fopen(path, "w");
+            if (!f) {
+                fprintf(stderr, "parity-selftest: cannot write hyphenated custom cin\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            fprintf(f, "%%ename Demo\n%%cname 示範\n%%tcname 示範\n%%scname 示范\n%%chardef begin\na 甲\n%%chardef end\n");
+            fclose(f);
+            kk_linux_reload(&sess);
+            if (!kk_linux_custom_cin_localized_name(&sess, "Generic-custom-juFE-cin", "zh-HK", name, sizeof(name)) ||
+                strcmp(name, "示範")) {
+                fprintf(stderr, "parity-selftest: zh-HK custom .cin name was %s\n", name);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            if (!kk_linux_custom_cin_localized_name(&sess, "Generic-custom-juFE-cin", "zh-CN", name, sizeof(name)) ||
+                strcmp(name, "示范")) {
+                fprintf(stderr, "parity-selftest: zh-CN custom .cin name was %s\n", name);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            if (!kk_linux_custom_cin_localized_name(&sess, "Generic-custom-juFE-cin", "en", name, sizeof(name)) ||
+                strcmp(name, "Demo")) {
+                fprintf(stderr, "parity-selftest: English custom .cin name was %s\n", name);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            if (kk_linux_remove_cin(&sess, "Generic-custom-juFE-cin", err, sizeof(err)) != 0 ||
+                access(path, F_OK) == 0) {
+                fprintf(stderr, "parity-selftest: hyphenated custom .cin could not be removed (%s)\n", err);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+        }
+        {
             KkPlist *canto = kk_linux_plist_open(&sess, "SmartCantonese");
             kk_linux_plist_set(canto, "CandidateSelectionKeys", "1234567890abcdefghijklmnopqrstuvwxyzABCD");
             kk_linux_plist_write(canto);

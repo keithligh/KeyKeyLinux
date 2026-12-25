@@ -127,6 +127,8 @@ int  kk_linux_list_ims_all(KkLinuxSession *sess, int include_suppressed, KkImInf
 void kk_linux_ims_free(KkImInfo *ims);
 void kk_linux_localize_im_name(const char *identifier, const char *fallback, const char *ui_lang,
                                char *out, size_t out_len);
+int  kk_linux_custom_cin_localized_name(KkLinuxSession *sess, const char *identifier, const char *ui_lang,
+                                        char *out, size_t out_len);
 void kk_linux_im_badge(const char *identifier, const char *localized_name, char *out, size_t out_len);
 int  kk_linux_set_primary_im(KkLinuxSession *sess, const char *identifier);
 void kk_linux_select_im(KkLinuxSession *sess, const char *identifier, KkSnapshot *out);

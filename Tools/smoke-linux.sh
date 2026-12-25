@@ -82,6 +82,29 @@ if [ -z "$alpha_at" ] || [ -z "$zebra_at" ] || [ "$alpha_at" -ge "$zebra_at" ]; 
   fail "Preferences custom tables are not in KeyKeyMac filename order: $order_ux"
 fi
 rm -rf "$order_dir"
+loc_dir="$(mktemp -d /tmp/keykey-cin-lang-XXXX)"
+mkdir -p "$loc_dir/DataTables/Generic"
+printf '%%ename Demo\n%%cname 示範\n%%tcname 示範\n%%scname 示范\n%%selkey 1234567890\n%%chardef begin\na 甲\n%%chardef end\n' > "$loc_dir/DataTables/Generic/custom-juFE.cin"
+printf '%%ename MyCustomEN\n%%cname 舊名\n%%tcname 繁體顯示\n%%scname 简体显示\n%%selkey 123456789\n%%chardef begin\na 測\n%%chardef end\n' > "$loc_dir/DataTables/Generic/MyTable.cin"
+for loc in zh-HK zh-CN en; do
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>\n<key>UiLanguage</key><string>%s</string>\n</dict></plist>\n' "$loc" > "$loc_dir/com.keykeywin.KeyKey.plist"
+  loc_ux="$(KEYKEY_USER_DIR="$loc_dir" "$PREFS" --dump-ux)"
+  case "$loc" in
+    en)
+      echo "$loc_ux" | grep -q '^im.Generic-custom-juFE-cin=Demo$' || fail "English Preferences custom .cin name is not the KeyKeyMac CinHelper name: $loc_ux"
+      echo "$loc_ux" | grep -q '^im.Generic-MyTable-cin=MyCustomEN$' || fail "English Preferences MyTable name is not the KeyKeyMac CinHelper name: $loc_ux"
+      ;;
+    zh-CN)
+      echo "$loc_ux" | grep -q '^im.Generic-custom-juFE-cin=示范$' || fail "zh-CN Preferences custom .cin name is not the KeyKeyMac CinHelper name: $loc_ux"
+      echo "$loc_ux" | grep -q '^im.Generic-MyTable-cin=简体显示$' || fail "zh-CN Preferences MyTable name is not the KeyKeyMac CinHelper name: $loc_ux"
+      ;;
+    *)
+      echo "$loc_ux" | grep -q '^im.Generic-custom-juFE-cin=示範$' || fail "zh-HK Preferences custom .cin name is not the KeyKeyMac CinHelper name: $loc_ux"
+      echo "$loc_ux" | grep -q '^im.Generic-MyTable-cin=繁體顯示$' || fail "zh-HK Preferences MyTable name is not the KeyKeyMac CinHelper name: $loc_ux"
+      ;;
+  esac
+done
+rm -rf "$loc_dir"
 case "$ui_lang" in
   en)
     echo "$UX" | grep -q "^im.Generic-Relaxhk-cin=RelaxHK Cantonese (鬆馳耶魯)$" || fail "dump-ux English RelaxHK name is not the KeyKeyMac Preferences name: $UX"

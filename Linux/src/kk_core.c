@@ -2,6 +2,7 @@
 #include "keykey_linux.h"
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <iconv.h>
 #include <strings.h>
@@ -1209,6 +1210,77 @@ void kk_linux_localize_im_name(const char *identifier, const char *fallback, con
     snprintf(out, out_len, "%s", name ? name : (fallback && fallback[0] ? fallback : (identifier ? identifier : "")));
 }
 
+static void generic_module_id_from_filename(const char *file, char *out, size_t out_len) {
+    size_t used = 0;
+    const char *prefix = "Generic-";
+    if (!out || out_len == 0) return;
+    out[0] = 0;
+    while (prefix[used] && used + 1 < out_len) {
+        out[used] = prefix[used];
+        used++;
+    }
+    for (const char *p = file ? file : ""; *p && used + 1 < out_len; p++) {
+        out[used++] = (*p == '.') ? '-' : *p;
+    }
+    out[used] = 0;
+}
+
+static int find_cin_in_dir(const char *dir, const char *module_id,
+                           char *path_out, size_t path_len, char *file_out, size_t file_len) {
+    DIR *d;
+    struct dirent *ent;
+    if (!dir || !module_id || !module_id[0]) return 0;
+    d = opendir(dir);
+    if (!d) return 0;
+    while ((ent = readdir(d)) != NULL) {
+        const char *name = ent->d_name;
+        size_t len = strlen(name);
+        char mid[160];
+        if (len < 5 || strcasecmp(name + len - 4, ".cin") != 0) continue;
+        generic_module_id_from_filename(name, mid, sizeof(mid));
+        if (!strcasecmp(mid, module_id)) {
+            if (path_out && path_len) snprintf(path_out, path_len, "%s/%s", dir, name);
+            if (file_out && file_len) snprintf(file_out, file_len, "%s", name);
+            closedir(d);
+            return 1;
+        }
+    }
+    closedir(d);
+    return 0;
+}
+
+static int find_generic_cin_path(KkLinuxSession *sess, const char *module_id,
+                                 char *path_out, size_t path_len, char *file_out, size_t file_len) {
+    char dir[4200];
+    char name[256];
+    size_t n;
+    if (!sess || !module_id || strncmp(module_id, "Generic-", 8) != 0) return 0;
+    snprintf(dir, sizeof(dir), "%s/DataTables/Generic", sess->user_dir);
+    if (find_cin_in_dir(dir, module_id, path_out, path_len, file_out, file_len)) return 1;
+    /* Built-in tables live in the data directory; reverse-map only as a fallback. */
+    snprintf(name, sizeof(name), "%s", module_id + 8);
+    n = strlen(name);
+    if (n > 4 && !strcmp(name + n - 4, "-cin")) {
+        name[n - 4] = '\0';
+        for (char *p = name; *p; p++) {
+            if (*p == '-') *p = '.';
+        }
+    }
+    if (path_out && path_len) {
+        snprintf(path_out, path_len, "%s/DataTables/Generic/%s.cin", sess->user_dir, name);
+        if (access(path_out, R_OK) == 0) {
+            if (file_out && file_len) snprintf(file_out, file_len, "%s.cin", name);
+            return 1;
+        }
+        snprintf(path_out, path_len, "%s/DataTables/%s.cin", sess->data_dir, name);
+        if (access(path_out, R_OK) == 0) {
+            if (file_out && file_len) snprintf(file_out, file_len, "%s.cin", name);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int kk_linux_list_ims(KkLinuxSession *sess, KkImInfo *out, int max_out, int include_suppressed) {
     KkBytes bytes = kk_runtime_available_ims(sess->runtime);
     if (!bytes.ptr || bytes.len < 4) {
@@ -1662,6 +1734,68 @@ static void cin_seed_info_from_text(const char *text, CinSeedInfo *info) {
     }
 }
 
+int kk_linux_custom_cin_localized_name(KkLinuxSession *sess, const char *identifier, const char *ui_lang,
+                                       char *out, size_t out_len) {
+    char path[4400];
+    char file[256];
+    char *text = NULL;
+    CinSeedInfo info;
+    const char *name = NULL;
+    const char *lang = ui_lang ? ui_lang : "zh-HK";
+    if (!out || out_len == 0) return 0;
+    out[0] = 0;
+    if (!sess || !identifier || strncmp(identifier, "Generic-", 8) != 0) return 0;
+    if (is_builtin_generic_module(identifier)) return 0;
+    if (!find_generic_cin_path(sess, identifier, path, sizeof(path), file, sizeof(file))) return 0;
+    {
+        FILE *in = fopen(path, "rb");
+        long sz;
+        unsigned char *raw;
+        size_t got;
+        char err[160];
+        if (!in) return 0;
+        if (fseek(in, 0, SEEK_END) != 0 || (sz = ftell(in)) < 0 || fseek(in, 0, SEEK_SET) != 0) {
+            fclose(in);
+            return 0;
+        }
+        raw = (unsigned char *)malloc(sz > 0 ? (size_t)sz : 1);
+        got = raw ? fread(raw, 1, (size_t)sz, in) : 0;
+        fclose(in);
+        if (!raw || got != (size_t)sz) {
+            free(raw);
+            return 0;
+        }
+        text = kk_linux_decode_traditional_text(raw, got, err, sizeof(err));
+        free(raw);
+    }
+    if (!text) return 0;
+    memset(&info, 0, sizeof(info));
+    cin_seed_info_from_text(text, &info);
+    free(text);
+    if (strncasecmp(lang, "en", 2)) {
+        if (strstr(lang, "CN") || strstr(lang, "cn") || strstr(lang, "Hans") ||
+            strstr(lang, "SG") || strstr(lang, "sg")) {
+            if (info.scname[0]) name = info.scname;
+            else if (info.cname[0]) name = info.cname;
+        } else {
+            if (info.tcname[0]) name = info.tcname;
+            else if (info.cname[0]) name = info.cname;
+        }
+    }
+    if (!name && info.ename[0]) name = info.ename;
+    if (!name && info.cname[0]) name = info.cname;
+    if (!name && info.tcname[0]) name = info.tcname;
+    if (!name && info.scname[0]) name = info.scname;
+    if (!name && file[0]) {
+        size_t flen = strlen(file);
+        if (flen > 4 && !strcasecmp(file + flen - 4, ".cin")) file[flen - 4] = 0;
+        if (file[0]) name = file;
+    }
+    if (!name) name = identifier;
+    snprintf(out, out_len, "%s", name);
+    return 1;
+}
+
 static int name_contains_ci(const char *name, const char *ascii) {
     if (!name || !ascii) return 0;
     size_t n = strlen(ascii);
@@ -1714,23 +1848,11 @@ static int is_cangjie_like_cin(const char *module_id, const CinSeedInfo *info) {
 }
 
 static char *read_generic_cin_text(KkLinuxSession *sess, const char *module_id) {
-    if (!sess || !module_id || strncmp(module_id, "Generic-", 8) != 0) return NULL;
-    char name[256];
-    snprintf(name, sizeof(name), "%s", module_id + 8);
-    size_t n = strlen(name);
-    if (n > 4 && !strcmp(name + n - 4, "-cin")) {
-        name[n - 4] = '\0';
-        for (char *p = name; *p; p++) {
-            if (*p == '-') *p = '.';
-        }
-    }
     char path[4400];
-    snprintf(path, sizeof(path), "%s/DataTables/Generic/%s.cin", sess->user_dir, name);
-    FILE *in = fopen(path, "rb");
-    if (!in) {
-        snprintf(path, sizeof(path), "%s/DataTables/%s.cin", sess->data_dir, name);
-        in = fopen(path, "rb");
-    }
+    FILE *in;
+    if (!sess || !module_id || strncmp(module_id, "Generic-", 8) != 0) return NULL;
+    if (!find_generic_cin_path(sess, module_id, path, sizeof(path), NULL, 0)) return NULL;
+    in = fopen(path, "rb");
     if (!in) return NULL;
     if (fseek(in, 0, SEEK_END) != 0) {
         fclose(in);
@@ -2025,20 +2147,12 @@ int kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err,
         }
     }
     char path[4400];
-    /* Identifier is Generic-<file-with-dots-as-dashes>. Recover a best-effort filename. */
-    char name[256];
-    snprintf(name, sizeof(name), "%s", identifier + 8);
-    size_t n = strlen(name);
-    if (n > 4 && !strcmp(name + n - 4, "-cin")) {
-        name[n - 4] = '\0';
-        for (char *p = name; *p; p++) {
-            if (*p == '-') {
-                *p = '.';
-            }
-        }
-        snprintf(path, sizeof(path), "%s/DataTables/Generic/%s.cin", sess->user_dir, name);
-    } else {
-        snprintf(path, sizeof(path), "%s/DataTables/Generic/%s", sess->user_dir, identifier + 8);
+    /* Match KeyKeyMac: resolve the installed filename instead of reversing dashes. */
+    if (!find_generic_cin_path(sess, identifier, path, sizeof(path), NULL, 0)) {
+        KkAppearance appearance;
+        kk_linux_get_appearance(sess, &appearance);
+        snprintf(err, err_len, pick_ui_lang(appearance.ui_language, "無法移除 %s", "无法移除 %s", "Unable to remove %s"), identifier);
+        return -1;
     }
     if (unlink(path) != 0) {
         KkAppearance appearance;

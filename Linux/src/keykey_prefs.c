@@ -945,6 +945,14 @@ static void prefs_localize_mod_names(PrefsApp *app) {
         if (cin_name) {
             snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s", cin_name);
         }
+        if (!is_builtin_generic(app->mods[i].identifier) &&
+            !strncmp(app->mods[i].identifier, "Generic-", 8)) {
+            char custom[128];
+            if (kk_linux_custom_cin_localized_name(&app->sess, app->mods[i].identifier, app->ui_lang_code,
+                                                   custom, sizeof(custom))) {
+                snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s", custom);
+            }
+        }
         if (!strcmp(app->mods[i].identifier, "SmartCantonese")) {
             snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
                      prefs_t(app, "智慧粵語", "智慧粤语", "Smart Cantonese"));
@@ -1327,6 +1335,7 @@ static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->ctrl_backslash), live->ctrl_backslash);
     combo_set(app->assoc_mode, live->assoc_mode);
     if (app->sx_assoc_mode) combo_set(app->sx_assoc_mode, live->assoc_mode);
+    refresh_generic_list(app);
     fill_reverse_combo(app);
     combo_set(app->reverse, live->reverse);
     combo_set(app->simp_key, live->simp_key);
@@ -2634,7 +2643,9 @@ static void refresh_generic_list(PrefsApp *app) {
             const char *cin_name = prefs_builtin_cin_name(app, ims[i].identifier);
             if (cin_name) {
                 snprintf(app->generic_names[app->generic_count], sizeof(app->generic_names[app->generic_count]), "%s", cin_name);
-            } else {
+            } else if (!kk_linux_custom_cin_localized_name(&app->sess, ims[i].identifier, app->ui_lang_code,
+                                                          app->generic_names[app->generic_count],
+                                                          sizeof(app->generic_names[app->generic_count]))) {
                 kk_linux_localize_im_name(ims[i].identifier, ims[i].localized_name, app->ui_lang_code,
                                           app->generic_names[app->generic_count], sizeof(app->generic_names[app->generic_count]));
             }
@@ -5653,6 +5664,13 @@ static int dump_ux(void) {
                 char prefs_name[128];
                 dump_prefs_im_name(lang, ims[i].identifier, ims[i].localized_name,
                                    prefs_name, sizeof(prefs_name));
+                if (strncmp(ims[i].identifier, "Generic-", 8) == 0) {
+                    char custom[128];
+                    if (kk_linux_custom_cin_localized_name(&sess, ims[i].identifier, lang,
+                                                           custom, sizeof(custom))) {
+                        snprintf(prefs_name, sizeof(prefs_name), "%s", custom);
+                    }
+                }
                 printf("im.%s=%s\n", ims[i].identifier, prefs_name);
             }
             kk_linux_ims_free(ims);
