@@ -4500,8 +4500,8 @@ static GtkWidget *build_phrases(PrefsApp *app) {
         GtkCellRenderer *phrase = tree_column_renderer(app->phrase_list, 0);
         GtkCellRenderer *reading = tree_column_renderer(app->phrase_list, 1);
         GtkTreeViewColumn *phrase_col = gtk_tree_view_get_column(GTK_TREE_VIEW(app->phrase_list), 0);
-        if (phrase) g_object_set(phrase, "weight", PANGO_WEIGHT_MEDIUM, NULL);
-        if (reading) g_object_set(reading, "foreground", "#888888", NULL);
+        if (phrase) g_object_set(phrase, "weight", PANGO_WEIGHT_MEDIUM, "family", "Noto Sans CJK TC", NULL);
+        if (reading) g_object_set(reading, "foreground", "#888888", "family", "Noto Sans CJK TC", NULL);
         if (phrase_col) {
             gtk_tree_view_column_set_sizing(phrase_col, GTK_TREE_VIEW_COLUMN_FIXED);
             gtk_tree_view_column_set_fixed_width(phrase_col, 160);
@@ -5247,7 +5247,9 @@ static GtkWidget *build_tab_bar(PrefsApp *app) {
         app->tab_labels[i] = label;
     }
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->tab_btns[0]), TRUE);
-    gtk_widget_set_halign(bar, GTK_ALIGN_START);
+    /* The parent wrap centers this strip; keep the chips at their Mac 74×46 size. */
+    gtk_widget_set_halign(bar, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(bar, GTK_ALIGN_START);
     /* KeyKeyMac tab strip uses .padding(.horizontal, 10) and .padding(.vertical, 8). */
     gtk_widget_set_margin_start(bar, 10);
     gtk_widget_set_margin_end(bar, 10);
@@ -5710,7 +5712,9 @@ int main(int argc, char **argv) {
             /* KeyKeyMac placeholders use secondary gray, not theme warning orange. */
             "@define-color placeholder_text_color rgba(60, 60, 67, 0.55);"
             "#kk-about-github { padding: 0; min-height: 0; }"
-            "#kk-about-github label { font-size: 10pt; }",
+            "#kk-about-github label { font-size: 10pt; }"
+            /* Mixed readings such as 粵:zan,hai need a CJK face; Inter alone draws tofu. */
+            "treeview, treeview.view { font-family: \"Noto Sans CJK TC\", \"Noto Sans CJK SC\", Inter, sans-serif; }",
             -1, NULL);
         gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
                                                  GTK_STYLE_PROVIDER(css),
@@ -5752,7 +5756,16 @@ int main(int argc, char **argv) {
     gtk_widget_set_can_focus(app.notebook, FALSE);
     gtk_widget_set_vexpand(app.notebook, TRUE);
     app.tab_bar = build_tab_bar(&app);
-    gtk_box_pack_start(GTK_BOX(root), app.tab_bar, FALSE, FALSE, 0);
+    {
+        /* KeyKeyMac PreferencesRootView is a VStack: the nine-tab HStack is centered
+         * and only as tall as the chips. Do not expand the strip vertically. */
+        GtkWidget *tab_wrap = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_widget_set_hexpand(tab_wrap, TRUE);
+        gtk_widget_set_halign(tab_wrap, GTK_ALIGN_FILL);
+        gtk_box_set_center_widget(GTK_BOX(tab_wrap), app.tab_bar);
+        /* Fill the Preferences width so the nine-tab strip can sit in the Mac center. */
+        gtk_box_pack_start(GTK_BOX(root), tab_wrap, FALSE, TRUE, 0);
+    }
     gtk_box_pack_start(GTK_BOX(root), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(root), app.notebook, TRUE, TRUE, 0);
     g_signal_connect(app.notebook, "switch-page", G_CALLBACK(on_notebook_switch), &app);

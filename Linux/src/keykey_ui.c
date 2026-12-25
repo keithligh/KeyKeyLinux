@@ -1584,6 +1584,13 @@ static gboolean on_punct_key(GtkWidget *widget, GdkEventKey *event, gpointer dat
     return FALSE;
 }
 
+static void on_punct_destroyed(GtkWidget *widget, gpointer data) {
+    KkUiHost *ui = (KkUiHost *)data;
+    if (!ui || ui->punct != widget) return;
+    ui->punct = NULL;
+    ui->punct_area = NULL;
+}
+
 static void ensure_punct(KkUiHost *ui) {
     if (ui->punct) return;
     ui->punct = gtk_window_new(GTK_WINDOW_TOPLEVEL);
@@ -1597,6 +1604,7 @@ static void ensure_punct(KkUiHost *ui) {
     gtk_window_set_resizable(GTK_WINDOW(ui->punct), FALSE);
     gtk_window_move(GTK_WINDOW(ui->punct), 200, 200);
     g_signal_connect(ui->punct, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete), NULL);
+    g_signal_connect(ui->punct, "destroy", G_CALLBACK(on_punct_destroyed), ui);
     g_signal_connect(ui->punct, "key-press-event", G_CALLBACK(on_punct_key), ui);
     ui->punct_area = gtk_drawing_area_new();
     gtk_widget_add_events(ui->punct_area, GDK_BUTTON_PRESS_MASK | GDK_POINTER_MOTION_MASK);
@@ -1644,8 +1652,10 @@ static void layout_symbols(KkUiHost *ui) {
     int w = 360;
     int h = 12 + rows * (cell_h + gap);
     if (h < 210) h = 210;
-    gtk_widget_set_size_request(ui->symbol_area, w, h);
-    gtk_widget_queue_draw(ui->symbol_area);
+    if (ui->symbol_area) {
+        gtk_widget_set_size_request(ui->symbol_area, w, h);
+        gtk_widget_queue_draw(ui->symbol_area);
+    }
 }
 
 static gboolean on_symbol_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
@@ -1713,6 +1723,14 @@ static gboolean on_symbols_key(GtkWidget *widget, GdkEventKey *event, gpointer d
     return FALSE;
 }
 
+static void on_symbols_destroyed(GtkWidget *widget, gpointer data) {
+    KkUiHost *ui = (KkUiHost *)data;
+    if (!ui || ui->symbols != widget) return;
+    ui->symbols = NULL;
+    ui->symbol_combo = NULL;
+    ui->symbol_area = NULL;
+}
+
 static void ensure_symbols(KkUiHost *ui) {
     if (ui->symbols) return;
     ui->symbols = gtk_window_new(GTK_WINDOW_TOPLEVEL);
@@ -1726,6 +1744,7 @@ static void ensure_symbols(KkUiHost *ui) {
     gtk_window_set_skip_pager_hint(GTK_WINDOW(ui->symbols), TRUE);
     gtk_window_set_type_hint(GTK_WINDOW(ui->symbols), GDK_WINDOW_TYPE_HINT_UTILITY);
     g_signal_connect(ui->symbols, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete), NULL);
+    g_signal_connect(ui->symbols, "destroy", G_CALLBACK(on_symbols_destroyed), ui);
     g_signal_connect(ui->symbols, "key-press-event", G_CALLBACK(on_symbols_key), ui);
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_container_set_border_width(GTK_CONTAINER(root), 8);
@@ -1753,6 +1772,7 @@ static void reload_symbols(KkUiHost *ui) {
     ui->cats = NULL;
     ui->cat_count = 0;
     kk_linux_symbol_categories(ui->sess, &ui->cats, &ui->cat_count);
+    if (!ui->symbol_combo || !ui->symbol_area) return;
     g_signal_handlers_block_by_func(ui->symbol_combo, G_CALLBACK(on_symbol_cat), ui);
     gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(ui->symbol_combo));
     for (int i = 0; i < ui->cat_count; i++) {
@@ -2134,7 +2154,7 @@ void kk_ui_toast(KkUiHost *ui, const char *text) {
 }
 
 int kk_ui_symbols_visible(KkUiHost *ui) {
-    return ui->symbols && gtk_widget_get_visible(ui->symbols);
+    return ui && ui->symbols && gtk_widget_get_visible(ui->symbols);
 }
 
 int kk_ui_dismiss_symbols_on_escape(KkUiHost *ui, uint32_t keyval) {
@@ -2145,7 +2165,7 @@ int kk_ui_dismiss_symbols_on_escape(KkUiHost *ui, uint32_t keyval) {
 }
 
 int kk_ui_punctuation_visible(KkUiHost *ui) {
-    return ui->punct && gtk_widget_get_visible(ui->punct);
+    return ui && ui->punct && gtk_widget_get_visible(ui->punct);
 }
 
 int kk_ui_handle_symbol_key(KkUiHost *ui, uint32_t keyval, uint32_t state) {
