@@ -53,7 +53,7 @@ has "floating_bar=1" "$UX" || fail "floating bar missing from UX contract"
 has "candidate_panel=1" "$UX" || fail "candidate panel missing from UX contract"
 has "symbol_panel=1" "$UX" || fail "symbol panel missing from UX contract"
 has "punctuation_keyboard=1" "$UX" || fail "punctuation keyboard missing from UX contract"
-has "ssot=KeyKeyMac" "$UX" || fail "UX SSOT is not KeyKeyMac"
+has "ssot=KeyKey" "$UX" || fail "UX contract is not the native Linux KeyKey product"
 has "^tab.0=" "$UX" || fail "dump-ux did not emit live Preferences tab titles"
 has "^sandbox_placeholder=" "$UX" || fail "dump-ux did not emit the Mac sandbox placeholder"
 ui_lang="$(awk -F= '/^ui_language=/{print $2; exit}' <<< "$UX")"
@@ -73,6 +73,23 @@ grep -q '跟隨 Ubuntu 系統主題' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fai
 grep -q 'Could not load the KeyKey lexicon' "$ROOT_DIR/Linux/src/keykey_pad.c" || fail "Typing pad lexicon error is not localized for English"
 grep -q '无法加载 KeyKey 词库' "$ROOT_DIR/Linux/src/keykey_pad.c" || fail "Typing pad lexicon error is not localized for zh-CN"
 grep -q '橫式候選窗 (現代 Ubuntu)' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Appearance horizontal candidate label still names macOS instead of Ubuntu"
+grep -q 'loaded_primary' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences can overwrite a live input-method change"
+grep -q 'plist_monitor' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences does not watch live input-method changes"
+grep -q 'poll_prefs_plist' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences does not poll the shared plist for live input-method changes"
+grep -q 'g_file_monitor_directory' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences watches the plist inode instead of the user-data directory"
+sync_dir="$(mktemp -d /tmp/keykey-sync-XXXX)"
+if [ -n "${DISPLAY:-}" ]; then
+  sync_out="$(KEYKEY_USER_DIR="$sync_dir" "$PREFS" --prefs-sync-selftest)"
+elif command -v xvfb-run >/dev/null 2>&1; then
+  sync_out="$(KEYKEY_USER_DIR="$sync_dir" xvfb-run -a "$PREFS" --prefs-sync-selftest)"
+else
+  fail "Preferences live-reload selftest needs a display"
+fi
+has "reload_primary=Generic-simplex-cin" "$sync_out" || fail "Preferences did not reload a live input-method change: $sync_out"
+has "dirty_ui_primary=Generic-simplex-cin" "$sync_out" || fail "Dirty Preferences reloaded over unsaved edits: $sync_out"
+has "apply_disk_primary=HanyuPinyin" "$sync_out" || fail "Apply overwrote a live input-method change: $sync_out"
+has "prefs-sync-selftest OK" "$sync_out" || fail "Preferences live-reload selftest failed: $sync_out"
+rm -rf "$sync_dir"
 if grep -n 'macOS' "$ROOT_DIR/Linux/src/keykey_prefs.c" | grep -v 'KeyKeyMac'; then
   fail "Preferences still shows macOS copy on Ubuntu"
 fi

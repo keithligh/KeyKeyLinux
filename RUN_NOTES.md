@@ -1,5 +1,11 @@
 # Engineering Run Notes
 
+## KKU-2026-12-25-LINUX — Native Linux last-mile closeout
+
+- **Hypothesis:** KeyKey for Ubuntu is finished as a native Linux IME when Preferences cannot overwrite a live input-method change, and the product copy no longer describes a Mac port.
+- **Smoke:** `mgoi` + Space committed `唔該`; `--dump-ux` reported `ssot=KeyKey`; `--prefs-sync-selftest` reloaded a live input-method change and kept that method on Apply.
+- **Decision:** Still awaiting explicit human release approval.
+
 ## KKU-2026-12-25-CINLANG — Custom .cin names follow Preferences language
 
 - **Hypothesis:** Preferences matches KeyKeyMac only when custom `.cin` names follow CinHelper as soon as the UI language changes, and hyphenated table filenames still remove and seed correctly.

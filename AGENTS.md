@@ -4,7 +4,7 @@
 
 - Canonical machine-checked policy lives in [asga.policy.json](asga.policy.json).
 - A Ubuntu `.deb` is not releasable just because smoke tests printed `SMOKE OK`.
-- KeyKeyMac is the user-experience SSOT. A faithful Ubuntu port must ship the floating status bar, candidate panel, symbol table, punctuation keyboard, and the nine preference tabs.
+- KeyKey for Ubuntu is a native Linux IME. It must ship the floating status bar, candidate panel, symbol table, punctuation keyboard, and the nine preference tabs.
 - Prospective plans must declare `ux.ssot`, `ux.preferences_tabs`, and the other `ux.*` fields in `asga.policy.json`.
 - Persist hash-bound verification receipts in `receipts/`. Do not rely on `/tmp` output.
 - External review is `advisory_only: true` and never overrides a failing deterministic gate.

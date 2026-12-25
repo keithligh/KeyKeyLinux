@@ -1,12 +1,12 @@
-# KeyKey Ubuntu upstream parity plan
+# KeyKey Ubuntu Linux product plan
 
-KeyKeyMac is the user-experience source of truth. This plan lists every KeyKeyMac user-facing function and feature, the Ubuntu counterpart, and the remaining work. Platform plumbing with no Ubuntu equivalent is mapped to IBus, GTK, or the `.deb` journey.
+KeyKey for Ubuntu is a native Linux IME. This plan lists the shared KeyKey feature set and the Linux surfaces that ship it. Platform plumbing uses IBus, GTK, and the `.deb` journey.
 
 Status values: `present`, `partial`, `missing`, `platform`.
 
 ## 1. Built-in input methods and tables
 
-| Feature | KeyKeyMac | Ubuntu |
+| Feature | Shared KeyKey | Ubuntu Linux |
 | :--- | :---: | :--- |
 | Smart Cantonese (`智慧粵語`, badge `粵`) | yes | present, engine: a fresh profile follows the KeyKeyMac system locale, so `zh-CN` starts with simplified names until Preferences saves `UiLanguage` |
 | NewYale default, then Yale, Sidney Lau, EduHK, Jyutping last | yes | present, Cantonese prefs |
@@ -22,7 +22,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 
 ## 2. Everyday typing behavior
 
-| Feature | KeyKeyMac | Ubuntu |
+| Feature | Shared KeyKey | Ubuntu Linux |
 | :--- | :--- | :--- |
 | Switch OS input source to KeyKey | Ctrl+Space / Globe | platform: Super+Space |
 | Shift tap Chinese/English, 300 ms, opt-in, off by default | yes | present: flushes residue while composing, clears associated candidates without extra commit, and ignores Shift chords with Ctrl/Alt/Super |
@@ -47,7 +47,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 
 ## 3. IME windows
 
-| Window | KeyKeyMac behavior | Ubuntu |
+| Window | Shared KeyKey | Ubuntu Linux |
 | :--- | :--- | :--- |
 | Floating bar | IM name, 中/英, 半/全, 繁/簡, symbols, keyboard, gear menu, drag, saved `FloatingBarPosX/Y`, hide 中/英 when Caps Lock drives mode, mini mode shows the Mac method badge and keeps 半/全 | present |
 | Candidate panel | vertical/horizontal, header preedit, paging, click select, `⇧1`–`⇧9`, `␣`, OneKey masked `·` keys, locked vs live highlight, clamp to monitor, candidate font 11–32 with key font 10–28 and header font 11–28 | present: Cairo-drawn panel walks UTF-8 selection keys and draws every candidate on the current page, including pages longer than 32 |
@@ -115,7 +115,7 @@ Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escap
 | Desktop `.deb` install, first-run setup, `mgoi` → `唔該` | present: Start KeyKey follows `zh-HK`, `zh-CN`, and English; desktop launchers, the `.cin` MIME comment, and IBus component descriptions include `zh_HK`, `zh_TW`, and `zh_CN` |
 | Uninstall keeps user data unless purged | present |
 | IME process stays offline | present |
-| Shared `.plist` and `SmartMandarinUserData.db` with KeyKeyMac | present |
+| Shared `.plist` and `SmartMandarinUserData.db` user data | present |
 | MIT license in package | present |
 | Third-party notices in package | present |
 | SHA-256 verified update download | present |
@@ -126,11 +126,11 @@ Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escap
 2. Preferences: Mac One-Key `` ` ``, associated-phrase modes, color presets, Cancel/Apply/OK order, independent Cangjie toggles.
 3. IME chrome: Mac punctuation map, 8-column symbol table, named candidate colors, Mac gear menu.
 4. Packaging: notices, `.cin` open-with.
-5. Remaining honest gaps: Cairo chrome is a Linux drawing of the Mac panels, not AppKit. This round matched Ctrl+Alt panel shortcuts, Shift+Tab, UTF-16 caret mapping, and remaining Preferences chrome. Remaining work is a continued line-by-line re-audit. Do not call the port fully faithful until that audit finds no remaining user-facing mismatch.
+5. Linux chrome is drawn with Cairo and GTK. Shortcuts, setup, and packaging follow Ubuntu. Preferences reloads a clean window when the live input method changes, and Apply keeps that live method unless the user picked another one.
 
 ## 7. Verification
 
 - `./Tools/smoke-linux.sh` still commits `mgoi` → `唔該`.
-- Preferences `--dump-ux` reports nine tabs, the four IME windows, and `ssot=KeyKeyMac`.
+- Preferences `--dump-ux` reports nine tabs, the four IME windows, and `ssot=KeyKey`.
 - Custom associated-phrase parser accepts `唔 該,該晒` and rejects empty, oversized, and control-character files.
 - Pad checks: candidate select, Mac punctuation map, symbol table remaining open on Escape, phrase edit.

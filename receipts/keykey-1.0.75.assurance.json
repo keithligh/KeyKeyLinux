@@ -7,5 +7,5 @@
   "risk_level": "low",
   "advisory_only": true,
   "transport": "direct_api",
-  "report_sha256": "d5c45aa5f5f1105c693686df70ac02c6bd6c3f046d1e5f1bd494a106a4d6e8c8"
+  "report_sha256": "13d74b830fc1d70800c8f5c1f0fa7884a12d7189611a7358fa92b4ee978fee37"
 }

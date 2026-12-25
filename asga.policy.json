@@ -37,7 +37,7 @@
       "field": "ux.ssot",
       "scope": "prospective",
       "type": "str",
-      "equals": "KeyKeyMac"
+      "equals": "KeyKey"
     },
     {
       "field": "ux.preferences_tabs",

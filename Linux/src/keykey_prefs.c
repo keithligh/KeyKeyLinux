@@ -1,4 +1,4 @@
-/* KeyKey Preferences: nine tabs matching KeyKeyMac. */
+/* KeyKey Preferences: nine tabs for the native Linux IME. */
 #include "keykey_linux.h"
 #include "keykey_ui.h"
 
@@ -12,6 +12,7 @@
 #include <string.h>
 #include <strings.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -238,6 +239,13 @@ typedef struct {
     int custom_assoc_has_file;
     int active_tab;
     int cj_loaded_gen;
+    int ignore_watch;
+    char loaded_primary[128];
+    GFileMonitor *plist_monitor;
+    guint plist_poll_id;
+    time_t plist_mtime;
+    long plist_mtime_nsec;
+    off_t plist_size;
 } PrefsApp;
 
 typedef struct {
@@ -1908,6 +1916,7 @@ static GtkWidget *build_phrases(PrefsApp *app);
 static GtkWidget *build_snippets(PrefsApp *app);
 static GtkWidget *build_about(PrefsApp *app);
 static void load_cj_pane(PrefsApp *app);
+static void remember_plist_mtime(PrefsApp *app);
 static void refresh_generic_list(PrefsApp *app);
 static void load_generic_pane(PrefsApp *app);
 static void sync_generic_stroke_visibility(PrefsApp *app);
@@ -1948,6 +1957,8 @@ static void load_all(PrefsApp *app) {
     char *primary = kk_linux_plist_get(g, "PrimaryInputMethod", "SmartCantonese");
     refresh_primary_combo(app);
     combo_set(app->primary, primary);
+    snprintf(app->loaded_primary, sizeof(app->loaded_primary), "%s",
+             primary && primary[0] ? primary : "SmartCantonese");
     int cj_gen5 = primary && (!strcasecmp(primary, "Generic-cj5-hk-cin") ||
                               !strcasecmp(primary, "Generic-simplex5-hk-cin"));
     free(primary);
@@ -2147,13 +2158,29 @@ static void load_all(PrefsApp *app) {
 }
 
 static int save_all(PrefsApp *app) {
+    int ok;
+    app->ignore_watch = 1;
     KkPlist *g = kk_linux_plist_open(&app->sess, NULL);
     KkPlist *c = kk_linux_plist_open(&app->sess, "SmartCantonese");
     KkPlist *sm = kk_linux_plist_open(&app->sess, "SmartMandarin");
     KkPlist *tm = kk_linux_plist_open(&app->sess, "TraditionalMandarin");
     KkPlist *py = kk_linux_plist_open(&app->sess, "HanyuPinyin");
 
-    kk_linux_plist_set(g, "PrimaryInputMethod", combo_id(app->primary));
+    {
+        char keep_primary[128];
+        const char *ui_primary = combo_id(app->primary);
+        char *disk_primary = kk_linux_plist_get(g, "PrimaryInputMethod", "SmartCantonese");
+        snprintf(keep_primary, sizeof(keep_primary), "%s",
+                 ui_primary && ui_primary[0] ? ui_primary : "SmartCantonese");
+        /* Keep a live IME cycle if Preferences still shows the method it loaded. */
+        if (app->loaded_primary[0] && !strcmp(keep_primary, app->loaded_primary) &&
+            disk_primary && disk_primary[0] && strcmp(disk_primary, app->loaded_primary)) {
+            snprintf(keep_primary, sizeof(keep_primary), "%s", disk_primary);
+        }
+        free(disk_primary);
+        kk_linux_plist_set(g, "PrimaryInputMethod", keep_primary);
+        snprintf(app->loaded_primary, sizeof(app->loaded_primary), "%s", keep_primary);
+    }
     kk_linux_plist_set(g, "InitialInputMode", combo_id(app->initial_mode));
     {
         char lang[16];
@@ -2185,6 +2212,7 @@ static int save_all(PrefsApp *app) {
     if (enabled_n < 1) {
         free(sup_store);
         kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(sm); kk_linux_plist_close(tm); kk_linux_plist_close(py);
+        app->ignore_watch = 0;
         return 0;
     }
     kk_linux_plist_set_array(g, "ModulesSuppressedFromUI", sup_store, sup_n);
@@ -2350,7 +2378,7 @@ static int save_all(PrefsApp *app) {
         kk_linux_plist_close(gp);
     }
 
-    int ok = kk_linux_plist_write(g) && kk_linux_plist_write(c) && kk_linux_plist_write(sm) &&
+    ok = kk_linux_plist_write(g) && kk_linux_plist_write(c) && kk_linux_plist_write(sm) &&
              kk_linux_plist_write(tm) && kk_linux_plist_write(py) && kk_linux_plist_write(cj) && kk_linux_plist_write(sx) &&
              save_snips(app) == 0 && save_custom_assoc_if_dirty(app);
     kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(sm); kk_linux_plist_close(tm); kk_linux_plist_close(py);
@@ -2361,10 +2389,18 @@ static int save_all(PrefsApp *app) {
                  prefs_t(app, "無法儲存設定：%s", "无法保存设置：%s", "Failed to save preferences: %s"),
                  g_strerror(errno));
         set_prefs_error(app, msg);
+        app->ignore_watch = 0;
         return 0;
     }
     kk_linux_reload(&app->sess);
     kk_linux_signal_config_reload(app->sess.user_dir);
+    {
+        int saved = app->suppress;
+        app->suppress = 1;
+        refresh_primary_combo(app);
+        combo_set(app->primary, app->loaded_primary);
+        app->suppress = saved;
+    }
     {
         int saved = app->suppress;
         app->suppress = 1;
@@ -2380,6 +2416,8 @@ static int save_all(PrefsApp *app) {
     }
     refresh_sandbox_apply_bar(app);
     set_prefs_error(app, "");
+    remember_plist_mtime(app);
+    app->ignore_watch = 0;
     return 1;
 }
 
@@ -5521,6 +5559,198 @@ static void on_caps_lock_toggle(GtkToggleButton *button, gpointer data) {
     g_syncing_mode_toggles = 0;
 }
 
+static void prefs_plist_path(PrefsApp *app, char *out, size_t out_len) {
+    snprintf(out, out_len, "%s/com.keykeywin.KeyKey.plist", app && app->sess.user_dir[0] ? app->sess.user_dir : "");
+}
+
+static void remember_plist_mtime(PrefsApp *app) {
+    char path[4200];
+    struct stat st;
+    prefs_plist_path(app, path, sizeof(path));
+    if (stat(path, &st) == 0) {
+        app->plist_mtime = st.st_mtim.tv_sec;
+        app->plist_mtime_nsec = st.st_mtim.tv_nsec;
+        app->plist_size = st.st_size;
+    }
+}
+
+static int plist_stamp_changed(PrefsApp *app, const struct stat *st) {
+    return st->st_mtim.tv_sec != app->plist_mtime ||
+           st->st_mtim.tv_nsec != app->plist_mtime_nsec ||
+           st->st_size != app->plist_size;
+}
+
+static void reload_prefs_if_clean(PrefsApp *app) {
+    if (!app || app->suppress || app->dirty || app->ignore_watch) return;
+    app->ignore_watch = 1;
+    kk_linux_reload(&app->sess);
+    load_all(app);
+    load_cj_pane(app);
+    refresh_assoc_status(app);
+    refresh_snips(app);
+    remember_plist_mtime(app);
+    app->ignore_watch = 0;
+}
+
+static void on_plist_changed(GFileMonitor *monitor, GFile *file, GFile *other,
+                             GFileMonitorEvent event, gpointer data) {
+    char *name;
+    (void)monitor;
+    (void)other;
+    if (event != G_FILE_MONITOR_EVENT_CHANGED && event != G_FILE_MONITOR_EVENT_CREATED &&
+        event != G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT &&
+        event != G_FILE_MONITOR_EVENT_ATTRIBUTE_CHANGED &&
+        event != G_FILE_MONITOR_EVENT_MOVED &&
+        event != G_FILE_MONITOR_EVENT_RENAMED) {
+        return;
+    }
+    name = file ? g_file_get_basename(file) : NULL;
+    if (!name || !strcmp(name, "com.keykeywin.KeyKey.plist") || !strcmp(name, ".keykey_reload_gen")) {
+        reload_prefs_if_clean((PrefsApp *)data);
+    }
+    g_free(name);
+}
+
+static gboolean on_prefs_focus_in(GtkWidget *widget, GdkEventFocus *event, gpointer data) {
+    (void)widget;
+    (void)event;
+    reload_prefs_if_clean((PrefsApp *)data);
+    return FALSE;
+}
+
+static gboolean poll_prefs_plist(gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    char path[4200];
+    struct stat st;
+    if (!app) return FALSE;
+    prefs_plist_path(app, path, sizeof(path));
+    if (stat(path, &st) == 0 && plist_stamp_changed(app, &st)) {
+        reload_prefs_if_clean(app);
+    }
+    return TRUE;
+}
+
+static void watch_prefs_plist(PrefsApp *app) {
+    GFile *dir;
+    if (!app || !app->sess.user_dir[0] || app->plist_monitor) return;
+    dir = g_file_new_for_path(app->sess.user_dir);
+    app->plist_monitor = g_file_monitor_directory(dir, G_FILE_MONITOR_WATCH_MOVES, NULL, NULL);
+    g_object_unref(dir);
+    if (app->plist_monitor) {
+        g_signal_connect(app->plist_monitor, "changed", G_CALLBACK(on_plist_changed), app);
+    }
+    remember_plist_mtime(app);
+    if (!app->plist_poll_id) {
+        app->plist_poll_id = g_timeout_add(400, poll_prefs_plist, app);
+    }
+}
+
+static int g_sync_selftest_rc = 1;
+
+static int write_primary_method(PrefsApp *app, const char *method) {
+    KkPlist *g;
+    int ok;
+    if (!app || !method || !method[0]) return 0;
+    g = kk_linux_plist_open(&app->sess, NULL);
+    if (!g) return 0;
+    kk_linux_plist_set(g, "PrimaryInputMethod", method);
+    ok = kk_linux_plist_write(g);
+    kk_linux_plist_close(g);
+    return ok;
+}
+
+static char *read_primary_method(PrefsApp *app) {
+    KkPlist *g;
+    char *primary;
+    if (!app) return NULL;
+    g = kk_linux_plist_open(&app->sess, NULL);
+    if (!g) return NULL;
+    primary = kk_linux_plist_get(g, "PrimaryInputMethod", "SmartCantonese");
+    kk_linux_plist_close(g);
+    return primary;
+}
+
+static gboolean prefs_sync_selftest_apply_guard(gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    const char *ui = combo_id(app->primary);
+    char *disk;
+    if (strcmp(ui, "Generic-simplex-cin")) {
+        fprintf(stderr, "prefs-sync-selftest: dirty Preferences reloaded over unsaved edits: %s\n", ui);
+        gtk_main_quit();
+        return FALSE;
+    }
+    printf("dirty_ui_primary=%s\n", ui);
+    if (!save_all(app)) {
+        fprintf(stderr, "prefs-sync-selftest: Apply failed\n");
+        gtk_main_quit();
+        return FALSE;
+    }
+    disk = read_primary_method(app);
+    if (!disk || strcmp(disk, "HanyuPinyin")) {
+        fprintf(stderr, "prefs-sync-selftest: Apply overwrote the live input method: %s\n",
+                disk ? disk : "");
+        free(disk);
+        gtk_main_quit();
+        return FALSE;
+    }
+    printf("apply_disk_primary=%s\n", disk);
+    free(disk);
+    ui = combo_id(app->primary);
+    if (strcmp(ui, "HanyuPinyin")) {
+        fprintf(stderr, "prefs-sync-selftest: Apply did not adopt the live input method: %s\n", ui);
+        gtk_main_quit();
+        return FALSE;
+    }
+    printf("prefs-sync-selftest OK\n");
+    g_sync_selftest_rc = 0;
+    gtk_main_quit();
+    return FALSE;
+}
+
+static gboolean prefs_sync_selftest_dirty_write(gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    const char *ui = combo_id(app->primary);
+    if (strcmp(ui, "Generic-simplex-cin")) {
+        fprintf(stderr, "prefs-sync-selftest: live reload did not adopt Quick 3: %s\n", ui);
+        gtk_main_quit();
+        return FALSE;
+    }
+    printf("reload_primary=%s\n", ui);
+    app->dirty = 1;
+    if (!write_primary_method(app, "HanyuPinyin")) {
+        fprintf(stderr, "prefs-sync-selftest: could not write the live input method\n");
+        gtk_main_quit();
+        return FALSE;
+    }
+    g_timeout_add(900, prefs_sync_selftest_apply_guard, app);
+    return FALSE;
+}
+
+static gboolean prefs_sync_selftest_reload_write(gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    if (!write_primary_method(app, "Generic-simplex-cin")) {
+        fprintf(stderr, "prefs-sync-selftest: could not write Quick 3\n");
+        gtk_main_quit();
+        return FALSE;
+    }
+    g_timeout_add(1200, prefs_sync_selftest_dirty_write, app);
+    return FALSE;
+}
+
+static int run_prefs_sync_selftest(PrefsApp *app) {
+    g_sync_selftest_rc = 1;
+    if (!write_primary_method(app, "SmartCantonese")) {
+        fprintf(stderr, "prefs-sync-selftest: could not seed Smart Cantonese\n");
+        return 1;
+    }
+    kk_linux_reload(&app->sess);
+    load_all(app);
+    remember_plist_mtime(app);
+    g_timeout_add(200, prefs_sync_selftest_reload_write, app);
+    gtk_main();
+    return g_sync_selftest_rc;
+}
+
 static void on_apply(GtkButton *b, gpointer data) {
     (void)b;
     save_all((PrefsApp *)data);
@@ -5628,7 +5858,7 @@ static int dump_ux(void) {
     printf("candidate_panel=1\n");
     printf("symbol_panel=1\n");
     printf("punctuation_keyboard=1\n");
-    printf("ssot=KeyKeyMac\n");
+    printf("ssot=KeyKey\n");
 
     memset(&sess, 0, sizeof(sess));
     snprintf(lang, sizeof(lang), "zh-HK");
@@ -5708,8 +5938,11 @@ int main(int argc, char **argv) {
     const char *open_tab = NULL;
     const char *import_cin = NULL;
     int check_update = 0;
+    int sync_selftest = 0;
+    int exit_code = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--dump-ux")) return dump_ux();
+        if (!strcmp(argv[i], "--prefs-sync-selftest")) sync_selftest = 1;
         if (!strcmp(argv[i], "--tab") && i + 1 < argc) open_tab = argv[++i];
         else if (!strcmp(argv[i], "--import-cin") && i + 1 < argc) import_cin = argv[++i];
         else if (!import_cin && argv[i][0] != '-' && strstr(argv[i], ".cin")) import_cin = argv[i];
@@ -5777,6 +6010,7 @@ int main(int argc, char **argv) {
     gtk_widget_set_size_request(app.window, 820, 620);
     g_signal_connect(app.window, "destroy", G_CALLBACK(gtk_main_quit), NULL);
     g_signal_connect(app.window, "key-press-event", G_CALLBACK(on_prefs_key), &app);
+    g_signal_connect(app.window, "focus-in-event", G_CALLBACK(on_prefs_focus_in), &app);
     {
         GtkAccelGroup *accels = gtk_accel_group_new();
         gtk_window_add_accel_group(GTK_WINDOW(app.window), accels);
@@ -5853,6 +6087,7 @@ int main(int argc, char **argv) {
     gtk_box_pack_start(GTK_BOX(root), buttons, FALSE, FALSE, 0);
 
     load_all(&app);
+    watch_prefs_plist(&app);
     load_cj_pane(&app);
     refresh_assoc_status(&app);
     if (import_cin) {
@@ -5872,26 +6107,30 @@ int main(int argc, char **argv) {
             set_prefs_error(&app, err);
         }
     }
-    gtk_widget_show_all(app.window);
-    /* Leave keyboard focus off the tab chips so Space cannot switch pages.
-     * Do not grab the toplevel: that would keep IBus from focusing the sandbox. */
-    gtk_window_set_focus(GTK_WINDOW(app.window), NULL);
-    if (app.error_banner && (!gtk_label_get_text(GTK_LABEL(app.error)) || !gtk_label_get_text(GTK_LABEL(app.error))[0])) {
-        gtk_widget_hide(app.error_banner);
+    if (sync_selftest) {
+        exit_code = run_prefs_sync_selftest(&app);
+    } else {
+        gtk_widget_show_all(app.window);
+        /* Leave keyboard focus off the tab chips so Space cannot switch pages.
+         * Do not grab the toplevel: that would keep IBus from focusing the sandbox. */
+        gtk_window_set_focus(GTK_WINDOW(app.window), NULL);
+        if (app.error_banner && (!gtk_label_get_text(GTK_LABEL(app.error)) || !gtk_label_get_text(GTK_LABEL(app.error))[0])) {
+            gtk_widget_hide(app.error_banner);
+        }
+        refresh_sandbox_apply_bar(&app);
+        refresh_snips(&app);
+        refresh_assoc_controls(&app);
+        if (open_tab) {
+            gtk_notebook_set_current_page(GTK_NOTEBOOK(app.notebook), tab_index_for_name(open_tab));
+        }
+        on_notebook_switch(GTK_NOTEBOOK(app.notebook), NULL, (guint)gtk_notebook_get_current_page(GTK_NOTEBOOK(app.notebook)), &app);
+        g_idle_add(reveal_pref_lists, &app);
+        if (check_update) {
+            on_check_update(NULL, &app);
+        }
+        sync_generic_stroke_visibility(&app);
+        gtk_main();
     }
-    refresh_sandbox_apply_bar(&app);
-    refresh_snips(&app);
-    refresh_assoc_controls(&app);
-    if (open_tab) {
-        gtk_notebook_set_current_page(GTK_NOTEBOOK(app.notebook), tab_index_for_name(open_tab));
-    }
-    on_notebook_switch(GTK_NOTEBOOK(app.notebook), NULL, (guint)gtk_notebook_get_current_page(GTK_NOTEBOOK(app.notebook)), &app);
-    g_idle_add(reveal_pref_lists, &app);
-    if (check_update) {
-        on_check_update(NULL, &app);
-    }
-    sync_generic_stroke_visibility(&app);
-    gtk_main();
     free(app.custom_assoc_text);
     snip_clear_all(&app);
     free(app.mods);
@@ -5901,6 +6140,14 @@ int main(int argc, char **argv) {
     free(app.generic_builtin);
     free(g_generic_drafts);
     g_generic_drafts = NULL;
+    if (app.plist_poll_id) {
+        g_source_remove(app.plist_poll_id);
+        app.plist_poll_id = 0;
+    }
+    if (app.plist_monitor) {
+        g_object_unref(app.plist_monitor);
+        app.plist_monitor = NULL;
+    }
     kk_linux_session_close(&app.sess);
-    return 0;
+    return exit_code;
 }

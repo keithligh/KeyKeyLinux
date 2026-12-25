@@ -1,16 +1,16 @@
 # KeyKey for Ubuntu
 
-The classic KeyKey typing feel, ported to Ubuntu. This is a Cantonese-first Traditional Chinese IME: continuous Smart Cantonese, Quick / Cangjie (5th and 3rd generation), Five-Stroke, Hanyu Pinyin, Smart / Traditional Phonetic, and custom `.cin` tables.
+Native Ubuntu KeyKey. This is a Cantonese-first Traditional Chinese IME: continuous Smart Cantonese, Quick / Cangjie (5th and 3rd generation), Five-Stroke, Hanyu Pinyin, Smart / Traditional Phonetic, and custom `.cin` tables.
 
-Upstream project: [KeyKeyMac](https://github.com/keithligh/KeyKeyMac) · [繁體中文](README.md)
+[繁體中文](README.md)
 
 ## What this is
 
-KeyKey for Ubuntu reuses the same pure-Rust linguistic engine and `KeyKeyLexicon.klm` lexicon as KeyKeyMac, with a native Ubuntu frontend on **IBus + GTK 3**. Typing stays fully offline.
+KeyKey for Ubuntu is a native Linux input method. It uses the shared pure-Rust linguistic engine and `KeyKeyLexicon.klm` lexicon, with an Ubuntu frontend on **IBus + GTK 3**. Typing stays fully offline.
 
 The default method is **Smart Cantonese (New Yale)**. You can switch to RelaxHK Cantonese, the New Yale character table, Quick/Cangjie, Five-Stroke, Hanyu Pinyin, and Phonetic.
 
-The user experience follows KeyKeyMac: a floating status bar, vertical or horizontal candidate window, symbol table, and punctuation keyboard. Preferences have nine tabs: General, Cantonese, Pinyin / Phonetic, Cangjie/Quick, Generic, Appearance, Phrases, Snippets, and About.
+Typing shows a floating status bar, a vertical or horizontal candidate window, a symbol table, and a punctuation keyboard. Preferences have nine tabs: General, Cantonese, Pinyin / Phonetic, Cangjie/Quick, Generic, Appearance, Phrases, Snippets, and About. Shortcuts follow the Linux keyboard, including `Super+Space` for input sources and `Ctrl+Alt` for the symbol table and punctuation keyboard.
 
 ## Install on Ubuntu Desktop
 
@@ -58,7 +58,7 @@ sudo apt install ./dist/keykey_1.0.75_amd64.deb
 
 Useful shortcuts: `Ctrl+\` cycles methods, `1–9, 0` selects candidates, Space commits the first Smart Cantonese candidate, `Shift+Space` toggles full-width, and `Tab` cycles Hanyu Pinyin tones.
 
-User data lives in `~/.local/share/KeyKey` and stays compatible with the KeyKeyMac `.plist` and SQLite formats.
+User data lives in `~/.local/share/KeyKey`.
 
 ## Uninstall
 
