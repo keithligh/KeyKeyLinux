@@ -625,7 +625,10 @@ static GtkWidget *entry(gpointer app) {
     return w;
 }
 
-/* KeyKeyMac uses .frame(width:) so these fields keep a fixed width. */
+/* KeyKeyMac uses .frame(width:) so these fields keep a fixed width.
+ * GtkEntry ignores a pixel size request when width-chars is 1, so an empty
+ * hex field collapses to a sliver. Size the entry in characters that fit
+ * the Mac frame, and keep the pixel lock on both the entry and its box. */
 static void mac_lock_width(GtkWidget *w, int width) {
     char name[32];
     if (!w) return;
@@ -633,16 +636,24 @@ static void mac_lock_width(GtkWidget *w, int width) {
     gtk_widget_set_name(w, name);
     gtk_widget_set_size_request(w, width, -1);
     gtk_widget_set_hexpand(w, FALSE);
-    gtk_widget_set_halign(w, GTK_ALIGN_START);
+    gtk_widget_set_halign(w, GTK_ALIGN_FILL);
     if (GTK_IS_ENTRY(w)) {
-        gtk_entry_set_width_chars(GTK_ENTRY(w), 1);
-        gtk_entry_set_max_width_chars(GTK_ENTRY(w), 1);
+        int chars = 2;
+        if (width >= 340) chars = 28;
+        else if (width >= 240) chars = 20;
+        else if (width >= 160) chars = 12;
+        else if (width >= 96) chars = 8;
+        gtk_entry_set_width_chars(GTK_ENTRY(w), chars);
+        gtk_entry_set_max_width_chars(GTK_ENTRY(w), -1);
         gtk_widget_set_size_request(w, width, -1);
     }
 }
 
 static GtkWidget *mac_lock_box(GtkWidget *child, int width) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    char name[32];
+    snprintf(name, sizeof(name), "kk-mac-w%d", width);
+    gtk_widget_set_name(box, name);
     gtk_widget_set_size_request(box, width, -1);
     gtk_widget_set_hexpand(box, FALSE);
     gtk_widget_set_halign(box, GTK_ALIGN_START);
@@ -5732,11 +5743,11 @@ int main(int argc, char **argv) {
             "#kk-seg-right { border-top-right-radius: 6px; border-bottom-right-radius: 6px; margin-left: -1px; }"
             "#kk-seg-left:checked, #kk-seg-right:checked { background-image: none; background-color: #3584e4; color: #ffffff; border-color: #2f74c8; }"
             "#kk-seg-left:checked label, #kk-seg-right:checked label { color: #ffffff; }"
-            "#kk-mac-w44 { min-width: 44px; }"
-            "#kk-mac-w96 { min-width: 96px; }"
-            "#kk-mac-w160 { min-width: 160px; }"
-            "#kk-mac-w240 { min-width: 240px; }"
-            "#kk-mac-w340 { min-width: 340px; }"
+            "#kk-mac-w44 { min-width: 44px; max-width: 44px; }"
+            "#kk-mac-w96 { min-width: 96px; max-width: 96px; }"
+            "#kk-mac-w160 { min-width: 160px; max-width: 160px; }"
+            "#kk-mac-w240 { min-width: 240px; max-width: 240px; }"
+            "#kk-mac-w340 { min-width: 340px; max-width: 340px; }"
             /* KeyKeyMac placeholders use secondary gray, not theme warning orange. */
             "@define-color placeholder_text_color rgba(60, 60, 67, 0.55);"
             "#kk-about-github { padding: 0; min-height: 0; }"
