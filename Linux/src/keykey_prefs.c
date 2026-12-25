@@ -5294,12 +5294,18 @@ static GtkWidget *build_about(PrefsApp *app) {
         gtk_box_pack_start(GTK_BOX(author_row), gtk_label_new(prefs_t(app, "追蹤我", "关注我", "")), FALSE, FALSE, 0);
     }
     gtk_box_pack_start(GTK_BOX(about_text), author_row, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(about_text),
-                       gtk_link_button_new_with_label("https://github.com/keithligh/KeyKeyUbuntu/releases",
-                                                      prefs_t(app, "GitHub 專案首頁與最新版本 (github.com/keithligh/KeyKeyUbuntu/releases)",
-                                                              "GitHub 项目主页与最新版本 (github.com/keithligh/KeyKeyUbuntu/releases)",
-                                                              "GitHub Project & Latest Releases (github.com/keithligh/KeyKeyUbuntu/releases)")),
-                       FALSE, FALSE, 0);
+    {
+        /* KeyKeyMac About GitHub link is a leading caption Link, not a centered button. */
+        GtkWidget *github = gtk_link_button_new_with_label(
+            "https://github.com/keithligh/KeyKeyUbuntu/releases",
+            prefs_t(app, "GitHub 專案首頁與最新版本 (github.com/keithligh/KeyKeyUbuntu/releases)",
+                    "GitHub 项目主页与最新版本 (github.com/keithligh/KeyKeyUbuntu/releases)",
+                    "GitHub Project & Latest Releases (github.com/keithligh/KeyKeyUbuntu/releases)"));
+        gtk_widget_set_name(github, "kk-about-github");
+        gtk_widget_set_halign(github, GTK_ALIGN_START);
+        gtk_widget_set_hexpand(github, FALSE);
+        gtk_box_pack_start(GTK_BOX(about_text), github, FALSE, FALSE, 0);
+    }
     gtk_box_pack_start(GTK_BOX(about_head), about_text, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(box), about_head, FALSE, FALSE, 0);
 
@@ -5702,7 +5708,9 @@ int main(int argc, char **argv) {
             "#kk-mac-w240 { min-width: 240px; }"
             "#kk-mac-w340 { min-width: 340px; }"
             /* KeyKeyMac placeholders use secondary gray, not theme warning orange. */
-            "@define-color placeholder_text_color rgba(60, 60, 67, 0.55);",
+            "@define-color placeholder_text_color rgba(60, 60, 67, 0.55);"
+            "#kk-about-github { padding: 0; min-height: 0; }"
+            "#kk-about-github label { font-size: 10pt; }",
             -1, NULL);
         gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
                                                  GTK_STYLE_PROVIDER(css),

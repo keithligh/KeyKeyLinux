@@ -1,5 +1,11 @@
 # Engineering Run Notes
 
+## KKU-2026-12-25-UX — About GitHub link alignment
+
+- **Hypothesis:** The About tab matches KeyKeyMac only when the GitHub releases link sits as a leading caption link under the author row.
+- **Smoke:** `mgoi` + Space committed `唔該`; Preferences `--dump-ux` reported `ssot=KeyKeyMac`; the rebuilt About tab left-aligned the GitHub link; the Appearance sandbox committed `唔該` and showed `漢語拼音反查 唔該: wú · gāi`.
+- **Decision:** Still awaiting explicit human release approval.
+
 ## KKU-2026-12-24-V1075 — Ubuntu desktop package gate
 
 - **Hypothesis:** A double-click `.deb` is safe to offer only after the Cantonese smoke path passes and the package hash is recorded.
