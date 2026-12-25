@@ -57,7 +57,7 @@ enum {
     ST_CTRL = 1 << 2,
     ST_ALT = 1 << 3,
     /* IBus reports Super as MOD4 on many X11 backends, and as SUPER/META on others.
-     * KeyKeyMac always passes Command chords through. */
+     * KeyKey always passes Super chords through. */
     ST_MOD4 = 1 << 6,
     ST_SUPER = 1 << 26,
     ST_META = 1 << 28,
@@ -660,7 +660,7 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
         note_keycode_base(keyval, keycode);
     }
     if ((ctrl || alt) && keycode && !keyval_keeps_identity(keyval)) {
-        /* KeyKeyMac always derives Ctrl/Opt shortcuts from the hardware key. */
+        /* KeyKey always derives Ctrl/Opt shortcuts from the hardware key. */
         if (g_keycode_evdev >= 0 || !keyval_is_usable_ascii(keyval)) {
             uint32_t ansi = hardware_ansi(keycode, shift);
             if (ansi) keyval = ansi;
@@ -682,7 +682,7 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
 
     if (keyval == ' ' && shift && !ctrl && !alt) {
         if (composing_text) {
-            /* KeyKeyMac consumes Shift+Space mid-composition and keeps the live snapshot. */
+            /* KeyKey consumes Shift+Space mid-composition and keeps the live snapshot. */
             kk_linux_snapshot(sess, 1, out);
             out->state_changed = 0;
             return;
@@ -1510,7 +1510,7 @@ static char *decode_cin_bytes(const unsigned char *bytes, size_t n, char *err, s
             snprintf(err, err_len, le ? "Truncated UTF-16LE encoding." : "Truncated UTF-16BE encoding.");
             return NULL;
         }
-        /* KeyKeyMac CinHelper rejects UTF-16 files that contain a NUL code unit. */
+        /* KeyKey CinHelper rejects UTF-16 files that contain a NUL code unit. */
         for (size_t i = 2; i + 1 < n; i += 2) {
             if (bytes[i] == 0 && bytes[i + 1] == 0) {
                 snprintf(err, err_len, le
@@ -2147,7 +2147,7 @@ int kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err,
         }
     }
     char path[4400];
-    /* Match KeyKeyMac: resolve the installed filename instead of reversing dashes. */
+    /* Match KeyKey: resolve the installed filename instead of reversing dashes. */
     if (!find_generic_cin_path(sess, identifier, path, sizeof(path), NULL, 0)) {
         KkAppearance appearance;
         kk_linux_get_appearance(sess, &appearance);
@@ -2510,7 +2510,7 @@ char *kk_linux_plist_get_keep_empty(KkPlist *plist, const char *key, const char 
 }
 
 int kk_linux_plist_keyboard_follow_cursor(KkPlist *plist) {
-    /* KeyKeyMac Preferences and the shared engine prefer KeyboardFormShouldFollowCursor. */
+    /* KeyKey Preferences and the shared engine prefer KeyboardFormShouldFollowCursor. */
     char *canonical = kk_linux_plist_get(plist, "KeyboardFormShouldFollowCursor", NULL);
     if (canonical && canonical[0]) {
         int on = !strcasecmp(canonical, "true") || !strcmp(canonical, "1");
@@ -2639,7 +2639,7 @@ static int phrase_is_sep(const char *p, size_t *width) {
         if (width) *width = 1;
         return 1;
     }
-    /* KeyKeyMac also splits phrase readings on the full-width comma. */
+    /* KeyKey also splits phrase readings on the full-width comma. */
     if (c == 0xEF && (unsigned char)p[1] == 0xBC && (unsigned char)p[2] == 0x8C) {
         if (width) *width = 3;
         return 1;
@@ -2699,7 +2699,7 @@ void kk_linux_normalize_phrase_add(const char *mode, const char *scheme, const c
     const char *use_mode = mode && mode[0] ? mode : "Cantonese";
     if (!out || out_len == 0) return;
     phrase_trim_copy(raw, trimmed, sizeof(trimmed));
-    /* KeyKeyMac keeps an explicit 拼: / 拼調: / scheme prefix instead of rewriting it. */
+    /* KeyKey keeps an explicit 拼: / 拼調: / scheme prefix instead of rewriting it. */
     if (phrase_has_explicit_prefix(trimmed)) {
         snprintf(out, out_len, "%s", trimmed);
         return;

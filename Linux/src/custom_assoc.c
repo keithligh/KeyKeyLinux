@@ -1,4 +1,4 @@
-/* Custom associated-phrase table parser matching KeyKeyMac PlistStore. */
+/* Custom associated-phrase table parser for KeyKey. */
 #include "keykey_linux.h"
 
 #include <ctype.h>
@@ -135,7 +135,7 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
         snprintf(err, err_len, "The custom associated-phrase file exceeds the 4 MiB size limit.");
         return -1;
     }
-    /* KeyKeyMac associated-phrase import decodes with CinHelper first. */
+    /* KeyKey associated-phrase import decodes with CinHelper first. */
     char *text = kk_linux_decode_traditional_text(bytes, n, err, err_len);
     if (!text) return -1;
 

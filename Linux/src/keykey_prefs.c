@@ -633,14 +633,14 @@ static GtkWidget *entry(gpointer app) {
     return w;
 }
 
-/* KeyKeyMac uses .frame(width:) so these fields keep a fixed width.
+/* Shared KeyKey layout keeps these fields at a fixed width.
  * GtkEntry ignores a pixel size request when width-chars is 1, so an empty
  * hex field collapses to a sliver. Size the entry in characters that fit
- * the Mac frame, and keep the pixel lock on both the entry and its box. */
-static void mac_lock_width(GtkWidget *w, int width) {
+ * the locked frame, and keep the pixel lock on both the entry and its box. */
+static void lock_field_width(GtkWidget *w, int width) {
     char name[32];
     if (!w) return;
-    snprintf(name, sizeof(name), "kk-mac-w%d", width);
+    snprintf(name, sizeof(name), "kk-w%d", width);
     gtk_widget_set_name(w, name);
     gtk_widget_set_size_request(w, width, -1);
     gtk_widget_set_hexpand(w, FALSE);
@@ -657,10 +657,10 @@ static void mac_lock_width(GtkWidget *w, int width) {
     }
 }
 
-static GtkWidget *mac_lock_box(GtkWidget *child, int width) {
+static GtkWidget *lock_field_box(GtkWidget *child, int width) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     char name[32];
-    snprintf(name, sizeof(name), "kk-mac-w%d", width);
+    snprintf(name, sizeof(name), "kk-w%d", width);
     gtk_widget_set_name(box, name);
     gtk_widget_set_size_request(box, width, -1);
     gtk_widget_set_hexpand(box, FALSE);
@@ -669,8 +669,8 @@ static GtkWidget *mac_lock_box(GtkWidget *child, int width) {
     return box;
 }
 
-/* KeyKeyMac selected-table and snippet titles use .font(.headline). */
-static void mac_headline(GtkWidget *lab) {
+/* KeyKey selected-table and snippet titles use .font(.headline). */
+static void prefs_headline(GtkWidget *lab) {
     PangoAttrList *attrs;
     if (!lab) return;
     attrs = pango_attr_list_new();
@@ -679,13 +679,13 @@ static void mac_headline(GtkWidget *lab) {
     pango_attr_list_unref(attrs);
 }
 
-/* KeyKeyMac Preferences tabs use SF Symbols at 16 pt. */
+/* Preferences tabs use 16 pt icons. */
 static void tab_icon_set_color(GtkWidget *widget, cairo_t *cr) {
     GtkWidget *host = widget;
     while (host && !GTK_IS_BUTTON(host)) {
         host = gtk_widget_get_parent(host);
     }
-    /* KeyKeyMac selected tabs keep primary label color; WhiteSur paints checked buttons white. */
+    /* KeyKey selected tabs keep primary label color; WhiteSur paints checked buttons white. */
     GtkStyleContext *ctx = gtk_widget_get_style_context(host ? host : widget);
     GdkRGBA color;
     GtkStateFlags flags = gtk_widget_get_state_flags(host ? host : widget);
@@ -856,7 +856,7 @@ static gboolean on_prefs_scroll_passthrough(GtkWidget *widget, GdkEventScroll *e
             gtk_adjustment_set_value(adj, value);
         }
     }
-    /* KeyKeyMac pickers keep their value while the Preferences page scrolls. */
+    /* KeyKey pickers keep their value while the Preferences page scrolls. */
     return TRUE;
 }
 
@@ -869,7 +869,7 @@ static void combo_show_full_label(GtkWidget *combo) {
     GList *cells = gtk_cell_layout_get_cells(GTK_CELL_LAYOUT(combo));
     for (GList *it = cells; it; it = it->next) {
         if (GTK_IS_CELL_RENDERER_TEXT(it->data)) {
-            /* KeyKeyMac Pickers keep the full option label visible. */
+            /* KeyKey Pickers keep the full option label visible. */
             g_object_set(it->data, "ellipsize", PANGO_ELLIPSIZE_NONE, NULL);
         }
     }
@@ -880,7 +880,7 @@ static GtkWidget *combo(gpointer app) {
     GtkWidget *w = gtk_combo_box_text_new();
     g_signal_connect(w, "changed", G_CALLBACK(on_any_changed), app);
     prefs_scroll_keeps_value(w);
-    /* KeyKeyMac Pickers in the Preferences VStack size to their labels. */
+    /* KeyKey Pickers in the Preferences VStack size to their labels. */
     gtk_widget_set_halign(w, GTK_ALIGN_START);
     gtk_widget_set_hexpand(w, FALSE);
     combo_show_full_label(w);
@@ -919,7 +919,7 @@ static int refresh_mod_list(PrefsApp *app) {
     free(app->mods);
     app->mods = ims;
     app->mod_count = n;
-    /* KeyKeyMac Preferences lists custom .cin tables in case-insensitive filename order. */
+    /* KeyKey Preferences lists custom .cin tables in case-insensitive filename order. */
     sort_custom_im_list(app->sess.user_dir, app->mods, app->mod_count);
     return n;
 }
@@ -1454,7 +1454,7 @@ static gboolean rebuild_ui_language(gpointer data) {
     gtk_window_set_title(GTK_WINDOW(app->window), prefs_t(app, "KeyKey — 偏好設定", "KeyKey — 偏好设置", "KeyKey — Preferences"));
     const char *tabs[][3] = {
         {"一般", "一般", "General"}, {"粵語", "粤语", "Cantonese"}, {"拼音／注音", "拼音／注音", "Pinyin / Phonetic"},
-        {"倉頡/速成", "仓颉/速成", "Cangjie"}, {"通用", "通用", "Generic"}, {"外觀", "外观", "Appearance"},
+        {"倉頡/速成", "仓颉/速成", "Cangjie/Quick"}, {"通用", "通用", "Generic"}, {"外觀", "外观", "Appearance"},
         {"詞庫", "词库", "Phrases"}, {"符號", "符号", "Snippets"}, {"關於", "关于", "About"}
     };
     for (int i = 0; i < 9; i++) {
@@ -1483,7 +1483,7 @@ static gboolean rebuild_ui_language(gpointer data) {
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_general(app), gtk_label_new(prefs_t(app, "一般", "一般", "General")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_cantonese(app), gtk_label_new(prefs_t(app, "粵語", "粤语", "Cantonese")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_phonetic(app), gtk_label_new(prefs_t(app, "拼音／注音", "拼音／注音", "Pinyin / Phonetic")));
-        gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_cangjie(app), gtk_label_new(prefs_t(app, "倉頡/速成", "仓颉/速成", "Cangjie")));
+        gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_cangjie(app), gtk_label_new(prefs_t(app, "倉頡/速成", "仓颉/速成", "Cangjie/Quick")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_generic(app), gtk_label_new(prefs_t(app, "通用", "通用", "Generic")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_appearance(app), gtk_label_new(prefs_t(app, "外觀", "外观", "Appearance")));
         gtk_notebook_append_page(GTK_NOTEBOOK(app->notebook), build_phrases(app), gtk_label_new(prefs_t(app, "詞庫", "词库", "Phrases")));
@@ -2953,7 +2953,7 @@ static void refresh_preview(PrefsApp *app) {
     if (header_bar_h < 22) header_bar_h = 22;
     int height = 8 + header_bar_h + 8 + 3 * (font + 12) + 16;
     if (height < 120) height = 120;
-    /* KeyKeyMac Live Preview card fills the Appearance group; candidate rows keep the Mac width. */
+    /* Live Preview card fills the Appearance group; candidate rows keep the locked width. */
     gtk_widget_set_size_request(app->preview_area, row_w + 24, height);
     gtk_widget_set_hexpand(app->preview_area, TRUE);
     gtk_widget_set_halign(app->preview_area, GTK_ALIGN_FILL);
@@ -3193,18 +3193,18 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
     gtk_box_set_spacing(GTK_BOX(content), 12);
     GtkWidget *headline = gtk_label_new(title);
     gtk_widget_set_halign(headline, GTK_ALIGN_START);
-    mac_headline(headline);
+    prefs_headline(headline);
     GtkWidget *entry = gtk_entry_new();
     gtk_entry_set_text(GTK_ENTRY(entry), reading ? reading : "");
     gtk_entry_set_placeholder_text(GTK_ENTRY(entry), prefs_t(app,
         "讀音（保留 粵: / 粵調: / 粵耶: / 拼: 或注音）",
         "读音（保留 粵: / 粵调: / 粵耶: / 拼: 或注音）",
         "Reading (e.g. 粵: / 粵調: / 粵耶: / 拼: or Bopomofo)"));
-    mac_lock_width(entry, 340);
+    lock_field_width(entry, 340);
     gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
     gtk_entry_set_activates_default(GTK_ENTRY(entry), TRUE);
     gtk_box_pack_start(GTK_BOX(content), headline, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(content), mac_lock_box(entry, 340), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), lock_field_box(entry, 340), FALSE, FALSE, 0);
     gtk_widget_show_all(dialog);
     gtk_widget_grab_focus(entry);
     while (phrase) {
@@ -3277,7 +3277,7 @@ static void on_excl_manage(GtkButton *b, gpointer data) {
     gtk_box_set_spacing(GTK_BOX(content), 10);
     GtkWidget *headline = gtk_label_new(prefs_t(app, "已排除的候選詞彙", "已排除的候选词汇", "Excluded Phrases"));
     gtk_widget_set_halign(headline, GTK_ALIGN_START);
-    mac_headline(headline);
+    prefs_headline(headline);
     gtk_box_pack_start(GTK_BOX(content), headline, FALSE, FALSE, 0);
     GtkWidget *excl_scroll = bordered_list(app->excl_list);
     gtk_widget_set_size_request(excl_scroll, 440, 240);
@@ -3766,7 +3766,7 @@ static GtkWidget *group_box(const char *title, GtkWidget *child) {
         gtk_box_pack_start(GTK_BOX(wrap), child, TRUE, TRUE, 0);
         child = wrap;
     }
-    /* KeyKeyMac GroupBox content uses .padding(6). */
+    /* KeyKey GroupBox content uses .padding(6). */
     gtk_container_set_border_width(GTK_CONTAINER(child), 6);
     gtk_container_add(GTK_CONTAINER(frame), child);
     return frame;
@@ -3794,13 +3794,13 @@ static GtkWidget *scrolled(GtkWidget *child) {
 }
 
 static GtkWidget *bordered_list(GtkWidget *child) {
-    /* KeyKeyMac Preferences lists use SwiftUI .listStyle(.bordered).
+    /* Preferences lists use a bordered wrapper.
      * Keep the CSS border on a wrapper so GtkScrolledWindow allocation
      * still shows the first selected row. */
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_name(box, "kk-bordered-list");
     GtkWidget *sw = gtk_scrolled_window_new(NULL, NULL);
-    /* GtkListBox natural width is the widest glyph. Force the Mac pane width
+    /* GtkListBox natural width is the widest glyph. Force the Preferences pane width
      * so Preferences symbol rows are not clipped to a sliver. */
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sw), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(sw), 240);
@@ -3857,8 +3857,8 @@ static void expand_tree_column(GtkWidget *view, int index, int expand) {
 
 static GtkCellRenderer *tree_column_renderer(GtkWidget *view, int index);
 
-/* Mac caption2 badges such as 內建 / Built-in must stay fully visible in the 230 px list. */
-static void mac_badge_column(GtkWidget *view, int index, int width) {
+/* Caption badges such as 內建 / Built-in must stay fully visible in the 230 px list. */
+static void prefs_badge_column(GtkWidget *view, int index, int width) {
     GtkTreeViewColumn *col = gtk_tree_view_get_column(GTK_TREE_VIEW(view), index);
     GtkCellRenderer *badge = tree_column_renderer(view, index);
     if (badge) {
@@ -4033,7 +4033,7 @@ static GtkWidget *build_cantonese(PrefsApp *app) {
     GtkWidget *behavior = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     app->canto_sel = entry(app);
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->canto_sel), "1234567890");
-    mac_lock_width(app->canto_sel, 160);
+    lock_field_width(app->canto_sel, 160);
     app->canto_buf = gtk_spin_button_new_with_range(5, 30, 1);
     mac_stepper(app->canto_buf);
     g_signal_connect(app->canto_buf, "value-changed", G_CALLBACK(on_stepper_changed), app);
@@ -4045,7 +4045,7 @@ static GtkWidget *build_cantonese(PrefsApp *app) {
     gtk_grid_set_row_spacing(GTK_GRID(space_grid), 8);
     gtk_grid_set_column_spacing(GTK_GRID(space_grid), 10);
     labeled_row(space_grid, 0, prefs_t(app, "空白鍵行為：", "空格键行为：", "Space Key Behavior:"), app->canto_space);
-    labeled_row(space_grid, 1, prefs_t(app, "選字鍵：", "选字键：", "Selection Keys:"), mac_lock_box(app->canto_sel, 160));
+    labeled_row(space_grid, 1, prefs_t(app, "選字鍵：", "选字键：", "Selection Keys:"), lock_field_box(app->canto_sel, 160));
     labeled_row_lab(space_grid, 2, prefs_t(app, "組字緩衝區長度：", "组字缓冲区长度：", "Composing Buffer Size:"), stepper_box(app->canto_buf), &app->canto_buf_lab);
     labeled_row(space_grid, 3, prefs_t(app, "標點符號寬度：", "标点符号宽度：", "Punctuation Style:"), app->canto_punct);
     gtk_box_pack_start(GTK_BOX(behavior), space_grid, FALSE, FALSE, 0);
@@ -4079,8 +4079,8 @@ static GtkWidget *build_phonetic(PrefsApp *app) {
     gtk_grid_set_column_spacing(GTK_GRID(py_grid), 10);
     app->pinyin_sel = entry(app);
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->pinyin_sel), "123456789");
-    mac_lock_width(app->pinyin_sel, 160);
-    labeled_row(py_grid, 0, prefs_t(app, "選字鍵：", "选字键：", "Selection Keys:"), mac_lock_box(app->pinyin_sel, 160));
+    lock_field_width(app->pinyin_sel, 160);
+    labeled_row(py_grid, 0, prefs_t(app, "選字鍵：", "选字键：", "Selection Keys:"), lock_field_box(app->pinyin_sel, 160));
     app->pinyin_punct = combo(app); fill_punct_combo(app, app->pinyin_punct);
     labeled_row(py_grid, 1, prefs_t(app, "標點符號寬度：", "标点符号宽度：", "Punctuation Style:"), app->pinyin_punct);
     app->pinyin_charset = combo(app); fill_charset_combo_ex(app, app->pinyin_charset, "");
@@ -4121,8 +4121,8 @@ static GtkWidget *build_phonetic(PrefsApp *app) {
     gtk_grid_set_column_spacing(GTK_GRID(sel_grid), 10);
     app->smart_sel = entry(app);
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->smart_sel), "123456789");
-    mac_lock_width(app->smart_sel, 160);
-    labeled_row(sel_grid, 0, prefs_t(app, "選字鍵：", "选字键：", "Selection Keys:"), mac_lock_box(app->smart_sel, 160));
+    lock_field_width(app->smart_sel, 160);
+    labeled_row(sel_grid, 0, prefs_t(app, "選字鍵：", "选字键：", "Selection Keys:"), lock_field_box(app->smart_sel, 160));
     app->smart_buf = gtk_spin_button_new_with_range(5, 30, 1);
     mac_stepper(app->smart_buf);
     g_signal_connect(app->smart_buf, "value-changed", G_CALLBACK(on_stepper_changed), app);
@@ -4261,7 +4261,7 @@ static GtkWidget *build_generic(PrefsApp *app) {
     GtkWidget *left = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     app->generic_list = tree2(prefs_t(app, "碼表", "码表", "Table"), prefs_t(app, "來源", "来源", "Source"));
     gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(app->generic_list), FALSE);
-    mac_badge_column(app->generic_list, 1, 64);
+    prefs_badge_column(app->generic_list, 1, 64);
     g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->generic_list)), "changed", G_CALLBACK(on_generic_sel), app);
     gtk_box_pack_start(GTK_BOX(left), bordered_list(app->generic_list), TRUE, TRUE, 0);
     GtkWidget *btns = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
@@ -4291,7 +4291,7 @@ static GtkWidget *build_generic(PrefsApp *app) {
     gtk_widget_set_margin_end(right, 8);
     app->gen_title = gtk_label_new("");
     gtk_widget_set_halign(app->gen_title, GTK_ALIGN_START);
-    mac_headline(app->gen_title);
+    prefs_headline(app->gen_title);
     gtk_box_pack_start(GTK_BOX(right), app->gen_title, FALSE, FALSE, 0);
     app->gen_subtitle = gtk_label_new("");
     gtk_label_set_line_wrap(GTK_LABEL(app->gen_subtitle), TRUE);
@@ -4361,14 +4361,14 @@ static GtkWidget *build_generic(PrefsApp *app) {
     gtk_entry_set_placeholder_text(GTK_ENTRY(app->gen_more), "*");
     gtk_entry_set_max_length(GTK_ENTRY(app->gen_one), 1);
     gtk_entry_set_max_length(GTK_ENTRY(app->gen_more), 1);
-    mac_lock_width(app->gen_one, 44);
-    mac_lock_width(app->gen_more, 44);
+    lock_field_width(app->gen_one, 44);
+    lock_field_width(app->gen_more, 44);
     GtkWidget *one_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     gtk_box_pack_start(GTK_BOX(one_row), gtk_label_new(prefs_t(app, "單字萬用鍵：", "单字通配键：", "Match One:")), FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(one_row), mac_lock_box(app->gen_one, 44), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(one_row), lock_field_box(app->gen_one, 44), FALSE, FALSE, 0);
     GtkWidget *more_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     gtk_box_pack_start(GTK_BOX(more_row), gtk_label_new(prefs_t(app, "多字萬用鍵：", "多字通配键：", "Match Zero/More:")), FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(more_row), mac_lock_box(app->gen_more, 44), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(more_row), lock_field_box(app->gen_more, 44), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(wild), one_row, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(wild), more_row, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(right), group_box(prefs_t(app, "萬用字元", "通配符", "Wildcards"), wild), FALSE, FALSE, 0);
@@ -4439,20 +4439,20 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     gtk_widget_set_hexpand(app->hi_preset, FALSE);
     gtk_box_pack_start(GTK_BOX(hi_row), app->hi_preset, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(hi_row), app->hi_btn, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(hi_row), mac_lock_box(app->hi_color, 96), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(hi_row), lock_field_box(app->hi_color, 96), FALSE, FALSE, 0);
     gtk_widget_set_halign(app->bg_preset, GTK_ALIGN_START);
     gtk_widget_set_hexpand(app->bg_preset, FALSE);
     gtk_box_pack_start(GTK_BOX(bg_row), app->bg_preset, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(bg_row), app->bg_btn, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(bg_row), mac_lock_box(app->bg_color, 96), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(bg_row), lock_field_box(app->bg_color, 96), FALSE, FALSE, 0);
     gtk_widget_set_halign(app->fg_preset, GTK_ALIGN_START);
     gtk_widget_set_hexpand(app->fg_preset, FALSE);
     gtk_box_pack_start(GTK_BOX(fg_row), app->fg_preset, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(fg_row), app->fg_btn, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(fg_row), mac_lock_box(app->fg_color, 96), FALSE, FALSE, 0);
-    mac_lock_width(app->hi_color, 96);
-    mac_lock_width(app->bg_color, 96);
-    mac_lock_width(app->fg_color, 96);
+    gtk_box_pack_start(GTK_BOX(fg_row), lock_field_box(app->fg_color, 96), FALSE, FALSE, 0);
+    lock_field_width(app->hi_color, 96);
+    lock_field_width(app->bg_color, 96);
+    lock_field_width(app->fg_color, 96);
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
     gtk_grid_set_column_spacing(GTK_GRID(grid), 10);
@@ -4543,7 +4543,7 @@ static GtkWidget *build_phrases(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(box), note, FALSE, FALSE, 0);
     app->phrase_mode = gtk_combo_box_text_new();
     prefs_scroll_keeps_value(app->phrase_mode);
-    mac_lock_width(app->phrase_mode, 240);
+    lock_field_width(app->phrase_mode, 240);
     refresh_phrase_mode_label(app);
     apply_default_phrase_mode(app);
     g_signal_connect(app->phrase_mode, "changed", G_CALLBACK(on_phrase_mode_changed), app);
@@ -4589,7 +4589,7 @@ static GtkWidget *build_phrases(PrefsApp *app) {
     g_signal_connect(app->phrase_text, "changed", G_CALLBACK(on_phrase_text_changed), app);
     g_signal_connect(add, "clicked", G_CALLBACK(on_phrase_add), app);
     gtk_box_pack_start(GTK_BOX(row), gtk_label_new(prefs_t(app, "讀音模式：", "读音模式：", "Mode:")), FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(row), mac_lock_box(app->phrase_mode, 240), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(row), lock_field_box(app->phrase_mode, 240), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(row), app->phrase_text, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(row), app->phrase_reading, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(row), add, FALSE, FALSE, 0);
@@ -4629,7 +4629,7 @@ static GtkWidget *build_snippets(PrefsApp *app) {
     GtkWidget *left = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     GtkWidget *cat_title = gtk_label_new(prefs_t(app, "分類清單", "分类清单", "Categories"));
     gtk_widget_set_halign(cat_title, GTK_ALIGN_START);
-    mac_headline(cat_title);
+    prefs_headline(cat_title);
     gtk_box_pack_start(GTK_BOX(left), cat_title, FALSE, FALSE, 0);
     GtkListStore *store = gtk_list_store_new(2, G_TYPE_STRING, G_TYPE_STRING);
     app->snip_list = gtk_tree_view_new_with_model(GTK_TREE_MODEL(store));
@@ -4640,7 +4640,7 @@ static GtkWidget *build_snippets(PrefsApp *app) {
     gtk_tree_view_append_column(GTK_TREE_VIEW(app->snip_list),
                                 gtk_tree_view_column_new_with_attributes("", badge, "text", 1, NULL));
     expand_tree_column(app->snip_list, 0, TRUE);
-    mac_badge_column(app->snip_list, 1, 72);
+    prefs_badge_column(app->snip_list, 1, 72);
     g_object_unref(store);
     g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_list)), "changed", G_CALLBACK(on_snip_sel), app);
     gtk_box_pack_start(GTK_BOX(left), bordered_list(app->snip_list), TRUE, TRUE, 0);
@@ -4661,7 +4661,7 @@ static GtkWidget *build_snippets(PrefsApp *app) {
     GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     app->snip_title = gtk_label_new("");
     gtk_widget_set_halign(app->snip_title, GTK_ALIGN_START);
-    mac_headline(app->snip_title);
+    prefs_headline(app->snip_title);
     gtk_box_pack_start(GTK_BOX(head), app->snip_title, TRUE, TRUE, 0);
     app->snip_grid = check(prefs_t(app, "符號按鈕格線顯示", "符号按钮网格显示", "Symbol Button Grid"), app);
     g_signal_connect(app->snip_grid, "toggled", G_CALLBACK(on_snip_grid), app);
@@ -4702,7 +4702,7 @@ static GtkWidget *build_snippets(PrefsApp *app) {
     gtk_widget_set_vexpand(right, TRUE);
     gtk_box_pack_start(GTK_BOX(split), left, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(split), right, TRUE, TRUE, 0);
-    /* KeyKeyMac fills the remaining Preferences width, matching the Generic tab. */
+    /* KeyKey fills the remaining Preferences width, matching the Generic tab. */
     gtk_widget_set_hexpand(split, TRUE);
     gtk_widget_set_vexpand(split, TRUE);
     GtkWidget *wrap = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
@@ -4762,7 +4762,7 @@ static void on_show_notices(GtkButton *b, gpointer data) {
     gtk_box_set_spacing(GTK_BOX(content), 10);
     GtkWidget *headline = gtk_label_new("MIT License & Third-Party Notices");
     gtk_widget_set_halign(headline, GTK_ALIGN_START);
-    mac_headline(headline);
+    prefs_headline(headline);
     gtk_box_pack_start(GTK_BOX(content), headline, FALSE, FALSE, 0);
     GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
     gtk_widget_set_size_request(scroll, 620, 420);
@@ -5283,7 +5283,7 @@ static GtkWidget *build_tab_bar(PrefsApp *app) {
     gtk_box_set_homogeneous(GTK_BOX(bar), FALSE);
     const char *tabs[][3] = {
         {"一般", "一般", "General"}, {"粵語", "粤语", "Cantonese"}, {"拼音／注音", "拼音／注音", "Pinyin / Phonetic"},
-        {"倉頡/速成", "仓颉/速成", "Cangjie"}, {"通用", "通用", "Generic"}, {"外觀", "外观", "Appearance"},
+        {"倉頡/速成", "仓颉/速成", "Cangjie/Quick"}, {"通用", "通用", "Generic"}, {"外觀", "外观", "Appearance"},
         {"詞庫", "词库", "Phrases"}, {"符號", "符号", "Snippets"}, {"關於", "关于", "About"}
     };
     for (int i = 0; i < 9; i++) {
@@ -5291,7 +5291,7 @@ static GtkWidget *build_tab_bar(PrefsApp *app) {
         GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
         GtkWidget *icon = tab_icon(i);
         GtkWidget *label = gtk_label_new(prefs_t(app, tabs[i][0], tabs[i][1], tabs[i][2]));
-        /* KeyKeyMac tab titles use lineLimit(1); chips grow past 74 px instead of wrapping. */
+        /* KeyKey tab titles use lineLimit(1); chips grow past 74 px instead of wrapping. */
         gtk_label_set_line_wrap(GTK_LABEL(label), FALSE);
         gtk_label_set_lines(GTK_LABEL(label), 1);
         gtk_label_set_single_line_mode(GTK_LABEL(label), TRUE);
@@ -5308,7 +5308,7 @@ static GtkWidget *build_tab_bar(PrefsApp *app) {
         gtk_widget_set_halign(btn, GTK_ALIGN_START);
         gtk_button_set_relief(GTK_BUTTON(btn), GTK_RELIEF_NONE);
         gtk_widget_set_name(btn, "kk-tab");
-        /* KeyKeyMac tab chips are click-only; Space must not activate the first tab. */
+        /* KeyKey tab chips are click-only; Space must not activate the first tab. */
         gtk_widget_set_can_focus(btn, FALSE);
         g_object_set_data(G_OBJECT(btn), "kk-tab", GINT_TO_POINTER(i));
         g_signal_connect(btn, "clicked", G_CALLBACK(on_tab_clicked), app);
@@ -5317,10 +5317,10 @@ static GtkWidget *build_tab_bar(PrefsApp *app) {
         app->tab_labels[i] = label;
     }
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->tab_btns[0]), TRUE);
-    /* The parent wrap centers this strip; keep the chips at their Mac 74×46 size. */
+    /* The parent wrap centers this strip; keep the chips at their 74×46 size. */
     gtk_widget_set_halign(bar, GTK_ALIGN_CENTER);
     gtk_widget_set_valign(bar, GTK_ALIGN_START);
-    /* KeyKeyMac tab strip uses .padding(.horizontal, 10) and .padding(.vertical, 8). */
+    /* KeyKey tab strip uses .padding(.horizontal, 10) and .padding(.vertical, 8). */
     gtk_widget_set_margin_start(bar, 10);
     gtk_widget_set_margin_end(bar, 10);
     gtk_widget_set_margin_top(bar, 8);
@@ -5367,7 +5367,7 @@ static GtkWidget *build_about(PrefsApp *app) {
     }
     gtk_box_pack_start(GTK_BOX(about_text), author_row, FALSE, FALSE, 0);
     {
-        /* KeyKeyMac About GitHub link is a leading caption Link, not a centered button. */
+        /* KeyKey About GitHub link is a leading caption Link, not a centered button. */
         GtkWidget *github = gtk_link_button_new_with_label(
             "https://github.com/keithligh/KeyKeyUbuntu/releases",
             prefs_t(app, "GitHub 專案首頁與最新版本 (github.com/keithligh/KeyKeyUbuntu/releases)",
@@ -5794,7 +5794,7 @@ static gboolean on_prefs_key(GtkWidget *widget, GdkEventKey *event, gpointer dat
     }
     if (event->keyval == GDK_KEY_space || event->keyval == GDK_KEY_KP_Space) {
         GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(widget));
-        /* Match KeyKeyMac: Space types or activates the focused control, and never switches tabs. */
+        /* Match KeyKey: Space types or activates the focused control, and never switches tabs. */
         if (!focus || focus == widget) return TRUE;
         if (GTK_IS_ENTRY(focus) || GTK_IS_TEXT_VIEW(focus) || GTK_IS_SPIN_BUTTON(focus)) return FALSE;
         if (GTK_IS_BUTTON(focus) || GTK_IS_TOGGLE_BUTTON(focus) || GTK_IS_CHECK_BUTTON(focus) ||
@@ -5812,7 +5812,7 @@ static const char *dump_pick(const char *lang, const char *hk, const char *cn, c
     return hk;
 }
 
-/* Preferences dump uses the same Mac CinHelper / Preferences names as the General tab. */
+/* Preferences dump uses the same CinHelper / Preferences names as the General tab. */
 static void dump_prefs_im_name(const char *lang, const char *id, const char *fallback,
                                char *out, size_t out_len) {
     const char *name = NULL;
@@ -5849,7 +5849,7 @@ static int dump_ux(void) {
     char lang[16];
     const char *tabs_hk[] = {"一般", "粵語", "拼音／注音", "倉頡/速成", "通用", "外觀", "詞庫", "符號", "關於"};
     const char *tabs_cn[] = {"一般", "粤语", "拼音／注音", "仓颉/速成", "通用", "外观", "词库", "符号", "关于"};
-    const char *tabs_en[] = {"General", "Cantonese", "Pinyin / Phonetic", "Cangjie", "Generic", "Appearance", "Phrases", "Snippets", "About"};
+    const char *tabs_en[] = {"General", "Cantonese", "Pinyin / Phonetic", "Cangjie/Quick", "Generic", "Appearance", "Phrases", "Snippets", "About"};
     const char **tabs = tabs_hk;
     int i;
 
@@ -5981,12 +5981,12 @@ int main(int argc, char **argv) {
             "#kk-seg-right { border-top-right-radius: 6px; border-bottom-right-radius: 6px; margin-left: -1px; }"
             "#kk-seg-left:checked, #kk-seg-right:checked { background-image: none; background-color: #3584e4; color: #ffffff; border-color: #2f74c8; }"
             "#kk-seg-left:checked label, #kk-seg-right:checked label { color: #ffffff; }"
-            "#kk-mac-w44 { min-width: 44px; max-width: 44px; }"
-            "#kk-mac-w96 { min-width: 96px; max-width: 96px; }"
-            "#kk-mac-w160 { min-width: 160px; max-width: 160px; }"
-            "#kk-mac-w240 { min-width: 240px; max-width: 240px; }"
-            "#kk-mac-w340 { min-width: 340px; max-width: 340px; }"
-            /* KeyKeyMac placeholders use secondary gray, not theme warning orange. */
+            "#kk-w44 { min-width: 44px; }"
+            "#kk-w96 { min-width: 96px; }"
+            "#kk-w160 { min-width: 160px; }"
+            "#kk-w240 { min-width: 240px; }"
+            "#kk-w340 { min-width: 340px; }"
+            /* Placeholders use secondary gray, not theme warning orange. */
             "@define-color placeholder_text_color rgba(60, 60, 67, 0.55);"
             "#kk-about-github { padding: 0; min-height: 0; }"
             "#kk-about-github label { font-size: 10pt; }"
@@ -6035,13 +6035,13 @@ int main(int argc, char **argv) {
     gtk_widget_set_vexpand(app.notebook, TRUE);
     app.tab_bar = build_tab_bar(&app);
     {
-        /* KeyKeyMac PreferencesRootView is a VStack: the nine-tab HStack is centered
-         * and only as tall as the chips. Do not expand the strip vertically. */
+        /* The nine-tab strip is centered and only as tall as the chips.
+         * Do not expand the strip vertically. */
         GtkWidget *tab_wrap = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
         gtk_widget_set_hexpand(tab_wrap, TRUE);
         gtk_widget_set_halign(tab_wrap, GTK_ALIGN_FILL);
         gtk_box_set_center_widget(GTK_BOX(tab_wrap), app.tab_bar);
-        /* Fill the Preferences width so the nine-tab strip can sit in the Mac center. */
+        /* Fill the Preferences width so the nine-tab strip can sit in the center. */
         gtk_box_pack_start(GTK_BOX(root), tab_wrap, FALSE, TRUE, 0);
     }
     gtk_box_pack_start(GTK_BOX(root), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 0);
@@ -6052,7 +6052,7 @@ int main(int argc, char **argv) {
     gtk_notebook_append_page(GTK_NOTEBOOK(app.notebook), build_general(&app), gtk_label_new(prefs_t(&app, "一般", "一般", "General")));
     gtk_notebook_append_page(GTK_NOTEBOOK(app.notebook), build_cantonese(&app), gtk_label_new(prefs_t(&app, "粵語", "粤语", "Cantonese")));
     gtk_notebook_append_page(GTK_NOTEBOOK(app.notebook), build_phonetic(&app), gtk_label_new(prefs_t(&app, "拼音／注音", "拼音／注音", "Pinyin / Phonetic")));
-    gtk_notebook_append_page(GTK_NOTEBOOK(app.notebook), build_cangjie(&app), gtk_label_new(prefs_t(&app, "倉頡/速成", "仓颉/速成", "Cangjie")));
+    gtk_notebook_append_page(GTK_NOTEBOOK(app.notebook), build_cangjie(&app), gtk_label_new(prefs_t(&app, "倉頡/速成", "仓颉/速成", "Cangjie/Quick")));
     gtk_notebook_append_page(GTK_NOTEBOOK(app.notebook), build_generic(&app), gtk_label_new(prefs_t(&app, "通用", "通用", "Generic")));
     gtk_notebook_append_page(GTK_NOTEBOOK(app.notebook), build_appearance(&app), gtk_label_new(prefs_t(&app, "外觀", "外观", "Appearance")));
     gtk_notebook_append_page(GTK_NOTEBOOK(app.notebook), build_phrases(&app), gtk_label_new(prefs_t(&app, "詞庫", "词库", "Phrases")));
@@ -6071,7 +6071,7 @@ int main(int argc, char **argv) {
     gtk_box_pack_start(GTK_BOX(root), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 0);
 
     GtkWidget *buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    /* KeyKeyMac footer uses .padding(.horizontal, 14) and .padding(.vertical, 10). */
+    /* KeyKey footer uses .padding(.horizontal, 14) and .padding(.vertical, 10). */
     gtk_widget_set_margin_start(buttons, 14);
     gtk_widget_set_margin_end(buttons, 14);
     gtk_widget_set_margin_top(buttons, 10);

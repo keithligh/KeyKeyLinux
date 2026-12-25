@@ -45,7 +45,7 @@ static KeyKeyEngine *g_active = NULL;
 
 /* IBus shares one engine object across clients. CommitText during FocusOut can
  * land in the next field, or nowhere. Watch the focused X window on a private
- * connection and flush KeyKeyMac residue while the original client is still bound. */
+ * connection and flush KeyKey residue while the original client is still bound. */
 static Display *g_watch_dpy = NULL;
 static Window g_watch_win = 0;
 static Window g_watch_top = 0;
@@ -94,8 +94,8 @@ static void apply_snapshot(KeyKeyEngine *engine, KkSnapshot *snap) {
         }
         guint cursor = kk_linux_utf16_to_chars(snap->composing_text, snap->cursor_index_utf16);
         if (cursor > len) cursor = len;
-        /* Match KeyKeyMac focus-loss residue: commit the marked text only when
-         * it is exactly the residue Mac would insert. Otherwise clear it, so a
+        /* Match KeyKey focus-loss residue: commit the marked text only when
+         * it is exactly the residue KeyKey would insert. Otherwise clear it, so a
          * .cin radical or pinyin reading is not left in the departing field. */
         char *residue = kk_linux_residue_text(&engine->sess);
         IBusPreeditFocusMode mode = IBUS_ENGINE_PREEDIT_CLEAR;
@@ -313,7 +313,7 @@ static int focus_still_with_keykey_client(void) {
 }
 
 /* IBus can FocusIn a 1x1 InputOnly dummy at -1,-1 when the desktop is clicked.
- * KeyKeyMac treats that as idle: the floating bar stays, but the gear menu
+ * KeyKey treats that as idle: the floating bar stays, but the gear menu
  * omits mode, width, symbols, keyboard, and reverse lookup.
  * A maximized GTK client can also park its 1x1 IM window at x=-1, so only the
  * off-screen dummy at both coordinates negative counts as idle. */
@@ -431,7 +431,7 @@ static void flush_residue_while_client_bound(KeyKeyEngine *engine, const char *w
     if (!engine->sess.session || !kk_session_is_composing(engine->sess.session)) {
         return;
     }
-    /* KeyKeyMac deactivateServer inserts residue into the departing client. */
+    /* IBus disable inserts residue into the departing client. */
     kk_snapshot_init(&snap);
     kk_linux_commit_composition(&engine->sess, &snap);
     apply_snapshot(engine, &snap);
@@ -486,7 +486,7 @@ static void handle_raw_button_press(XIRawEvent *raw) {
     if (!raw || raw->detail < 1 || raw->detail > 3) {
         return;
     }
-    /* KeyKeyMac's global mouse monitor does not see clicks on KeyKey chrome.
+    /* KeyKey's global mouse monitor does not see clicks on KeyKey chrome.
      * Floating-bar 中/英, 半/全, and 繁/簡 therefore keep the reverse-lookup
      * tooltip; the tooltip bubble still dismisses itself on click. */
     if (engine && engine->ui && !pointer_on_keykey_chrome()) {
@@ -587,9 +587,9 @@ static gboolean on_press_wake(gint fd, GIOCondition condition, gpointer data) {
         restore_reading_preedit(engine);
         return TRUE;
     }
-    /* Pointer left the field, or an app-switch modifier is down. Stage Mac
+    /* Pointer left the field, or an app-switch modifier is down. Stage
      * residue so the departing client can commit it. The reading cover keeps
-     * the live Mac reading visible until focus leaves or the pointer returns. */
+     * the live reading visible until focus leaves or the pointer returns. */
     debug_focus_line("wake stage-residue");
     stage_residue_preedit(engine);
     return TRUE;
@@ -1002,7 +1002,7 @@ static void keykey_engine_disable(IBusEngine *ibus) {
         }
         kk_snapshot_free(&snap);
         kk_linux_share_input_mode(&engine->sess);
-        /* KeyKeyMac deactivateServer flushes learned phrases when the IM deactivates. */
+        /* IBus disable flushes learned phrases when the IM deactivates. */
         kk_session_deactivate(engine->sess.session, engine->sess.runtime);
         ibus_engine_hide_preedit_text(ibus);
         ibus_engine_hide_lookup_table(ibus);
@@ -1072,13 +1072,13 @@ static void keykey_engine_focus_out(IBusEngine *ibus) {
         }
     }
     if (engine->ready && engine->ui && kk_ui_gear_menu_open(engine->ui)) {
-        /* GtkMenu grab is not a KeyKeyMac field change; keep composition. */
+        /* GtkMenu grab is not a KeyKey field change; keep composition. */
         IBUS_ENGINE_CLASS(keykey_engine_parent_class)->focus_out(ibus);
         return;
     }
     if (engine->ready && focus_still_with_keykey_client()) {
         /* Menu close / chrome grab can emit IBus FocusOut while Mousepad is still
-         * the client. KeyKeyMac keeps composition until the field actually changes. */
+         * the client. KeyKey keeps composition until the field actually changes. */
         IBUS_ENGINE_CLASS(keykey_engine_parent_class)->focus_out(ibus);
         return;
     }

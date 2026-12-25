@@ -133,8 +133,10 @@ Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escap
 
 - `./Tools/smoke-linux.sh` still commits `mgoi` → `唔該`.
 - Smoke also commits Cangjie 3, Quick 3, Quick 5, 5-Stroke, Hanyu Pinyin, Smart Phonetic, and Traditional Phonetic.
+- Smoke commits Hanyu Pinyin `dao` + Tab + Space as `刀`.
 - Preferences `--dump-ux` reports nine tabs, the four IME windows, and `ssot=KeyKey`.
-- Preferences, setup, pad, and the IBus engine print usage for `--help` without opening a window.
+- Preferences, setup, pad, the IBus engine, and `keykey-cli` print usage for `--help` without opening a window.
+- Preferences `--prefs-sync-selftest` does not emit GTK CSS theme-parsing errors.
 - `--prefs-sync-selftest` reloads a live input-method change and keeps that method on Apply.
 - `--parity-selftest` cycles with Ctrl+\ while composing and while associated phrases are open, and Ctrl+9 commits `3`.
 - Custom associated-phrase parser accepts `唔 該,該晒` and rejects empty, oversized, and control-character files.

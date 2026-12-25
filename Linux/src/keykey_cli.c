@@ -7,8 +7,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static void usage(void) {
-    fprintf(stderr,
+static void usage(FILE *out) {
+    fprintf(out,
             "Usage: keykey-cli [--data-dir DIR] [--user-dir DIR] [--im ID] --keys STRING\n"
             "       keykey-cli --list-ims\n"
             "       keykey-cli --parse-assoc FILE\n"
@@ -40,10 +40,10 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--parity-selftest")) {
             parity_selftest = 1;
         } else if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
-            usage();
+            usage(stdout);
             return 0;
         } else {
-            usage();
+            usage(stderr);
             return 2;
         }
     }
@@ -189,7 +189,7 @@ int main(int argc, char **argv) {
             kk_linux_session_close(&sess);
             return 1;
         }
-        /* KeyKeyMac Command chords pass through. IBus may report Super as MOD4. */
+        /* Super chords pass through. IBus may report Super as MOD4. */
         kk_linux_handle_key_ex(&sess, 'c', 0, 1u << 6, 0, &snap);
         if (snap.handled) {
             fprintf(stderr, "parity-selftest: Super/MOD4+C should pass through while composing\n");
@@ -283,7 +283,7 @@ int main(int argc, char **argv) {
             unlink(bad_path);
         }
         {
-            /* KeyKeyMac CinHelper rejects UTF-16 .cin files that contain a NUL code unit. */
+            /* KeyKey CinHelper rejects UTF-16 .cin files that contain a NUL code unit. */
             char nul_path[] = "/tmp/keykey-utf16-nul-XXXXXX.cin";
             int fd = mkstemps(nul_path, 4);
             if (fd < 0) {
@@ -720,7 +720,7 @@ int main(int argc, char **argv) {
             kk_linux_plist_close(ny);
             kk_linux_plist_close(sx);
             if (ny_max != 12 || !ny_auto || sx_max != 2 || !sx_wild_empty) {
-                fprintf(stderr, "parity-selftest: Generic plist defaults did not match KeyKeyMac (NewYale max=%d auto=%d Quick5 max=%d emptyWild=%d)\n",
+                fprintf(stderr, "parity-selftest: Generic plist defaults did not match KeyKey (NewYale max=%d auto=%d Quick5 max=%d emptyWild=%d)\n",
                         ny_max, ny_auto, sx_max, sx_wild_empty);
                 kk_snapshot_free(&snap);
                 kk_linux_session_close(&sess);
@@ -1112,7 +1112,7 @@ int main(int argc, char **argv) {
     }
 
     if (!keys) {
-        usage();
+        usage(stderr);
         kk_linux_session_close(&sess);
         return 2;
     }

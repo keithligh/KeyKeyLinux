@@ -29,6 +29,8 @@ en_ims="$(KEYKEY_USER_DIR="$en_dir" "$CLI" --user-dir "$en_dir" --list-ims)"
 has $'Generic-Relaxhk-cin\tRelaxHK' "$en_ims" || fail "RelaxHK English runtime name mismatch: $en_ims"
 has $'Generic-NewYale-cin\tNewYale' "$en_ims" || fail "NewYale English runtime name mismatch: $en_ims"
 has $'SmartCantonese\tSmart Cantonese' "$en_ims" || fail "SmartCantonese English name mismatch: $en_ims"
+en_ux="$(KEYKEY_USER_DIR="$en_dir" "$ROOT_DIR/build/keykey-preferences" --dump-ux)"
+has "^tab.3=Cangjie/Quick$" "$en_ux" || fail "English Preferences Cangjie tab is not Cangjie/Quick: $en_ux"
 rm -rf "$en_dir"
 
 out="$("$CLI" --keys "mgoi ")"
@@ -61,6 +63,9 @@ has "committed=札" "$out" || fail "5-Stroke hspnz did not commit 札: $out"
 out="$("$CLI" --im HanyuPinyin --keys "wo ")"
 has "committed=我" "$out" || fail "Hanyu Pinyin wo did not commit 我: $out"
 
+out="$("$CLI" --im HanyuPinyin --keys $'dao\t ')"
+has "committed=刀" "$out" || fail "Hanyu Pinyin dao Tab did not commit 刀: $out"
+
 out="$("$CLI" --im SmartMandarin --keys "su3 ")"
 has "committed=你" "$out" || fail "Smart Phonetic su3 did not commit 你: $out"
 
@@ -71,6 +76,10 @@ PREFS="$ROOT_DIR/build/keykey-preferences"
 PAD="$ROOT_DIR/build/keykey-pad"
 SETUP="$ROOT_DIR/build/keykey-setup"
 ENGINE="$ROOT_DIR/build/ibus-engine-keykey"
+cli_help="$("$CLI" --help)"
+has "Usage: keykey-cli" "$cli_help" || fail "CLI --help did not print usage on stdout: $cli_help"
+cli_h="$("$CLI" -h)"
+has "Usage: keykey-cli" "$cli_h" || fail "CLI -h did not print usage on stdout: $cli_h"
 prefs_help="$("$PREFS" --help)"
 has "Usage: keykey-preferences" "$prefs_help" || fail "Preferences --help did not print usage: $prefs_help"
 pad_help="$("$PAD" --help)"
@@ -110,13 +119,18 @@ grep -q 'plist_monitor' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preference
 grep -q 'poll_prefs_plist' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences does not poll the shared plist for live input-method changes"
 grep -q 'g_file_monitor_directory' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences watches the plist inode instead of the user-data directory"
 sync_dir="$(mktemp -d /tmp/keykey-sync-XXXX)"
+sync_err="$(mktemp /tmp/keykey-sync-err-XXXX)"
 if [ -n "${DISPLAY:-}" ]; then
-  sync_out="$(KEYKEY_USER_DIR="$sync_dir" "$PREFS" --prefs-sync-selftest)"
+  sync_out="$(KEYKEY_USER_DIR="$sync_dir" "$PREFS" --prefs-sync-selftest 2>"$sync_err")"
 elif command -v xvfb-run >/dev/null 2>&1; then
-  sync_out="$(KEYKEY_USER_DIR="$sync_dir" xvfb-run -a "$PREFS" --prefs-sync-selftest)"
+  sync_out="$(KEYKEY_USER_DIR="$sync_dir" xvfb-run -a "$PREFS" --prefs-sync-selftest 2>"$sync_err")"
 else
   fail "Preferences live-reload selftest needs a display"
 fi
+if grep -q 'Theme parsing error' "$sync_err"; then
+  fail "Preferences CSS is invalid on GTK 3: $(cat "$sync_err")"
+fi
+rm -f "$sync_err"
 has "reload_primary=Generic-simplex-cin" "$sync_out" || fail "Preferences did not reload a live input-method change: $sync_out"
 has "dirty_ui_primary=Generic-simplex-cin" "$sync_out" || fail "Dirty Preferences reloaded over unsaved edits: $sync_out"
 has "apply_disk_primary=HanyuPinyin" "$sync_out" || fail "Apply overwrote a live input-method change: $sync_out"

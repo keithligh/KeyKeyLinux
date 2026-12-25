@@ -1,4 +1,4 @@
-/* KeyKey GTK chrome drawn to match KeyKeyMac panels. */
+/* KeyKey GTK chrome for the Ubuntu IME panels. */
 #include "keykey_ui.h"
 
 #include <cairo.h>
@@ -15,8 +15,8 @@ typedef struct {
     const char *glyph;
 } PunctKey;
 
-/* KeyKeyMac PunctuationKeyboardPanel.swift */
-static const PunctKey MAC_PUNCT_ROWS[][13] = {
+/* Shared KeyKey punctuation keyboard map. */
+static const PunctKey KK_PUNCT_ROWS[][13] = {
     {{"`", "～"}, {"1", "！"}, {"2", "＠"}, {"3", "＃"}, {"4", "＄"}, {"5", "％"}, {"6", "︿"},
      {"7", "＆"}, {"8", "＊"}, {"9", "（"}, {"0", "）"}, {"-", "—"}, {"=", "＝"}},
     {{"Q", "『"}, {"W", "』"}, {"E", "「"}, {"R", "」"}, {"T", "【"}, {"Y", "】"}, {"U", "《"},
@@ -26,7 +26,7 @@ static const PunctKey MAC_PUNCT_ROWS[][13] = {
     {{"Z", "＂"}, {"X", "＇"}, {"C", "‘"}, {"V", "’"}, {"B", "“"}, {"N", "”"}, {"M", "～"},
      {",", "，"}, {".", "。"}, {"/", "／"}, {NULL, NULL}, {NULL, NULL}, {NULL, NULL}}
 };
-static const int MAC_PUNCT_ROW_LEN[] = {13, 13, 11, 10};
+static const int KK_PUNCT_ROW_LEN[] = {13, 13, 11, 10};
 
 typedef struct {
     double r, g, b, a;
@@ -268,7 +268,7 @@ void kk_draw_appearance_preview(cairo_t *cr, const KkAppearance *appearance, int
     cairo_stroke(cr);
     int header_w = 0, header_h = 0;
     measure_text("m goi sai", header_desc, &header_w, &header_h);
-    /* KeyKeyMac preview header sizes to the reading font plus 3 pt vertical padding. */
+    /* KeyKey preview header sizes to the reading font plus 3 pt vertical padding. */
     int header_bar_h = header_h + 6;
     if (header_bar_h < 22) header_bar_h = 22;
     rounded_rect(cr, 8, 8, width - 16, header_bar_h, 6);
@@ -785,7 +785,7 @@ static void append_gear_im_items(KkUiHost *ui, GtkWidget *menu) {
     int n = kk_linux_list_ims_all(ui->sess, 0, &ims);
     char *primary = kk_bytes_to_cstr(kk_runtime_primary_im(ui->sess->runtime));
     for (int i = 0; i < n; i++) {
-        /* KeyKeyMac gear-menu titles are localized names; macOS 14+ also shows the method badge. */
+        /* KeyKey gear-menu titles are localized names and also show the method badge. */
         GtkWidget *item = gear_im_menu_item(ims[i].localized_name, ims[i].identifier,
                                             primary && !strcmp(ims[i].identifier, primary));
         g_object_set_data_full(G_OBJECT(item), "kk-im", g_strdup(ims[i].identifier), g_free);
@@ -850,7 +850,7 @@ static void popup_gear_menu_on_bar(KkUiHost *ui, GtkWidget *menu, int use_click,
     if (!mon && display) mon = gdk_display_get_primary_monitor(display);
     GdkRectangle geo = {0, 0, 1280, 800};
     if (mon) gdk_monitor_get_workarea(mon, &geo);
-    /* Keep Mac gear-menu badges fully on screen when the bar sits at the right edge. */
+    /* Keep gear-menu badges fully on screen when the bar sits at the right edge. */
     GdkGravity rect_gravity = GDK_GRAVITY_SOUTH_WEST;
     GdkGravity menu_gravity = GDK_GRAVITY_NORTH_WEST;
     if (rect.x + req.width > geo.x + geo.width - 8) {
@@ -865,7 +865,7 @@ static void popup_gear_menu_on_bar(KkUiHost *ui, GtkWidget *menu, int use_click,
 }
 
 static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_y) {
-    /* KeyKeyMac NSMenu keeps the live composition while the gear menu is open.
+    /* The gear menu keeps the live composition while it is open.
      * Switch the client preedit to CLEAR first so the GtkMenu grab cannot commit it. */
     GtkWidget *menu = gtk_menu_new();
     ui->gear_menu_open = 1;
@@ -1080,7 +1080,7 @@ static GdkFilterReturn on_root_button(GdkXEvent *xevent, GdkEvent *event, gpoint
     (void)xevent;
     KkUiHost *ui = (KkUiHost *)data;
     if (event && event->type == GDK_BUTTON_PRESS) {
-        /* KeyKeyMac keeps the reverse-lookup tooltip for clicks on KeyKey chrome
+        /* KeyKey keeps the reverse-lookup tooltip for clicks on KeyKey chrome
          * such as the floating bar. The tooltip bubble still dismisses on click.
          * Clicks in the client or other apps dismiss it. */
         if (!event_on_widget(event, ui->cand) && !event_on_widget(event, ui->bar) &&
@@ -1095,7 +1095,7 @@ static GdkFilterReturn on_root_button(GdkXEvent *xevent, GdkEvent *event, gpoint
             !event_on_widget(event, ui->tooltip) && !event_on_widget(event, ui->toast) &&
             !event_on_widget(event, ui->buffer) &&
             !event_on_widget(event, ui->gear_menu)) {
-            /* KeyKeyMac global click cancels a pending Shift tap and dismisses
+            /* KeyKey global click cancels a pending Shift tap and dismisses
              * associated phrases only when not composing. Residue stays until
              * focus loss or an explicit commit. */
             KkSnapshot snap;
@@ -1252,7 +1252,7 @@ static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     if (ui->cand_header[0]) {
         int hh = 0, hw = 0;
         measure_text(ui->cand_header, header_desc, &hw, &hh);
-        /* KeyKeyMac candidate header bar is the header font height plus 8 pt. */
+        /* KeyKey candidate header bar is the header font height plus 8 pt. */
         rounded_rect(cr, 1, 1, alloc.width - 2, hh + 8, 8);
         set_rgba(cr, pal.header_bg);
         cairo_fill(cr);
@@ -1492,10 +1492,10 @@ static gboolean on_toast_click(GtkWidget *widget, GdkEventButton *event, gpointe
 }
 
 static const PunctKey *punct_rows(int row) {
-    return MAC_PUNCT_ROWS[row];
+    return KK_PUNCT_ROWS[row];
 }
 static int punct_row_len(int row) {
-    return MAC_PUNCT_ROW_LEN[row];
+    return KK_PUNCT_ROW_LEN[row];
 }
 
 static void layout_punct(KkUiHost *ui, int *out_w, int *out_h) {
@@ -1734,7 +1734,7 @@ static void on_symbols_destroyed(GtkWidget *widget, gpointer data) {
 static void ensure_symbols(KkUiHost *ui) {
     if (ui->symbols) return;
     ui->symbols = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    /* KeyKeyMac SymbolPanel.show() sets the visible title from the UI language. */
+    /* KeyKey SymbolPanel.show() sets the visible title from the UI language. */
     gtk_window_set_title(GTK_WINDOW(ui->symbols), ui_t(ui, "符號與罐頭訊息表", "符号与罐头讯息表", "Symbols & Snippets"));
     gtk_window_set_default_size(GTK_WINDOW(ui->symbols), 380, 270);
     gtk_window_set_resizable(GTK_WINDOW(ui->symbols), FALSE);
@@ -1900,7 +1900,7 @@ void kk_ui_refresh_appearance(KkUiHost *ui) {
     refresh_bar(ui);
     gtk_widget_queue_draw(ui->cand_area);
     gtk_widget_queue_draw(ui->buffer_area);
-    /* KeyKeyMac retitles the symbol table and punctuation keyboard from the UI language. */
+    /* KeyKey retitles the symbol table and punctuation keyboard from the UI language. */
     if (ui->symbols) {
         gtk_window_set_title(GTK_WINDOW(ui->symbols),
                              ui_t(ui, "符號與罐頭訊息表", "符号与罐头讯息表", "Symbols & Snippets"));
@@ -2134,7 +2134,7 @@ void kk_ui_dismiss_tooltip(KkUiHost *ui) {
 
 void kk_ui_toast(KkUiHost *ui, const char *text) {
     if (!ui || !ui->appearance.show_notify_window) return;
-    /* KeyKeyMac shows mode toasts from the focused input controller only. */
+    /* KeyKey shows mode toasts from the focused input controller only. */
     if (!ui->focused) return;
     const char *src = text ? text : "";
     while (*src == ' ' || *src == '\t' || *src == '\n' || *src == '\r') src++;
@@ -2158,7 +2158,7 @@ int kk_ui_symbols_visible(KkUiHost *ui) {
 }
 
 int kk_ui_dismiss_symbols_on_escape(KkUiHost *ui, uint32_t keyval) {
-    /* KeyKeyMac leaves the symbol table open and routes Escape to the engine. */
+    /* KeyKey leaves the symbol table open and routes Escape to the engine. */
     (void)ui;
     (void)keyval;
     return 0;
