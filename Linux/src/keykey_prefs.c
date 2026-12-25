@@ -846,6 +846,17 @@ static void prefs_scroll_keeps_value(GtkWidget *widget) {
     g_signal_connect(widget, "scroll-event", G_CALLBACK(on_prefs_scroll_passthrough), NULL);
 }
 
+static void combo_show_full_label(GtkWidget *combo) {
+    GList *cells = gtk_cell_layout_get_cells(GTK_CELL_LAYOUT(combo));
+    for (GList *it = cells; it; it = it->next) {
+        if (GTK_IS_CELL_RENDERER_TEXT(it->data)) {
+            /* KeyKeyMac Pickers keep the full option label visible. */
+            g_object_set(it->data, "ellipsize", PANGO_ELLIPSIZE_NONE, NULL);
+        }
+    }
+    g_list_free(cells);
+}
+
 static GtkWidget *combo(gpointer app) {
     GtkWidget *w = gtk_combo_box_text_new();
     g_signal_connect(w, "changed", G_CALLBACK(on_any_changed), app);
@@ -853,6 +864,7 @@ static GtkWidget *combo(gpointer app) {
     /* KeyKeyMac Pickers in the Preferences VStack size to their labels. */
     gtk_widget_set_halign(w, GTK_ALIGN_START);
     gtk_widget_set_hexpand(w, FALSE);
+    combo_show_full_label(w);
     return w;
 }
 
@@ -5198,6 +5210,8 @@ static GtkWidget *build_tab_bar(PrefsApp *app) {
         gtk_widget_set_halign(btn, GTK_ALIGN_START);
         gtk_button_set_relief(GTK_BUTTON(btn), GTK_RELIEF_NONE);
         gtk_widget_set_name(btn, "kk-tab");
+        /* KeyKeyMac tab chips are click-only; Space must not activate the first tab. */
+        gtk_widget_set_can_focus(btn, FALSE);
         g_object_set_data(G_OBJECT(btn), "kk-tab", GINT_TO_POINTER(i));
         g_signal_connect(btn, "clicked", G_CALLBACK(on_tab_clicked), app);
         gtk_box_pack_start(GTK_BOX(bar), btn, FALSE, FALSE, 0);
@@ -5480,7 +5494,56 @@ static gboolean on_prefs_key(GtkWidget *widget, GdkEventKey *event, gpointer dat
         on_ok(NULL, app);
         return TRUE;
     }
+    if (event->keyval == GDK_KEY_space || event->keyval == GDK_KEY_KP_Space) {
+        GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(widget));
+        /* Match KeyKeyMac: Space types or activates the focused control, and never switches tabs. */
+        if (!focus || focus == widget) return TRUE;
+        if (GTK_IS_ENTRY(focus) || GTK_IS_TEXT_VIEW(focus) || GTK_IS_SPIN_BUTTON(focus)) return FALSE;
+        if (GTK_IS_BUTTON(focus) || GTK_IS_TOGGLE_BUTTON(focus) || GTK_IS_CHECK_BUTTON(focus) ||
+            GTK_IS_COMBO_BOX(focus) || GTK_IS_TREE_VIEW(focus)) {
+            return FALSE;
+        }
+        return TRUE;
+    }
     return FALSE;
+}
+
+static const char *dump_pick(const char *lang, const char *hk, const char *cn, const char *en) {
+    if (lang && !strcmp(lang, "en")) return en;
+    if (lang && !strcmp(lang, "zh-CN")) return cn;
+    return hk;
+}
+
+/* Preferences dump uses the same Mac CinHelper / Preferences names as the General tab. */
+static void dump_prefs_im_name(const char *lang, const char *id, const char *fallback,
+                               char *out, size_t out_len) {
+    const char *name = NULL;
+    if (id) {
+        if (!strcmp(id, "SmartCantonese")) {
+            name = dump_pick(lang, "智慧粵語", "智慧粤语", "Smart Cantonese");
+        } else if (!strcmp(id, "Generic-Relaxhk-cin")) {
+            name = dump_pick(lang, "鬆馳耶魯", "松驰耶鲁", "RelaxHK Cantonese (鬆馳耶魯)");
+        } else if (!strcmp(id, "Generic-NewYale-cin")) {
+            name = dump_pick(lang, "新耶魯", "新耶鲁", "NewYale Cantonese (新耶魯)");
+        } else if (!strcmp(id, "Generic-simplex-cin")) {
+            name = dump_pick(lang, "速成三代", "速成三代", "Quick 3");
+        } else if (!strcmp(id, "Generic-cj-cin")) {
+            name = dump_pick(lang, "倉頡三代", "仓颉三代", "Cangjie 3");
+        } else if (!strcmp(id, "Generic-simplex5-hk-cin")) {
+            name = dump_pick(lang, "速成五代（香港）", "速成五代（香港）", "Quick 5 (HK)");
+        } else if (!strcmp(id, "Generic-cj5-hk-cin")) {
+            name = dump_pick(lang, "倉頡五代（香港）", "仓颉五代（香港）", "Cangjie 5 (HK)");
+        } else if (!strcmp(id, "Generic-stroke5-cin")) {
+            name = dump_pick(lang, "五筆畫", "五笔画", "5-Stroke");
+        } else if (!strcmp(id, "HanyuPinyin")) {
+            name = dump_pick(lang, "漢語拼音", "汉语拼音", "Hanyu Pinyin");
+        } else if (!strcmp(id, "SmartMandarin")) {
+            name = dump_pick(lang, "好打注音", "好打注音", "Smart Phonetic");
+        } else if (!strcmp(id, "TraditionalMandarin")) {
+            name = dump_pick(lang, "傳統注音", "传统注音", "Traditional Phonetic");
+        }
+    }
+    snprintf(out, out_len, "%s", name ? name : (fallback && fallback[0] ? fallback : (id ? id : "")));
 }
 
 static int dump_ux(void) {
@@ -5540,7 +5603,10 @@ static int dump_ux(void) {
             KkImInfo *ims = NULL;
             int n = kk_linux_list_ims_all(&sess, 0, &ims);
             for (i = 0; i < n; i++) {
-                printf("im.%s=%s\n", ims[i].identifier, ims[i].localized_name);
+                char prefs_name[128];
+                dump_prefs_im_name(lang, ims[i].identifier, ims[i].localized_name,
+                                   prefs_name, sizeof(prefs_name));
+                printf("im.%s=%s\n", ims[i].identifier, prefs_name);
             }
             kk_linux_ims_free(ims);
         }
@@ -5646,6 +5712,7 @@ int main(int argc, char **argv) {
     gtk_notebook_set_scrollable(GTK_NOTEBOOK(app.notebook), TRUE);
     gtk_notebook_set_show_tabs(GTK_NOTEBOOK(app.notebook), FALSE);
     gtk_notebook_set_show_border(GTK_NOTEBOOK(app.notebook), FALSE);
+    gtk_widget_set_can_focus(app.notebook, FALSE);
     gtk_widget_set_vexpand(app.notebook, TRUE);
     app.tab_bar = build_tab_bar(&app);
     gtk_box_pack_start(GTK_BOX(root), app.tab_bar, FALSE, FALSE, 0);
@@ -5717,6 +5784,9 @@ int main(int argc, char **argv) {
         }
     }
     gtk_widget_show_all(app.window);
+    /* Leave keyboard focus off the tab chips so Space cannot switch pages.
+     * Do not grab the toplevel: that would keep IBus from focusing the sandbox. */
+    gtk_window_set_focus(GTK_WINDOW(app.window), NULL);
     if (app.error_banner && (!gtk_label_get_text(GTK_LABEL(app.error)) || !gtk_label_get_text(GTK_LABEL(app.error))[0])) {
         gtk_widget_hide(app.error_banner);
     }

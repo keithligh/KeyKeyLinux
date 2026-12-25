@@ -62,6 +62,23 @@ esac
 echo "$UX" | grep -q "^symbol_window_title=${want_symbol_title}$" || fail "symbol table title is not the KeyKeyMac window title: $UX"
 echo "$UX" | grep -q "^punctuation_window_title=${want_punct_title}$" || fail "punctuation keyboard title is not the KeyKeyMac window title: $UX"
 echo "$UX" | grep -q "^im.SmartCantonese=" || fail "dump-ux did not emit localized SmartCantonese"
+case "$ui_lang" in
+  en)
+    echo "$UX" | grep -q "^im.Generic-Relaxhk-cin=RelaxHK Cantonese (鬆馳耶魯)$" || fail "dump-ux English RelaxHK name is not the KeyKeyMac Preferences name: $UX"
+    echo "$UX" | grep -q "^im.Generic-NewYale-cin=NewYale Cantonese (新耶魯)$" || fail "dump-ux English NewYale name is not the KeyKeyMac Preferences name: $UX"
+    echo "$UX" | grep -q "^im.Generic-simplex5-hk-cin=Quick 5 (HK)$" || fail "dump-ux English Quick 5 name is not the KeyKeyMac Preferences name: $UX"
+    echo "$UX" | grep -q "^im.Generic-cj5-hk-cin=Cangjie 5 (HK)$" || fail "dump-ux English Cangjie 5 name is not the KeyKeyMac Preferences name: $UX"
+    echo "$UX" | grep -q "^im.Generic-stroke5-cin=5-Stroke$" || fail "dump-ux English 5-Stroke name is not the KeyKeyMac Preferences name: $UX"
+    ;;
+  zh-CN)
+    echo "$UX" | grep -q "^im.Generic-Relaxhk-cin=松驰耶鲁$" || fail "dump-ux zh-CN RelaxHK name mismatch: $UX"
+    echo "$UX" | grep -q "^im.SmartMandarin=好打注音$" || fail "dump-ux zh-CN Smart Phonetic name mismatch: $UX"
+    ;;
+  *)
+    echo "$UX" | grep -q "^im.Generic-Relaxhk-cin=鬆馳耶魯$" || fail "dump-ux zh-HK RelaxHK name mismatch: $UX"
+    echo "$UX" | grep -q "^im.SmartMandarin=好打注音$" || fail "dump-ux zh-HK Smart Phonetic name mismatch: $UX"
+    ;;
+esac
 
 grep -q 'Name\[zh_CN\]=KeyKey 偏好设置' "$ROOT_DIR/Linux/data/keykey-preferences.desktop" || fail "Preferences desktop entry is missing Simplified Chinese"
 grep -q 'Name\[zh_CN\]=开始使用 KeyKey' "$ROOT_DIR/Linux/data/keykey-setup.desktop" || fail "Setup desktop entry is missing Simplified Chinese"
