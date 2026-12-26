@@ -18,7 +18,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.0.76"
+#define KEYKEY_APP_VERSION "1.0.77"
 
 typedef struct {
     char name[128];
@@ -4524,8 +4524,8 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(box), app->sx_frame, FALSE, FALSE, 0);
     GtkWidget *bm_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 7);
     app->blended_cj_gen = combo(app);
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->blended_cj_gen), "3", prefs_t(app, "第三代（經典標準，預設）", "第三代（经典标准，默认）", "3rd Generation (Classic, Default)"));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->blended_cj_gen), "5", prefs_t(app, "第五代（香港標準）", "第五代（香港标准）", "5th Generation (Hong Kong)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->blended_cj_gen), "3", prefs_t(app, "三代優先（預設，同時支援三代＋五代字碼）", "三代优先（默认，同时支持三代＋五代字码）", "Cangjie 3 Priority (Default, CJ3 + CJ5 Dual-Code)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->blended_cj_gen), "5", prefs_t(app, "五代優先（香港字形，同時支援五代＋三代字碼）", "五代优先（香港字形，同时支持五代＋三代字码）", "Cangjie 5 Priority (HK, CJ5 + CJ3 Dual-Code)"));
     GtkWidget *bm_gen_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_pack_start(GTK_BOX(bm_gen_row), gtk_label_new(prefs_t(app, "混合輸入倉頡碼表世代：", "混合输入仓颉码表世代：", "Mixed Mode Cangjie Generation:")), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(bm_gen_row), app->blended_cj_gen, FALSE, FALSE, 0);
@@ -6180,6 +6180,39 @@ static gboolean prefs_sync_selftest_reload_write(gpointer data) {
 }
 
 static int run_prefs_sync_selftest(PrefsApp *app) {
+    {
+        char ann[128];
+        kk_ui_format_candidate_annotation("grmbc (+\xE9\x87\x91) \xC2\xB7 \xE5\x80\x89", 1, ann, sizeof(ann));
+        if (strcmp(ann, "+\xE9\x87\x91\xC2\xB7\xE5\x80\x89") != 0) {
+            fprintf(stderr, "prefs-sync-selftest: horizontal radical hint format mismatch: %s\n", ann);
+            return 1;
+        }
+        kk_ui_format_candidate_annotation("grmbc (+\xE9\x87\x91) \xC2\xB7 \xE5\x80\x89", 0, ann, sizeof(ann));
+        if (strcmp(ann, "grmbc (+\xE9\x87\x91) \xC2\xB7 \xE5\x80\x89") != 0) {
+            fprintf(stderr, "prefs-sync-selftest: vertical radical hint format mismatch: %s\n", ann);
+            return 1;
+        }
+        kk_ui_format_candidate_annotation("ok \xC2\xB7 \xE8\x8B\xB1\xE8\xAD\xAF\xC2\xB7\xE7\xB2\xB5", 1, ann, sizeof(ann));
+        if (strcmp(ann, "\xE8\xAD\xAF\xC2\xB7\xE7\xB2\xB5") != 0) {
+            fprintf(stderr, "prefs-sync-selftest: horizontal zh-HK EN+Canto tag mismatch: %s\n", ann);
+            return 1;
+        }
+        kk_ui_format_candidate_annotation("ok \xC2\xB7 \xE8\x8B\xB1\xE8\xAF\x91\xC2\xB7\xE7\xB2\xA4", 1, ann, sizeof(ann));
+        if (strcmp(ann, "\xE8\xAF\x91\xC2\xB7\xE7\xB2\xA4") != 0) {
+            fprintf(stderr, "prefs-sync-selftest: horizontal zh-CN EN+Canto tag mismatch: %s\n", ann);
+            return 1;
+        }
+        kk_ui_format_candidate_annotation("but \xC2\xB7 \xE8\x8B\xB1\xE8\xAD\xAF", 1, ann, sizeof(ann));
+        if (strcmp(ann, "\xE8\xAD\xAF") != 0) {
+            fprintf(stderr, "prefs-sync-selftest: horizontal EN tag mismatch: %s\n", ann);
+            return 1;
+        }
+        kk_ui_format_candidate_annotation("EN", 1, ann, sizeof(ann));
+        if (strcmp(ann, "EN") != 0) {
+            fprintf(stderr, "prefs-sync-selftest: horizontal literal EN mismatch: %s\n", ann);
+            return 1;
+        }
+    }
     g_sync_selftest_rc = 1;
     if (!write_primary_method(app, "SmartCantonese")) {
         fprintf(stderr, "prefs-sync-selftest: could not seed Smart Cantonese\n");

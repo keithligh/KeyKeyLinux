@@ -287,6 +287,9 @@ static gboolean on_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
     if ((event->state & GDK_CONTROL_MASK) && (event->keyval == GDK_KEY_c || event->keyval == GDK_KEY_v ||
                                               event->keyval == GDK_KEY_x || event->keyval == GDK_KEY_a ||
                                               event->keyval == GDK_KEY_z)) {
+        if (event->type == GDK_KEY_PRESS && app->sess.session) {
+            kk_session_note_passthrough_key(app->sess.session, KK_KEY_ESC, 0);
+        }
         return FALSE;
     }
 
@@ -352,6 +355,7 @@ static void on_clear(GtkButton *button, gpointer data) {
         gtk_text_buffer_get_start_iter(buf, &start);
         gtk_text_buffer_move_mark(buf, app->preedit_mark, &start);
     }
+    kk_session_note_passthrough_key(app->sess.session, KK_KEY_ESC, 0);
     kk_session_clear(app->sess.session);
     if (app->ui) {
         kk_ui_hide_transient(app->ui);

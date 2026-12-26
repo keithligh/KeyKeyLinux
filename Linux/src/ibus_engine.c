@@ -1259,6 +1259,9 @@ static void keykey_engine_set_content_type(IBusEngine *ibus, guint purpose, guin
     (void)hints;
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
     engine->secure = (purpose == IBUS_INPUT_PURPOSE_PASSWORD || purpose == IBUS_INPUT_PURPOSE_PIN);
+    if (engine->secure && engine->sess.session) {
+        kk_session_note_passthrough_key(engine->sess.session, KK_KEY_ESC, 0);
+    }
     if (engine->secure && engine->ui) {
         kk_ui_hide_transient(engine->ui);
         kk_ui_set_focused(engine->ui, 0);

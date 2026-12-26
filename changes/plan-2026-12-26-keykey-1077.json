@@ -1,0 +1,25 @@
+{
+  "plan_id": "KKU-2026-12-26-V1077",
+  "service": "keykey",
+  "created_date": "2026-12-26",
+  "package": {
+    "kind": "deb",
+    "arch": "amd64",
+    "filename": "keykey_1.0.77_amd64.deb"
+  },
+  "ux": {
+    "ssot": "KeyKey",
+    "preferences_tabs": 9,
+    "floating_bar": true,
+    "candidate_panel": true,
+    "symbol_panel": true,
+    "punctuation_keyboard": true,
+    "atomic_port": true
+  },
+  "verification": {
+    "smoke_required": true,
+    "human_release_approval_required": true
+  },
+  "results_summary": "Synced upstream KeyKeyWin v1.0.38 BlendedMixed formula upgrade (dual-code CJ3+CJ5, BLENDED_TOKEN_MAX_LEN=64 ASCII tokens, idle post-digit half-width punctuation pass-through via kk_session_note_passthrough_key, dynamic remaining-radical hints, zx*-only z-prefix, and #2+ bigram boost); reconciled include/keykey_engine_ffi.h, wired Linux pass-through/focus resets, upgraded horizontal +<rad>·倉 and 譯·粵 annotations, updated Preferences dual-code labels, and passed Rust unit tests plus Ubuntu desktop/Wayland+IBus smoke checks for 1.0.77.",
+  "decision": "Awaiting explicit human approval before a user-facing GitHub Release."
+}

@@ -261,7 +261,7 @@ static int candidate_annotation_font(int font) {
     return ann;
 }
 
-static void format_candidate_annotation(const char *raw, int horizontal, char *out, size_t out_len) {
+void kk_ui_format_candidate_annotation(const char *raw, int horizontal, char *out, size_t out_len) {
     if (!out || out_len == 0) return;
     out[0] = 0;
     if (!raw || !raw[0]) return;
@@ -269,16 +269,45 @@ static void format_candidate_annotation(const char *raw, int horizontal, char *o
         snprintf(out, out_len, "%s", raw);
         return;
     }
+    /* Horizontal mode uses compact source tags ("倉", "粵", "譯", "譯·粵", "EN")
+     * while preserving dynamic Cangjie remaining-radical hints
+     * (e.g. "grmbc (+金) · 倉" -> "+金·倉"). */
     const char *sep = " \xC2\xB7 ";
-    const char *tag = raw;
+    const size_t sep_len = strlen(sep);
+    const char *last_sep = NULL;
     const char *p = raw;
     while ((p = strstr(p, sep)) != NULL) {
-        tag = p + strlen(sep);
-        p = tag;
+        last_sep = p;
+        p += sep_len;
     }
-    if (!strcmp(tag, "英譯")) snprintf(out, out_len, "譯");
-    else if (!strcmp(tag, "英译")) snprintf(out, out_len, "译");
-    else snprintf(out, out_len, "%s", tag);
+    const char *tag = last_sep ? (last_sep + sep_len) : raw;
+    const char *compact_tag = tag;
+    if (!strcmp(tag, "英譯")) compact_tag = "譯";
+    else if (!strcmp(tag, "英译")) compact_tag = "译";
+    else if (!strcmp(tag, "英譯\xC2\xB7粵")) compact_tag = "譯\xC2\xB7粵";
+    else if (!strcmp(tag, "英译\xC2\xB7粤")) compact_tag = "译\xC2\xB7粤";
+
+    if (last_sep) {
+        const char *hint_open = NULL;
+        for (const char *q = raw; q + 2 < last_sep; q++) {
+            if (q[0] == '(' && q[1] == '+') {
+                hint_open = q;
+            }
+        }
+        if (hint_open) {
+            const char *hint_close = (const char *)memchr(hint_open + 2, ')', (size_t)(last_sep - (hint_open + 2)));
+            if (hint_close && hint_close > hint_open + 2) {
+                int rem_len = (int)(hint_close - (hint_open + 1)); /* "+金" */
+                snprintf(out, out_len, "%.*s\xC2\xB7%s", rem_len, hint_open + 1, compact_tag);
+                return;
+            }
+        }
+    }
+    snprintf(out, out_len, "%s", compact_tag);
+}
+
+static void format_candidate_annotation(const char *raw, int horizontal, char *out, size_t out_len) {
+    kk_ui_format_candidate_annotation(raw, horizontal, out, out_len);
 }
 
 void kk_draw_appearance_preview(cairo_t *cr, const KkAppearance *appearance, int width, int height) {

@@ -1,5 +1,12 @@
 # Engineering Run Notes
 
+## KKU-2026-12-26-V1077 — KeyKeyWin v1.0.38 BlendedMixed dual-code & Linux frontend parity
+
+- **Hypothesis:** Syncing upstream `KeyKeyWin` `v1.0.38` (`EngineRust/src/{engine.rs, ffi.rs, klm.rs, bin/cooker.rs}`, `Tools/BuildDatabase.py`), reconciling `include/keykey_engine_ffi.h` (`kk_session_note_passthrough_key`), wiring pass-through digit-context resets across `kk_core.c`/`ibus_engine.c`/`keykey_pad.c`, upgrading horizontal compact candidate annotations (`+<rad>·倉`, `譯·粵`) in `keykey_ui.c`, and updating `BlendedMixed` dual-code CJ3+CJ5 labels in `keykey_prefs.c` brings Ubuntu to 100% `v1.0.38` parity while staging `1.0.77` locally for testing.
+- **Smoke:** `cargo test --manifest-path EngineRust/Cargo.toml --lib --offline`, `./Tools/build-linux.sh`, `./Packaging/ubuntu/build-deb.sh`, `.deb` install (`Version: 1.0.77`), and `./Tools/smoke-linux.sh` (including new `v1.0.38` `BlendedMixed` `igp`/`iogp`, `dlwv`/`dllv`, `grmb` `(+金)`, `tklau315@gmail.com`, `www.gov.hk`, `12:30`/`3.14`, `3 . -> 。`, `zero`, `--parity-selftest` shifted `:` + focus-out reset, `--prefs-sync-selftest` `+金·倉`/`譯·粵` formatter checks, and headless `weston` + `ibus-daemon` e2e).
+- **Assurance receipt:** Hash-bound `receipts/keykey-1.0.77.{benchmark,assurance}.json` (`advisory_only: true`, `await_human_release_approval`).
+- **Decision:** Staged locally on `main`; awaiting local user testing and explicit human release approval before tagging or pushing.
+
 ## KKU-2026-12-26-V1076 — KeyKeyWin v1.0.37 EngineRust parity & public storefront polish
 
 - **Hypothesis:** Syncing upstream `KeyKeyWin` `v1.0.37` shared `EngineRust/` fixes (Generic `.cin` English translation gating, Quick Backspace recovery, 5-Stroke non-stroke `'o'` English translation vs pure-stroke wildcard, SQLite dead-write skip and external stamp guard) and `Tools/BuildDatabase.py`, polishing `README.md`/`README.en.md` and GitHub repo metadata, and shipping `1.0.76` keeps Ubuntu at 100% engine parity with `KeyKeyWin` while exercising the `1.0.75 -> 1.0.76` live release & updater path.

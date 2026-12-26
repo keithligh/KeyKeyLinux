@@ -1188,7 +1188,7 @@ int main(int argc, char **argv) {
             if (!snap.candidate_visible || snap.candidate_count < 2 ||
                 strcmp(snap.candidates[0], "蜤") != 0 ||
                 snap.candidate_annotation_count < 1 || !snap.candidate_annotations[0] ||
-                strcmp(snap.candidate_annotations[0], "dllmi · 倉") != 0 ||
+                strcmp(snap.candidate_annotations[0], "dllmi (+戈) · 倉") != 0 ||
                 !has_dllm_canto) {
                 fprintf(stderr, "parity-selftest: BlendedMixed dllm prefix/acronym check failed (c0=%s ann0=%s has_canto=%d)\n",
                         snap.candidate_count > 0 ? snap.candidates[0] : "",
@@ -1393,6 +1393,37 @@ int main(int argc, char **argv) {
                     return 1;
                 }
                 free(norm_en);
+            }
+        }
+        /* v1.0.38 BlendedMixed: shifted ':' after idle digit '2' passes through half-width,
+         * and focus-out resets the digit context so '.' returns to full-width '。'. */
+        {
+            kk_linux_set_primary_im(&sess, "BlendedMixed");
+            kk_session_clear(sess.session);
+            kk_session_activate(sess.session, sess.runtime);
+            kk_linux_handle_key(&sess, '2', 0, 0, &snap);
+            if (snap.handled) {
+                fprintf(stderr, "parity-selftest: idle digit '2' in BlendedMixed should pass through\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_handle_key(&sess, ':', 1, 0, &snap);
+            if (snap.handled) {
+                fprintf(stderr, "parity-selftest: post-digit shifted ':' in BlendedMixed should pass through half-width\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_focus_out(&sess, &snap);
+            kk_session_activate(sess.session, sess.runtime);
+            kk_linux_handle_key(&sess, '.', 0, 0, &snap);
+            if (!snap.handled || !snap.committed_text || strcmp(snap.committed_text, "\xE3\x80\x82") != 0) {
+                fprintf(stderr, "parity-selftest: post-focus-out '.' in BlendedMixed did not commit full-width period: handled=%d committed=%s\n",
+                        snap.handled, snap.committed_text ? snap.committed_text : "");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
             }
         }
         printf("parity-selftest OK\n");

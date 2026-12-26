@@ -59,6 +59,45 @@ has "但係" "$out" || fail "BlendedMixed but did not include 但係: $out"
 out="$("$CLI" --im BlendedMixed --keys $'meeting\n')"
 has "committed=meeting" "$out" || fail "BlendedMixed meeting+Enter did not commit meeting: $out"
 
+out="$("$CLI" --im BlendedMixed --keys "igp")"
+has "candidates=應|" "$out" || fail "BlendedMixed CJ3 igp did not rank 應 first: $out"
+has "composing=戈土心" "$out" || fail "BlendedMixed CJ3 igp preedit mismatch: $out"
+
+out="$("$CLI" --im BlendedMixed --keys "iogp")"
+has "candidates=應|" "$out" || fail "BlendedMixed dual-code CJ5 iogp did not rank 應 first: $out"
+has "composing=戈人土心" "$out" || fail "BlendedMixed dual-code CJ5 iogp preedit mismatch: $out"
+
+out="$("$CLI" --im BlendedMixed --keys "dlwv")"
+has "candidates=樓|" "$out" || fail "BlendedMixed CJ3 dlwv did not rank 樓 first: $out"
+has "composing=木中田女" "$out" || fail "BlendedMixed CJ3 dlwv preedit mismatch: $out"
+
+out="$("$CLI" --im BlendedMixed --keys "dllv")"
+has "candidates=樓|" "$out" || fail "BlendedMixed dual-code CJ5 dllv did not rank 樓 first: $out"
+has "composing=木中中女" "$out" || fail "BlendedMixed dual-code CJ5 dllv preedit mismatch: $out"
+
+out="$("$CLI" --im BlendedMixed --keys "grmb")"
+has "頡" "$out" || fail "BlendedMixed grmb did not surface 頡: $out"
+has "grmbc (+金) · 倉" "$out" || fail "BlendedMixed grmb missing dynamic remaining-radical hint: $out"
+
+out="$("$CLI" --im BlendedMixed --keys $'tklau315@gmail.com\n')"
+has "committed=tklau315@gmail.com" "$out" || fail "BlendedMixed email ASCII token did not commit verbatim: $out"
+
+out="$("$CLI" --im BlendedMixed --keys $'www.gov.hk\n')"
+has "committed=www.gov.hk" "$out" || fail "BlendedMixed URL ASCII token did not commit verbatim: $out"
+
+out="$("$CLI" --im BlendedMixed --keys "12:30")"
+has "^committed=$" "$out" || fail "BlendedMixed 12:30 did not pass through half-width: $out"
+has "handled=0" "$out" || fail "BlendedMixed 12:30 unexpectedly handled trailing digit: $out"
+
+out="$("$CLI" --im BlendedMixed --keys "3.14")"
+has "^committed=$" "$out" || fail "BlendedMixed 3.14 did not pass through half-width: $out"
+
+out="$("$CLI" --im BlendedMixed --keys "3 .")"
+has "^committed=。$" "$out" || fail "BlendedMixed digit+Space+period did not reset to full-width 。: $out"
+
+out="$("$CLI" --im BlendedMixed --keys "zero")"
+has "零" "$out" || fail "BlendedMixed zero did not surface English translation 零: $out"
+
 out="$("$CLI" --im Generic-NewYale-cin --keys "m1")"
 has "committed=唔" "$out" || fail "NewYale m1 did not commit 唔: $out"
 

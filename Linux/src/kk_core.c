@@ -675,6 +675,7 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
     }
 
     if (super) {
+        kk_session_note_passthrough_key(sess->session, KK_KEY_ESC, 0);
         dismiss_associated_into(sess, out);
         return;
     }
@@ -775,12 +776,14 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
         }
         if (sess->full_width && !ctrl && !alt) {
             if (typed == ' ') {
+                kk_session_note_passthrough_key(sess->session, KK_KEY_ESC, 0);
                 free(out->committed_text);
                 out->committed_text = strdup("\xE3\x80\x80");
                 out->handled = 1;
                 return;
             }
             if (typed >= 0x21 && typed <= 0x7e) {
+                kk_session_note_passthrough_key(sess->session, KK_KEY_ESC, 0);
                 char ascii[2] = { (char)typed, 0 };
                 char fw[8];
                 to_fullwidth_ascii(ascii, fw, sizeof(fw));
@@ -792,6 +795,7 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
         }
         if (appearance.caps_lock_alphanumeric && (state & ST_LOCK) && !ctrl && !alt &&
             ((typed >= 'a' && typed <= 'z') || (typed >= 'A' && typed <= 'Z'))) {
+            kk_session_note_passthrough_key(sess->session, KK_KEY_ESC, 0);
             char ch = (char)typed;
             if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
             if (!shift) ch = (char)(ch - 'A' + 'a');
@@ -801,10 +805,18 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
             out->handled = 1;
             return;
         }
+        if (!ctrl && !alt && !shift && typed >= '0' && typed <= '9') {
+            kk_session_note_passthrough_key(sess->session, typed, 0);
+        } else if (!ctrl && !alt && (typed == '.' || typed == ',' || typed == ':')) {
+            kk_session_note_passthrough_key(sess->session, typed, ov_mods(state, appearance.caps_lock_alphanumeric));
+        } else {
+            kk_session_note_passthrough_key(sess->session, KK_KEY_ESC, 0);
+        }
         return;
     }
 
     if (!composing && !ctrl && !alt && keyval == ' ' && sess->full_width) {
+        kk_session_note_passthrough_key(sess->session, KK_KEY_SPACE, 0);
         free(out->committed_text);
         out->committed_text = strdup("\xE3\x80\x80");
         out->handled = 1;
@@ -812,12 +824,14 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
     }
 
     if (!composing && should_pass_through_when_idle(keyval, ctrl, alt, shift, sess->full_width)) {
+        kk_session_note_passthrough_key(sess->session, KK_KEY_ESC, 0);
         return;
     }
 
     uint32_t ov_key = 0, mods = 0;
     uint8_t printable = 0;
     if (!translate_key(keyval, state, appearance.caps_lock_alphanumeric, &ov_key, &mods, &printable)) {
+        kk_session_note_passthrough_key(sess->session, KK_KEY_ESC, 0);
         dismiss_associated_into(sess, out);
         return;
     }
@@ -2895,6 +2909,7 @@ void kk_linux_on_global_click(KkLinuxSession *sess, KkSnapshot *out) {
     sess->shift_down = 0;
     sess->shift_used = 1;
     if (!sess->session) return;
+    kk_session_note_passthrough_key(sess->session, KK_KEY_ESC, 0);
     if (!kk_session_is_composing(sess->session) && kk_session_is_candidate_visible(sess->session)) {
         kk_session_clear(sess->session);
         if (out) {
@@ -2912,6 +2927,7 @@ void kk_linux_focus_out(KkLinuxSession *sess, KkSnapshot *out) {
     if (!sess || !sess->session || !sess->runtime) return;
     sess->shift_down = 0;
     sess->shift_used = 1;
+    kk_session_note_passthrough_key(sess->session, KK_KEY_ESC, 0);
     if (kk_session_is_composing(sess->session)) {
         flush_residue_and_clear(sess, out);
     } else if (kk_session_is_candidate_visible(sess->session)) {
@@ -2956,6 +2972,7 @@ void kk_linux_commit_composition(KkLinuxSession *sess, KkSnapshot *out) {
         kk_snapshot_init(out);
     }
     if (!sess || !sess->session || !sess->runtime) return;
+    kk_session_note_passthrough_key(sess->session, KK_KEY_ESC, 0);
     if (kk_session_is_composing(sess->session)) {
         flush_residue_and_clear(sess, out);
     } else if (kk_session_is_candidate_visible(sess->session)) {
