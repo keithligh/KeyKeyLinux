@@ -1,0 +1,20 @@
+# Enforce LF line endings so Windows checkouts execute cleanly inside Linux Docker containers.
+* text=auto eol=lf
+
+*.sh text eol=lf
+Makefile text eol=lf
+Packaging/ubuntu/debian/* text eol=lf
+Dockerfile text eol=lf
+*.Dockerfile text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+
+# Binary assets
+*.klm binary
+*.deb binary
+*.mo binary
+*.png binary
+*.ico binary
+*.o binary
+*.a binary
+*.so binary

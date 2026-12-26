@@ -1,0 +1,22 @@
+services:
+  ubuntu-dev:
+    build:
+      context: .
+      dockerfile: docker/ubuntu-dev.Dockerfile
+    image: keykey-linux-ubuntu-dev:24.04
+    container_name: keykey-ubuntu-dev
+    working_dir: /workspace
+    init: true
+    tty: true
+    stdin_open: true
+    command: ["sleep", "infinity"]
+    environment:
+      LANG: en_US.UTF-8
+      LC_MESSAGES: en_US.UTF-8
+      DEBIAN_FRONTEND: noninteractive
+    volumes:
+      - .:/workspace
+      - keykey_rust_target:/workspace/EngineRust/target
+
+volumes:
+  keykey_rust_target:

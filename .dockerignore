@@ -1,0 +1,7 @@
+.git
+.antigravity
+build
+dist
+EngineRust/target
+*.deb
+*.o
