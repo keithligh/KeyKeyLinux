@@ -17,7 +17,7 @@ typedef struct {
 } AssocHead;
 
 static int is_trim_ws(unsigned char c) {
-    return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == 0xA0;
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
 static int is_head_delim_ascii(unsigned char c) {
@@ -56,8 +56,28 @@ static int starts_with_utf8(const char *s, const char *prefix) {
     return strncmp(s, prefix, strlen(prefix)) == 0;
 }
 
+static int is_nbsp_utf8(const char *s) {
+    return starts_with_utf8(s, "\xC2\xA0");
+}
+
 static int is_fullwidth_space(const char *s) {
     return starts_with_utf8(s, "\xE3\x80\x80");
+}
+
+static int trim_ws_prefix_len(const char *s) {
+    if (!s || !*s) return 0;
+    if (is_trim_ws((unsigned char)*s)) return 1;
+    if (is_nbsp_utf8(s)) return 2;
+    if (is_fullwidth_space(s)) return 3;
+    return 0;
+}
+
+static int trim_ws_suffix_len(const char *start, const char *end) {
+    if (!start || !end || end <= start) return 0;
+    if (is_trim_ws((unsigned char)end[-1])) return 1;
+    if (end - start >= 2 && (unsigned char)end[-2] == 0xC2 && (unsigned char)end[-1] == 0xA0) return 2;
+    if (end - start >= 3 && is_fullwidth_space(end - 3)) return 3;
+    return 0;
 }
 
 static int is_fullwidth_colon(const char *s) {
@@ -76,6 +96,7 @@ static int delim_len(const char *s) {
     unsigned char c = (unsigned char)*s;
     if (!c) return 0;
     if (is_head_delim_ascii(c) || is_trim_ws(c)) return 1;
+    if (is_nbsp_utf8(s)) return 2;
     if (is_fullwidth_space(s) || is_fullwidth_colon(s) || is_fullwidth_comma(s) || is_ideo_comma(s)) return 3;
     return 0;
 }
@@ -83,7 +104,8 @@ static int delim_len(const char *s) {
 static int tail_sep_len(const char *s) {
     unsigned char c = (unsigned char)*s;
     if (!c) return 0;
-    if (c == ',' || c == '\t' || c == ' ' || c == 0xA0) return 1;
+    if (c == ',' || c == '\t' || c == ' ') return 1;
+    if (is_nbsp_utf8(s)) return 2;
     if (is_fullwidth_space(s) || is_fullwidth_comma(s) || is_ideo_comma(s)) return 3;
     return 0;
 }
@@ -147,20 +169,13 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
     for (char *line = strtok_r(text, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
         line_no++;
         char *start = line;
-        while (*start && (is_trim_ws((unsigned char)*start) || is_fullwidth_space(start))) {
-            start += is_fullwidth_space(start) ? 3 : 1;
+        int ws_step = 0;
+        while ((ws_step = trim_ws_prefix_len(start)) > 0) {
+            start += ws_step;
         }
         char *end = start + strlen(start);
-        while (end > start) {
-            if (is_trim_ws((unsigned char)end[-1])) {
-                end--;
-                continue;
-            }
-            if (end - start >= 3 && is_fullwidth_space(end - 3)) {
-                end -= 3;
-                continue;
-            }
-            break;
+        while ((ws_step = trim_ws_suffix_len(start, end)) > 0) {
+            end -= ws_step;
         }
         *end = 0;
         if (!start[0]) continue;
@@ -240,7 +255,7 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
             }
         } else {
             for (const char *p = after; *p; ) {
-                if (tail_sep_len(p) || is_trim_ws((unsigned char)*p)) {
+                if (tail_sep_len(p) || trim_ws_prefix_len(p) > 0) {
                     snprintf(err, err_len, "Line %d contains unexpected whitespace or delimiter inside a phrase.", line_no);
                     free(table);
                     free(text);
@@ -318,10 +333,19 @@ typedef struct {
     int cand_count;
 } CustomEnWord;
 
+typedef struct {
+    CustomEnWord *items;
+    int count;
+    int cap;
+    int *slots;
+    int slot_cap;
+} CustomEnTable;
+
 static int is_en_key_delim_len(const char *s) {
     unsigned char c = (unsigned char)*s;
     if (!c) return 0;
     if (c == '\t' || c == ' ' || c == '=' || c == ':') return 1;
+    if (is_nbsp_utf8(s)) return 2;
     if (is_fullwidth_space(s) || is_fullwidth_colon(s)) return 3;
     return 0;
 }
@@ -330,6 +354,7 @@ static int is_en_cand_sep_len(const char *s) {
     unsigned char c = (unsigned char)*s;
     if (!c) return 0;
     if (c == ',' || c == ';' || c == '\t' || c == '/' || c == '|' || c == ' ') return 1;
+    if (is_nbsp_utf8(s)) return 2;
     if (is_fullwidth_space(s) || is_fullwidth_comma(s) || is_ideo_comma(s) ||
         starts_with_utf8(s, "\xEF\xBC\x9B")) return 3;
     return 0;
@@ -347,20 +372,75 @@ static int is_c1_control_utf8(const char *s) {
     return 0;
 }
 
-static CustomEnWord *find_en_word(CustomEnWord **list, int *count, int *cap, const char *word) {
-    for (int i = 0; i < *count; i++) {
-        if (!strcmp((*list)[i].word, word)) return &(*list)[i];
+static uint32_t fnv1a_str(const char *s) {
+    uint32_t h = 2166136261u;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        h ^= *p;
+        h *= 16777619u;
     }
-    if (*count >= *cap) {
-        int next = *cap ? *cap * 2 : 64;
-        CustomEnWord *grown = (CustomEnWord *)realloc(*list, (size_t)next * sizeof(CustomEnWord));
+    return h;
+}
+
+static void custom_en_table_free(CustomEnTable *tbl) {
+    free(tbl->items);
+    free(tbl->slots);
+    memset(tbl, 0, sizeof(*tbl));
+}
+
+static int custom_en_table_rehash(CustomEnTable *tbl, int next_cap) {
+    int *next_slots = (int *)malloc((size_t)next_cap * sizeof(int));
+    if (!next_slots) return -1;
+    for (int i = 0; i < next_cap; i++) next_slots[i] = -1;
+    uint32_t mask = (uint32_t)(next_cap - 1);
+    for (int i = 0; i < tbl->count; i++) {
+        uint32_t idx = fnv1a_str(tbl->items[i].word) & mask;
+        while (next_slots[idx] >= 0) {
+            idx = (idx + 1u) & mask;
+        }
+        next_slots[idx] = i;
+    }
+    free(tbl->slots);
+    tbl->slots = next_slots;
+    tbl->slot_cap = next_cap;
+    return 0;
+}
+
+static CustomEnWord *find_en_word(CustomEnTable *tbl, const char *word) {
+    if (tbl->slot_cap == 0) {
+        if (custom_en_table_rehash(tbl, 128) != 0) return NULL;
+    }
+    uint32_t mask = (uint32_t)(tbl->slot_cap - 1);
+    uint32_t idx = fnv1a_str(word) & mask;
+    while (tbl->slots[idx] >= 0) {
+        int pos = tbl->slots[idx];
+        if (!strcmp(tbl->items[pos].word, word)) {
+            return &tbl->items[pos];
+        }
+        idx = (idx + 1u) & mask;
+    }
+    if ((tbl->count + 1) * 2 > tbl->slot_cap) {
+        int next_cap = tbl->slot_cap * 2;
+        if (next_cap <= tbl->slot_cap || custom_en_table_rehash(tbl, next_cap) != 0) {
+            return NULL;
+        }
+        mask = (uint32_t)(tbl->slot_cap - 1);
+        idx = fnv1a_str(word) & mask;
+        while (tbl->slots[idx] >= 0) {
+            idx = (idx + 1u) & mask;
+        }
+    }
+    if (tbl->count >= tbl->cap) {
+        int next = tbl->cap ? tbl->cap * 2 : 64;
+        CustomEnWord *grown = (CustomEnWord *)realloc(tbl->items, (size_t)next * sizeof(CustomEnWord));
         if (!grown) return NULL;
-        *list = grown;
-        *cap = next;
+        tbl->items = grown;
+        tbl->cap = next;
     }
-    CustomEnWord *entry = &(*list)[(*count)++];
+    int pos = tbl->count++;
+    CustomEnWord *entry = &tbl->items[pos];
     memset(entry, 0, sizeof(*entry));
     snprintf(entry->word, sizeof(entry->word), "%s", word);
+    tbl->slots[idx] = pos;
     return entry;
 }
 
@@ -381,9 +461,8 @@ int kk_linux_parse_custom_english(const unsigned char *bytes, size_t n,
     char *text = kk_linux_decode_traditional_text(bytes, n, err, err_len);
     if (!text) return -1;
 
-    CustomEnWord *table = NULL;
-    int word_count = 0;
-    int word_cap = 0;
+    CustomEnTable table;
+    memset(&table, 0, sizeof(table));
     int line_no = 0;
     char *cur = text;
     while (cur) {
@@ -394,20 +473,13 @@ int kk_linux_parse_custom_english(const unsigned char *bytes, size_t n,
         if (line_no == 1 && starts_with_utf8(start, "\xEF\xBB\xBF")) {
             start += 3;
         }
-        while (*start && (is_trim_ws((unsigned char)*start) || is_fullwidth_space(start))) {
-            start += is_fullwidth_space(start) ? 3 : 1;
+        int ws_step = 0;
+        while ((ws_step = trim_ws_prefix_len(start)) > 0) {
+            start += ws_step;
         }
         char *end = start + strlen(start);
-        while (end > start) {
-            if (is_trim_ws((unsigned char)end[-1])) {
-                end--;
-                continue;
-            }
-            if (end - start >= 3 && is_fullwidth_space(end - 3)) {
-                end -= 3;
-                continue;
-            }
-            break;
+        while ((ws_step = trim_ws_suffix_len(start, end)) > 0) {
+            end -= ws_step;
         }
         *end = 0;
         if (start[0] && start[0] != '#' && start[0] != ';' && !(start[0] == '/' && start[1] == '/')) {
@@ -418,7 +490,7 @@ int kk_linux_parse_custom_english(const unsigned char *bytes, size_t n,
             size_t key_len = (size_t)(delim - start);
             if (!*delim || key_len == 0 || key_len > 24) {
                 snprintf(err, err_len, "Line %d must start with a 1-24 letter English word followed by TAB, '=', or space.", line_no);
-                free(table);
+                custom_en_table_free(&table);
                 free(text);
                 return -1;
             }
@@ -427,7 +499,7 @@ int kk_linux_parse_custom_english(const unsigned char *bytes, size_t n,
                 unsigned char ch = (unsigned char)start[i];
                 if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'))) {
                     snprintf(err, err_len, "Line %d English key must contain only ASCII letters A-Z.", line_no);
-                    free(table);
+                    custom_en_table_free(&table);
                     free(text);
                     return -1;
                 }
@@ -441,14 +513,14 @@ int kk_linux_parse_custom_english(const unsigned char *bytes, size_t n,
             }
             if (!*val) {
                 snprintf(err, err_len, "Line %d has no translations after the English word.", line_no);
-                free(table);
+                custom_en_table_free(&table);
                 free(text);
                 return -1;
             }
-            CustomEnWord *entry = find_en_word(&table, &word_count, &word_cap, key);
+            CustomEnWord *entry = find_en_word(&table, key);
             if (!entry) {
                 snprintf(err, err_len, "Out of memory.");
-                free(table);
+                custom_en_table_free(&table);
                 free(text);
                 return -1;
             }
@@ -467,39 +539,31 @@ int kk_linux_parse_custom_english(const unsigned char *bytes, size_t n,
                     int clen = utf8_len((unsigned char)*p);
                     if (clen <= 0) {
                         snprintf(err, err_len, "Line %d contains an invalid or overly long translation (>24 characters).", line_no);
-                        free(table);
+                        custom_en_table_free(&table);
                         free(text);
                         return -1;
                     }
                     p += clen;
                 }
                 const char *t_end = p;
-                while (tok < t_end && (is_trim_ws((unsigned char)*tok) || is_fullwidth_space(tok))) {
-                    tok += is_fullwidth_space(tok) ? 3 : 1;
+                while (tok < t_end && (ws_step = trim_ws_prefix_len(tok)) > 0 && tok + ws_step <= t_end) {
+                    tok += ws_step;
                 }
-                while (t_end > tok) {
-                    if (is_trim_ws((unsigned char)t_end[-1])) {
-                        t_end--;
-                        continue;
-                    }
-                    if (t_end - tok >= 3 && is_fullwidth_space(t_end - 3)) {
-                        t_end -= 3;
-                        continue;
-                    }
-                    break;
+                while ((ws_step = trim_ws_suffix_len(tok, t_end)) > 0) {
+                    t_end -= ws_step;
                 }
                 size_t tlen = (size_t)(t_end - tok);
                 if (tlen == 0) continue;
                 if (tok[0] == '=' || tok[0] == ':' || starts_with_utf8(tok, "\xEF\xBC\x9A")) {
                     snprintf(err, err_len, "Line %d translation candidate cannot start with '=', ':', or '：'.", line_no);
-                    free(table);
+                    custom_en_table_free(&table);
                     free(text);
                     return -1;
                 }
                 char buf[104];
                 if (tlen >= sizeof(buf)) {
                     snprintf(err, err_len, "Line %d contains an invalid or overly long translation (>24 characters).", line_no);
-                    free(table);
+                    custom_en_table_free(&table);
                     free(text);
                     return -1;
                 }
@@ -509,7 +573,7 @@ int kk_linux_parse_custom_english(const unsigned char *bytes, size_t n,
                 int scalars = utf8_scalars(buf, &ctrl);
                 if (scalars <= 0 || scalars > CUSTOM_EN_MAX_SCALARS || ctrl || is_c1_control_utf8(buf)) {
                     snprintf(err, err_len, "Line %d contains an invalid or overly long translation (>24 characters).", line_no);
-                    free(table);
+                    custom_en_table_free(&table);
                     free(text);
                     return -1;
                 }
@@ -527,7 +591,7 @@ int kk_linux_parse_custom_english(const unsigned char *bytes, size_t n,
             }
             if (!found_any) {
                 snprintf(err, err_len, "Line %d has no valid translation candidates.", line_no);
-                free(table);
+                custom_en_table_free(&table);
                 free(text);
                 return -1;
             }
@@ -536,37 +600,37 @@ int kk_linux_parse_custom_english(const unsigned char *bytes, size_t n,
     }
 
     size_t cap = 64;
-    for (int i = 0; i < word_count; i++) {
-        cap += strlen(table[i].word) + 4;
-        for (int c = 0; c < table[i].cand_count; c++) cap += strlen(table[i].cands[c]) + 2;
+    for (int i = 0; i < table.count; i++) {
+        cap += strlen(table.items[i].word) + 4;
+        for (int c = 0; c < table.items[i].cand_count; c++) cap += strlen(table.items[i].cands[c]) + 2;
     }
     char *out = (char *)malloc(cap);
     if (!out) {
-        free(table);
+        custom_en_table_free(&table);
         free(text);
         snprintf(err, err_len, "Out of memory.");
         return -1;
     }
     size_t used = 0;
     int total_words = 0, total_cands = 0;
-    for (int i = 0; i < word_count; i++) {
-        if (table[i].cand_count == 0) continue;
+    for (int i = 0; i < table.count; i++) {
+        if (table.items[i].cand_count == 0) continue;
         total_words++;
-        total_cands += table[i].cand_count;
-        size_t wlen = strlen(table[i].word);
-        memcpy(out + used, table[i].word, wlen);
+        total_cands += table.items[i].cand_count;
+        size_t wlen = strlen(table.items[i].word);
+        memcpy(out + used, table.items[i].word, wlen);
         used += wlen;
         out[used++] = '\t';
-        for (int c = 0; c < table[i].cand_count; c++) {
+        for (int c = 0; c < table.items[i].cand_count; c++) {
             if (c) out[used++] = ',';
-            size_t clen = strlen(table[i].cands[c]);
-            memcpy(out + used, table[i].cands[c], clen);
+            size_t clen = strlen(table.items[i].cands[c]);
+            memcpy(out + used, table.items[i].cands[c], clen);
             used += clen;
         }
         out[used++] = '\n';
     }
     out[used] = 0;
-    free(table);
+    custom_en_table_free(&table);
     free(text);
     if (total_words == 0 || total_cands == 0) {
         free(out);

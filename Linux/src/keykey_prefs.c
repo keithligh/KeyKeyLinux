@@ -3473,9 +3473,9 @@ static int save_custom_assoc_if_dirty(PrefsApp *app) {
     FILE *out = fopen(tmp, "wb");
     if (!out) return 0;
     size_t n = strlen(app->custom_assoc_text);
-    int ok = fwrite(app->custom_assoc_text, 1, n, out) == n;
-    fclose(out);
-    if (!ok || rename(tmp, dest) != 0) {
+    int write_ok = fwrite(app->custom_assoc_text, 1, n, out) == n;
+    int close_ok = fclose(out) == 0;
+    if (!write_ok || !close_ok || rename(tmp, dest) != 0) {
         unlink(tmp);
         return 0;
     }
@@ -3672,9 +3672,9 @@ static int save_custom_english_if_dirty(PrefsApp *app) {
     FILE *out = fopen(tmp, "wb");
     if (!out) return 0;
     size_t n = strlen(app->custom_en_text);
-    int ok = fwrite(app->custom_en_text, 1, n, out) == n;
-    fclose(out);
-    if (!ok || rename(tmp, dest) != 0) {
+    int write_ok = fwrite(app->custom_en_text, 1, n, out) == n;
+    int close_ok = fclose(out) == 0;
+    if (!write_ok || !close_ok || rename(tmp, dest) != 0) {
         unlink(tmp);
         return 0;
     }

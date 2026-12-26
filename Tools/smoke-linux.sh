@@ -220,10 +220,11 @@ has '.' "$plane2_fonts" || fail "no installed font covers HKSCS Plane-2 candidat
 
 assoc_ok="$(mktemp /tmp/keykey-assoc-ok-XXXX)"
 assoc_bad="$(mktemp /tmp/keykey-assoc-bad-XXXX)"
-printf '唔 該,該晒\n傾 偈\n' > "$assoc_ok"
+printf '唔 該,該晒\n傾 偈\n我\t你\n' > "$assoc_ok"
 printf '' > "$assoc_bad"
 assoc_ok_out="$("$CLI" --parse-assoc "$assoc_ok")"
-has "heads=2 tails=3" "$assoc_ok_out" || fail "custom associated-phrase parser rejected a valid table"
+has "heads=3 tails=4" "$assoc_ok_out" || fail "custom associated-phrase parser rejected a valid table (including trailing 0xA0 UTF-8): $assoc_ok_out"
+has $'我\t你' "$assoc_ok_out" || fail "custom associated-phrase parser corrupted trailing 0xA0 character 你: $assoc_ok_out"
 if "$CLI" --parse-assoc "$assoc_bad" >/dev/null 2>&1; then
   fail "custom associated-phrase parser accepted an empty table"
 fi
@@ -247,10 +248,12 @@ rm -f "$assoc_utf16_nul"
 
 en_ok="$(mktemp /tmp/keykey-en-ok-XXXX)"
 en_bad="$(mktemp /tmp/keykey-en-bad-XXXX)"
-printf 'lift\t𨋢,電梯\nbut=但係,不過\n' > "$en_ok"
+printf 'lift\t你\nlift\t你,好\n\xc2\xa0but=但係,不過\xc2\xa0\n' > "$en_ok"
 printf '123\t無效\n' > "$en_bad"
 en_ok_out="$("$CLI" --parse-english "$en_ok")"
 has "words=2 cands=4" "$en_ok_out" || fail "custom English translation parser rejected a valid table: $en_ok_out"
+has $'lift\t你,好' "$en_ok_out" || fail "custom English translation parser corrupted trailing 0xA0 character 你 or failed duplicate merge: $en_ok_out"
+has $'but\t但係,不過' "$en_ok_out" || fail "custom English translation parser failed UTF-8 NBSP trimming: $en_ok_out"
 if "$CLI" --parse-english "$en_bad" >/dev/null 2>&1; then
   fail "custom English translation parser accepted a non-ASCII-letter key"
 fi

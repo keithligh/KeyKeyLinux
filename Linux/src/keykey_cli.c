@@ -1353,6 +1353,47 @@ int main(int argc, char **argv) {
                 kk_linux_session_close(&sess);
                 return 1;
             }
+
+            /* 20,000-distinct-key hash-index & UTF-8 0xA0 trailing-byte (你) regression check */
+            {
+                const int total_keys = 20000;
+                size_t cap = (size_t)(total_keys + 2) * 16 + 64;
+                char *big_en = (char *)malloc(cap);
+                size_t used = 0;
+                if (!big_en) {
+                    fprintf(stderr, "parity-selftest: OOM allocating 20k custom English fixture\n");
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+                for (int i = 0; i < total_keys; i++) {
+                    char w[6];
+                    int v = i;
+                    for (int d = 4; d >= 0; d--) {
+                        w[d] = (char)('a' + (v % 26));
+                        v /= 26;
+                    }
+                    w[5] = 0;
+                    used += (size_t)snprintf(big_en + used, cap - used, "%s\t好\n", w);
+                }
+                used += (size_t)snprintf(big_en + used, cap - used, "aaaaa\t你\n");
+                char *norm_en = NULL;
+                int words = 0, cands = 0;
+                char err[256] = {0};
+                int rc = kk_linux_parse_custom_english((const unsigned char *)big_en, used,
+                                                       &norm_en, &words, &cands, err, sizeof(err));
+                free(big_en);
+                if (rc != 0 || words != total_keys || cands != total_keys + 1 ||
+                    !norm_en || !strstr(norm_en, "aaaaa\t好,你\n")) {
+                    fprintf(stderr, "parity-selftest: 20k custom English parser failed (rc=%d words=%d cands=%d err=%s)\n",
+                            rc, words, cands, err);
+                    free(norm_en);
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+                free(norm_en);
+            }
         }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
