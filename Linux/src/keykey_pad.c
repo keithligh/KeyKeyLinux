@@ -395,6 +395,9 @@ int main(int argc, char **argv) {
             return 0;
         }
     }
+    /* Typing pad shares KkUiHost parentless GTK_WINDOW_POPUP panels; prefer
+     * X11/Xwayland positioning with Wayland fallback unless overridden. */
+    setenv("GDK_BACKEND", "x11,wayland", 0);
     gtk_init(&argc, &argv);
 
     PadApp app;

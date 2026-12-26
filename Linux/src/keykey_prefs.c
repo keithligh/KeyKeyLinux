@@ -4,6 +4,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <gtk/gtk.h>
 #include <cairo.h>
 #include <math.h>
@@ -5185,10 +5186,12 @@ static void set_update_status(PrefsApp *app, const char *text, const char *color
     if (!app->update_status) return;
     gtk_label_set_text(GTK_LABEL(app->update_status), text ? text : "");
     if (color && color[0]) {
-        char markup[768];
-        snprintf(markup, sizeof(markup), "<span foreground=\"%s\">%s</span>", color,
-                 g_markup_escape_text(text ? text : "", -1));
+        gchar *escaped = g_markup_escape_text(text ? text : "", -1);
+        gchar *markup = g_strdup_printf("<span foreground=\"%s\">%s</span>", color,
+                                        escaped ? escaped : "");
         gtk_label_set_markup(GTK_LABEL(app->update_status), markup);
+        g_free(markup);
+        g_free(escaped);
     }
 }
 
@@ -5230,7 +5233,113 @@ static void set_update_failed(PrefsApp *app, const char *msg) {
     refresh_update_status_text(app);
 }
 
-static void finish_verified_download(PrefsApp *app, const char *sums_path, const char *deb_path) {
+static int is_safe_release_version(const char *ver) {
+    if (!ver || !ver[0] || strlen(ver) >= 64 || strstr(ver, "..")) return 0;
+    int has_digit = 0;
+    for (const unsigned char *p = (const unsigned char *)ver; *p; p++) {
+        if (*p >= '0' && *p <= '9') {
+            has_digit = 1;
+            continue;
+        }
+        if ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') ||
+            *p == '.' || *p == '_' || *p == '-') {
+            continue;
+        }
+        return 0;
+    }
+    return has_digit;
+}
+
+static int is_safe_deb_asset_name(const char *name) {
+    if (!name || !name[0] || strlen(name) >= 256) return 0;
+    if (strchr(name, '/') || strchr(name, '\\') || strstr(name, "..")) return 0;
+    return g_str_has_suffix(name, ".deb") ? 1 : 0;
+}
+
+static int copy_file_atomic_0644(const char *src_path, const char *dest_path) {
+    if (!src_path || !dest_path || !src_path[0] || !dest_path[0]) return -1;
+    char part_path[1152];
+    int pn = snprintf(part_path, sizeof(part_path), "%s.part.%d", dest_path, (int)getpid());
+    if (pn < 0 || (size_t)pn >= sizeof(part_path)) return -1;
+
+    FILE *in = fopen(src_path, "rb");
+    if (!in) return -1;
+    int out_fd = open(part_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (out_fd < 0) {
+        fclose(in);
+        return -1;
+    }
+    if (fchmod(out_fd, 0644) != 0) {
+        close(out_fd);
+        fclose(in);
+        unlink(part_path);
+        return -1;
+    }
+
+    unsigned char buf[65536];
+    int ok = 1;
+    for (;;) {
+        size_t n = fread(buf, 1, sizeof(buf), in);
+        if (n > 0) {
+            size_t off = 0;
+            while (off < n) {
+                ssize_t w = write(out_fd, buf + off, n - off);
+                if (w < 0) {
+                    if (errno == EINTR) continue;
+                    ok = 0;
+                    break;
+                }
+                off += (size_t)w;
+            }
+            if (!ok) break;
+        }
+        if (n < sizeof(buf)) {
+            if (ferror(in)) ok = 0;
+            break;
+        }
+    }
+    if (fclose(in) != 0) ok = 0;
+    if (ok && fsync(out_fd) != 0 && errno != EINVAL) ok = 0;
+    if (close(out_fd) != 0) ok = 0;
+    if (!ok) {
+        unlink(part_path);
+        return -1;
+    }
+    if (rename(part_path, dest_path) != 0) {
+        unlink(part_path);
+        return -1;
+    }
+    if (chmod(dest_path, 0644) != 0) {
+        unlink(dest_path);
+        return -1;
+    }
+    unlink(src_path);
+    return 0;
+}
+
+static int stage_deb_atomic_0644(const char *src_path, const char *dest_path) {
+    if (!src_path || !dest_path || !src_path[0] || !dest_path[0]) return -1;
+    if (rename(src_path, dest_path) == 0) {
+        return chmod(dest_path, 0644) == 0 ? 0 : -1;
+    }
+    return copy_file_atomic_0644(src_path, dest_path);
+}
+
+static int is_existing_dir(const char *path) {
+    struct stat st;
+    return path && path[0] && stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+static void finish_verified_download_ex(PrefsApp *app, const char *sums_path, const char *deb_path,
+                                        const char *override_dir, char *out_dest, size_t out_dest_len,
+                                        int spawn_open) {
+    if (!is_safe_deb_asset_name(app->asset_name)) {
+        set_update_failed(app, "Invalid installer asset filename.");
+        unlink(sums_path);
+        unlink(deb_path);
+        return;
+    }
+
     FILE *sf = fopen(sums_path, "r");
     char expected[80] = {0};
     if (sf) {
@@ -5257,18 +5366,18 @@ static void finish_verified_download(PrefsApp *app, const char *sums_path, const
         return;
     }
 
-    gchar *sha_cmd = g_strdup_printf("sha256sum '%s'", deb_path);
+    gchar *sha_argv[] = {"sha256sum", (gchar *)deb_path, NULL};
     gchar *sha_out = NULL;
     gint status = 0;
-    if (!g_spawn_command_line_sync(sha_cmd, &sha_out, NULL, &status, NULL) || status != 0 || !sha_out) {
+    if (!g_spawn_sync(NULL, sha_argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL,
+                      &sha_out, NULL, &status, NULL) ||
+        !WIFEXITED(status) || WEXITSTATUS(status) != 0 || !sha_out) {
         set_update_failed(app, prefs_t(app, "無法計算安裝檔 SHA-256。", "无法计算安装包 SHA-256。", "Unable to compute the installer SHA-256."));
         unlink(sums_path);
         unlink(deb_path);
-        g_free(sha_cmd);
         g_free(sha_out);
         return;
     }
-    g_free(sha_cmd);
     char actual[80] = {0};
     sscanf(sha_out, "%79s", actual);
     g_free(sha_out);
@@ -5283,20 +5392,53 @@ static void finish_verified_download(PrefsApp *app, const char *sums_path, const
         return;
     }
 
-    const char *home = getenv("HOME");
-    char dest[512];
-    snprintf(dest, sizeof(dest), "%s/Downloads/%s", home ? home : "/tmp", app->asset_name);
-    if (rename(deb_path, dest) != 0) {
-        snprintf(dest, sizeof(dest), "%s", deb_path);
+    char dl_buf[768] = {0};
+    const char *target_dir = "/tmp";
+    if (is_existing_dir(override_dir)) {
+        target_dir = override_dir;
+    } else {
+        const char *xdg_dl = g_get_user_special_dir(G_USER_DIRECTORY_DOWNLOAD);
+        if (is_existing_dir(xdg_dl)) {
+            target_dir = xdg_dl;
+        } else {
+            const char *home = getenv("HOME");
+            if (home && home[0]) {
+                int dn = snprintf(dl_buf, sizeof(dl_buf), "%s/Downloads", home);
+                if (dn > 0 && (size_t)dn < sizeof(dl_buf) && is_existing_dir(dl_buf)) {
+                    target_dir = dl_buf;
+                }
+            }
+        }
     }
-    char msg[640];
-    snprintf(msg, sizeof(msg), "SHA-256 OK (%.12s...) -> %s", actual, app->asset_name[0] ? app->asset_name : dest);
+
+    char dest[1024];
+    int dn = snprintf(dest, sizeof(dest), "%s/%s", target_dir, app->asset_name);
+    int staged = (dn > 0 && (size_t)dn < sizeof(dest) && stage_deb_atomic_0644(deb_path, dest) == 0);
+    if (!staged && strcmp(target_dir, "/tmp") != 0) {
+        dn = snprintf(dest, sizeof(dest), "/tmp/%s", app->asset_name);
+        staged = (dn > 0 && (size_t)dn < sizeof(dest) && stage_deb_atomic_0644(deb_path, dest) == 0);
+    }
+    if (!staged) {
+        set_update_failed(app, prefs_t(app, "無法儲存已驗證的安裝檔。", "无法保存已验证的安装包。", "Unable to save the verified installer."));
+        unlink(deb_path);
+        return;
+    }
+    if (out_dest && out_dest_len > 0) {
+        snprintf(out_dest, out_dest_len, "%s", dest);
+    }
+
     app->update_kind = 5;
-    snprintf(app->update_detail, sizeof(app->update_detail), "%s", msg);
+    snprintf(app->update_detail, sizeof(app->update_detail),
+             "SHA-256 OK (%.12s...) -> %.280s", actual, app->asset_name);
     refresh_update_status_text(app);
-    gchar *open_cmd = g_strdup_printf("xdg-open '%s'", dest);
-    g_spawn_command_line_async(open_cmd, NULL);
-    g_free(open_cmd);
+    if (spawn_open) {
+        gchar *open_argv[] = {"xdg-open", dest, NULL};
+        g_spawn_async(NULL, open_argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL);
+    }
+}
+
+static void finish_verified_download(PrefsApp *app, const char *sums_path, const char *deb_path) {
+    finish_verified_download_ex(app, sums_path, deb_path, NULL, NULL, 0, 1);
 }
 
 static void apply_release_json(PrefsApp *app, const char *out) {
@@ -5308,6 +5450,10 @@ static void apply_release_json(PrefsApp *app, const char *out) {
         return;
     }
     const char *ver = latest[0] == 'v' || latest[0] == 'V' ? latest + 1 : latest;
+    if (!is_safe_release_version(ver)) {
+        set_update_failed(app, "Invalid release version tag.");
+        return;
+    }
     snprintf(app->latest_ver, sizeof(app->latest_ver), "%s", ver);
     if (compare_semver(KEYKEY_APP_VERSION, ver) >= 0) {
         app->update_kind = 2;
@@ -5452,11 +5598,14 @@ static void on_download_update(GtkButton *b, gpointer data) {
     app->update_kind = 4;
     refresh_update_status_text(app);
     set_update_busy_controls(app, 1);
-    gchar *cmd = g_strdup_printf(
-        "curl -fsSL --proto '=https' --max-redirs 5 -o '%s' '%s' || exit 22; "
-        "curl -fsSL --proto '=https' --max-redirs 5 -o '%s' '%s' || exit 23",
-        job->sums_path, app->sums_url, job->deb_path, app->pkg_url);
-    gchar *argv[] = {"/bin/sh", "-c", cmd, NULL};
+    gchar *argv[] = {
+        "/bin/sh", "-c",
+        "curl -fsSL --proto '=https' --max-redirs 5 -o \"$1\" \"$2\" || exit 22; "
+        "curl -fsSL --proto '=https' --max-redirs 5 -o \"$3\" \"$4\" || exit 23",
+        "sh",
+        job->sums_path, app->sums_url, job->deb_path, app->pkg_url,
+        NULL
+    };
     GError *error = NULL;
     if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_SEARCH_PATH, NULL, NULL, &app->update_pid, &error)) {
         set_update_failed(app, error ? error->message : prefs_t(app, "下載失敗。", "下载失败。", "Download failed."));
@@ -5464,11 +5613,9 @@ static void on_download_update(GtkButton *b, gpointer data) {
         set_update_idle_controls(app);
         unlink(job->sums_path);
         unlink(job->deb_path);
-        g_free(cmd);
         g_free(job);
         return;
     }
-    g_free(cmd);
     g_child_watch_add(app->update_pid, on_update_child, job);
 }
 
@@ -5499,14 +5646,17 @@ static void on_check_update(GtkButton *b, gpointer data) {
     close(fd);
     close(code_fd);
     set_update_busy_controls(app, 0);
-    gchar *cmd = g_strdup_printf(
+    gchar *ua_hdr = g_strdup_printf("User-Agent: KeyKeyLinux/%s", KEYKEY_APP_VERSION);
+    gchar *argv[] = {
+        "/bin/sh", "-c",
         "curl -sSL --proto '=https' --max-redirs 5 "
         "-H 'Accept: application/vnd.github+json' "
-        "-H 'User-Agent: KeyKeyUbuntu/%s' "
-        "-o '%s' -w '%%{http_code}' "
-        "'https://api.github.com/repos/keithligh/KeyKeyUbuntu/releases/latest' > '%s'",
-        KEYKEY_APP_VERSION, job->json_path, job->code_path);
-    gchar *argv[] = {"/bin/sh", "-c", cmd, NULL};
+        "-H \"$1\" -o \"$2\" -w '%{http_code}' "
+        "'https://api.github.com/repos/keithligh/KeyKeyLinux/releases/latest' > \"$3\"",
+        "sh",
+        ua_hdr, job->json_path, job->code_path,
+        NULL
+    };
     GError *error = NULL;
     if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_SEARCH_PATH, NULL, NULL, &app->update_pid, &error)) {
         set_update_failed(app, error ? error->message : prefs_t(app, "無法連線 GitHub Releases。", "无法连线 GitHub Releases。", "Unable to reach GitHub Releases."));
@@ -5514,11 +5664,11 @@ static void on_check_update(GtkButton *b, gpointer data) {
         set_update_idle_controls(app);
         unlink(job->json_path);
         unlink(job->code_path);
-        g_free(cmd);
+        g_free(ua_hdr);
         g_free(job);
         return;
     }
-    g_free(cmd);
+    g_free(ua_hdr);
     g_child_watch_add(app->update_pid, on_update_child, job);
 }
 
@@ -5649,7 +5799,7 @@ static GtkWidget *build_about(PrefsApp *app) {
     gtk_widget_set_halign(lead, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(about_text), lead, FALSE, FALSE, 0);
     GtkWidget *author_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-    gtk_box_pack_start(GTK_BOX(author_row), gtk_label_new(prefs_t(app, "KeyKeyUbuntu 由 Keith Li 創作，歡迎於", "KeyKeyUbuntu 由 Keith Li 创作，欢迎在", "KeyKeyUbuntu created by Keith Li, follow me on")), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(author_row), gtk_label_new(prefs_t(app, "KeyKeyLinux 由 Keith Li 創作，歡迎於", "KeyKeyLinux 由 Keith Li 创作，欢迎在", "KeyKeyLinux created by Keith Li, follow me on")), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(author_row), gtk_link_button_new_with_label("https://www.linkedin.com/in/keithlihk/", "LinkedIn"), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(author_row), gtk_label_new(prefs_t(app, "或", "或", "or")), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(author_row), gtk_link_button_new_with_label("https://keithli.com/", "keithli.com"), FALSE, FALSE, 0);
@@ -5660,10 +5810,10 @@ static GtkWidget *build_about(PrefsApp *app) {
     {
         /* KeyKey About GitHub link is a leading caption Link, not a centered button. */
         GtkWidget *github = gtk_link_button_new_with_label(
-            "https://github.com/keithligh/KeyKeyUbuntu/releases",
-            prefs_t(app, "GitHub 專案首頁與最新版本 (github.com/keithligh/KeyKeyUbuntu/releases)",
-                    "GitHub 项目主页与最新版本 (github.com/keithligh/KeyKeyUbuntu/releases)",
-                    "GitHub Project & Latest Releases (github.com/keithligh/KeyKeyUbuntu/releases)"));
+            "https://github.com/keithligh/KeyKeyLinux/releases",
+            prefs_t(app, "GitHub 專案首頁與最新版本 (github.com/keithligh/KeyKeyLinux/releases)",
+                    "GitHub 项目主页与最新版本 (github.com/keithligh/KeyKeyLinux/releases)",
+                    "GitHub Project & Latest Releases (github.com/keithligh/KeyKeyLinux/releases)"));
         gtk_widget_set_name(github, "kk-about-github");
         gtk_widget_set_halign(github, GTK_ALIGN_START);
         gtk_widget_set_hexpand(github, FALSE);
@@ -5734,7 +5884,7 @@ static GtkWidget *build_about(PrefsApp *app) {
     gtk_widget_set_sensitive(app->download_btn, FALSE);
     gtk_widget_set_no_show_all(app->download_btn, TRUE);
     g_signal_connect(app->download_btn, "clicked", G_CALLBACK(on_download_update), app);
-    app->notes_btn = gtk_link_button_new_with_label("https://github.com/keithligh/KeyKeyUbuntu/releases",
+    app->notes_btn = gtk_link_button_new_with_label("https://github.com/keithligh/KeyKeyLinux/releases",
                                                     prefs_t(app, "檢視發佈說明", "查看发布说明", "Release Notes"));
     gtk_widget_set_no_show_all(app->notes_btn, TRUE);
     app->update_status = gtk_label_new("");
@@ -6228,6 +6378,155 @@ static int tab_index_for_name(const char *name) {
     return 0;
 }
 
+static int run_updater_selftest(void) {
+    PrefsApp app;
+    memset(&app, 0, sizeof(app));
+    snprintf(app.ui_lang_code, sizeof(app.ui_lang_code), "en");
+
+    apply_release_json(&app,
+                       "{\"tag_name\":\"v9.9.9/../evil\","
+                       "\"html_url\":\"https://github.com/keithligh/KeyKeyLinux/releases/tag/v9.9.9\"}");
+    if (app.update_kind != 6) {
+        fprintf(stderr, "updater-selftest: unsafe version tag was not rejected\n");
+        return 1;
+    }
+
+    struct utsname u;
+    const char *arch = "amd64";
+    if (uname(&u) == 0 && (!strcmp(u.machine, "aarch64") || !strcmp(u.machine, "arm64"))) arch = "arm64";
+    char want_asset[128];
+    snprintf(want_asset, sizeof(want_asset), "keykey_9.9.9_%s.deb", arch);
+    char json[1024];
+    snprintf(json, sizeof(json),
+             "{\"tag_name\":\"v9.9.9\","
+             "\"html_url\":\"https://github.com/keithligh/KeyKeyLinux/releases/tag/v9.9.9\","
+             "\"assets\":["
+             "{\"browser_download_url\":\"https://github.com/keithligh/KeyKeyLinux/releases/download/v9.9.9/%s\"},"
+             "{\"browser_download_url\":\"https://github.com/keithligh/KeyKeyLinux/releases/download/v9.9.9/SHA256SUMS.txt\"}"
+             "]}",
+             want_asset);
+    memset(&app, 0, sizeof(app));
+    snprintf(app.ui_lang_code, sizeof(app.ui_lang_code), "en");
+    apply_release_json(&app, json);
+    if (app.update_kind != 3 || strcmp(app.latest_ver, "9.9.9") != 0 ||
+        strcmp(app.asset_name, want_asset) != 0 || !app.pkg_url[0] || !app.sums_url[0]) {
+        fprintf(stderr, "updater-selftest: valid v9.9.9 release JSON parse failed\n");
+        return 1;
+    }
+
+    char tmp_root[] = "/tmp/keykey-upd-test-XXXXXX";
+    if (!mkdtemp(tmp_root)) {
+        fprintf(stderr, "updater-selftest: mkdtemp failed\n");
+        return 1;
+    }
+    char dl_dir[256];
+    snprintf(dl_dir, sizeof(dl_dir), "%s/dl", tmp_root);
+    if (mkdir(dl_dir, 0755) != 0) {
+        rmdir(tmp_root);
+        fprintf(stderr, "updater-selftest: mkdir dl failed\n");
+        return 1;
+    }
+
+    const char *payload = "KEYKEY_DEB_SELFTEST_PAYLOAD\n";
+    char copy_src[256], copy_dst[320];
+    snprintf(copy_src, sizeof(copy_src), "%s/raw-copy-src", tmp_root);
+    snprintf(copy_dst, sizeof(copy_dst), "%s/copied.deb", dl_dir);
+    int cfd = open(copy_src, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (cfd < 0 || write(cfd, payload, strlen(payload)) != (ssize_t)strlen(payload) || close(cfd) != 0) {
+        if (cfd >= 0) close(cfd);
+        fprintf(stderr, "updater-selftest: could not seed copy test\n");
+        return 1;
+    }
+    struct stat cst;
+    if (copy_file_atomic_0644(copy_src, copy_dst) != 0 ||
+        stat(copy_dst, &cst) != 0 || (cst.st_mode & 0777) != 0644 ||
+        access(copy_src, F_OK) == 0) {
+        fprintf(stderr, "updater-selftest: copy_file_atomic_0644 failed\n");
+        unlink(copy_src);
+        unlink(copy_dst);
+        rmdir(dl_dir);
+        rmdir(tmp_root);
+        return 1;
+    }
+    unlink(copy_dst);
+
+    char deb_path[256], sums_path[256];
+    snprintf(deb_path, sizeof(deb_path), "%s/keykey-update-raw", tmp_root);
+    snprintf(sums_path, sizeof(sums_path), "%s/SHA256SUMS", tmp_root);
+    int dfd = open(deb_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (dfd < 0 || write(dfd, payload, strlen(payload)) != (ssize_t)strlen(payload) || close(dfd) != 0) {
+        if (dfd >= 0) close(dfd);
+        fprintf(stderr, "updater-selftest: could not write deb fixture\n");
+        return 1;
+    }
+    gchar *sha_argv[] = {"sha256sum", deb_path, NULL};
+    gchar *sha_out = NULL;
+    gint sha_status = 0;
+    if (!g_spawn_sync(NULL, sha_argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL,
+                      &sha_out, NULL, &sha_status, NULL) ||
+        !WIFEXITED(sha_status) || WEXITSTATUS(sha_status) != 0 || !sha_out) {
+        g_free(sha_out);
+        fprintf(stderr, "updater-selftest: sha256sum failed\n");
+        return 1;
+    }
+    char digest[80] = {0};
+    sscanf(sha_out, "%79s", digest);
+    g_free(sha_out);
+
+    FILE *sf = fopen(sums_path, "wb");
+    if (!sf) {
+        fprintf(stderr, "updater-selftest: could not write sums fixture\n");
+        return 1;
+    }
+    fprintf(sf, "%s  %s\n", digest, want_asset);
+    fclose(sf);
+
+    char out_dest[1024] = {0};
+    finish_verified_download_ex(&app, sums_path, deb_path, dl_dir, out_dest, sizeof(out_dest), 0);
+    struct stat st;
+    if (app.update_kind != 5 || !g_str_has_suffix(out_dest, ".deb") ||
+        stat(out_dest, &st) != 0 || (st.st_mode & 0777) != 0644 ||
+        (size_t)st.st_size != strlen(payload) ||
+        access(deb_path, F_OK) == 0 || access(sums_path, F_OK) == 0) {
+        fprintf(stderr, "updater-selftest: valid verified download staging failed (kind=%d dest=%s)\n",
+                app.update_kind, out_dest);
+        unlink(out_dest);
+        unlink(deb_path);
+        unlink(sums_path);
+        rmdir(dl_dir);
+        rmdir(tmp_root);
+        return 1;
+    }
+    unlink(out_dest);
+
+    dfd = open(deb_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (dfd >= 0) {
+        ssize_t wn = write(dfd, payload, strlen(payload));
+        (void)wn;
+        close(dfd);
+    }
+    sf = fopen(sums_path, "wb");
+    if (sf) {
+        fprintf(sf, "0000000000000000000000000000000000000000000000000000000000000000  %s\n", want_asset);
+        fclose(sf);
+    }
+    out_dest[0] = 0;
+    finish_verified_download_ex(&app, sums_path, deb_path, dl_dir, out_dest, sizeof(out_dest), 0);
+    if (app.update_kind != 6 || access(deb_path, F_OK) == 0 || access(sums_path, F_OK) == 0) {
+        fprintf(stderr, "updater-selftest: bad SHA-256 was not rejected and cleaned up\n");
+        unlink(deb_path);
+        unlink(sums_path);
+        rmdir(dl_dir);
+        rmdir(tmp_root);
+        return 1;
+    }
+
+    rmdir(dl_dir);
+    rmdir(tmp_root);
+    printf("updater-selftest OK\n");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     const char *open_tab = NULL;
     const char *import_cin = NULL;
@@ -6237,10 +6536,12 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
             printf("Usage: keykey-preferences [--tab NAME] [--import-cin FILE] [--dump-ux]\n"
-                   "       keykey-preferences --prefs-sync-selftest\n");
+                   "       keykey-preferences --prefs-sync-selftest\n"
+                   "       keykey-preferences --updater-selftest\n");
             return 0;
         }
         if (!strcmp(argv[i], "--dump-ux")) return dump_ux();
+        if (!strcmp(argv[i], "--updater-selftest")) return run_updater_selftest();
         if (!strcmp(argv[i], "--prefs-sync-selftest")) sync_selftest = 1;
         if (!strcmp(argv[i], "--tab") && i + 1 < argc) open_tab = argv[++i];
         else if (!strcmp(argv[i], "--import-cin") && i + 1 < argc) import_cin = argv[++i];

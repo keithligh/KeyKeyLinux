@@ -1,0 +1,237 @@
+name: CI & Ubuntu Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-amd64:
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TERM_COLOR: always
+      DEBIAN_FRONTEND: noninteractive
+      LANG: en_US.UTF-8
+      LC_MESSAGES: en_US.UTF-8
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Ubuntu 24.04 build, runtime, and smoke dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            pkg-config \
+            libgtk-3-dev \
+            libibus-1.0-dev \
+            ibus \
+            libsqlite3-dev \
+            libicu-dev \
+            libx11-dev \
+            libxi-dev \
+            fonts-noto-cjk \
+            fonts-hanazono \
+            fontconfig \
+            dpkg-dev \
+            gettext \
+            python3 \
+            xvfb \
+            dbus-x11 \
+            xauth \
+            locales \
+            desktop-file-utils \
+            shared-mime-info \
+            hicolor-icon-theme \
+            libglib2.0-bin \
+            curl \
+            ca-certificates \
+            xdg-utils \
+            weston \
+            xwayland
+          sudo sed -i -E \
+            -e 's/^# *(en_US\.UTF-8 UTF-8)/\1/' \
+            -e 's/^# *(zh_HK\.UTF-8 UTF-8)/\1/' \
+            -e 's/^# *(zh_TW\.UTF-8 UTF-8)/\1/' \
+            -e 's/^# *(zh_CN\.UTF-8 UTF-8)/\1/' \
+            /etc/locale.gen
+          sudo locale-gen
+          sudo fc-cache -f
+
+      - name: Verify version consistency across metadata and tag
+        run: |
+          PREFS_VER="$(sed -n 's/^#define KEYKEY_APP_VERSION "\([^"]*\)"/\1/p' Linux/src/keykey_prefs.c)"
+          CTRL_VER="$(sed -n 's/^Version: *//p' Packaging/ubuntu/debian/control)"
+          BUILD_VER="$(sed -n 's/^VERSION="\([^"]*\)"/\1/p' Packaging/ubuntu/build-deb.sh)"
+          IBUS_VER="$(sed -n 's/.*<version>\([^<]*\)<\/version>.*/\1/p' Linux/data/keykey.xml.in)"
+          echo "Versions: prefs=$PREFS_VER control=$CTRL_VER build-deb=$BUILD_VER ibus=$IBUS_VER"
+          test -n "$PREFS_VER"
+          test "$PREFS_VER" = "$CTRL_VER"
+          test "$PREFS_VER" = "$BUILD_VER"
+          test "$PREFS_VER" = "$IBUS_VER"
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            TAG_VER="${GITHUB_REF_NAME#v}"
+            if [ "$TAG_VER" != "$PREFS_VER" ]; then
+              echo "ERROR: Git tag $GITHUB_REF_NAME does not match package version $PREFS_VER" >&2
+              exit 1
+            fi
+          fi
+
+      - name: Build binaries and Ubuntu amd64 .deb
+        run: |
+          ./Tools/build-linux.sh
+          ./Packaging/ubuntu/build-deb.sh
+
+      - name: Run Linux smoke suite and verify SHA256SUMS.txt
+        run: |
+          unset LC_ALL
+          ./Tools/smoke-linux.sh
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+
+      - name: Verify clean .deb installation via apt
+        run: |
+          DEB_FILE="$(ls dist/keykey_*_amd64.deb | head -n 1)"
+          sudo apt-get install -y "./$DEB_FILE"
+          dpkg -s keykey >/dev/null
+
+      - name: Upload amd64 release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: keykey-deb-amd64
+          path: |
+            dist/keykey_*_amd64.deb
+            dist/SHA256SUMS.txt
+
+  build-arm64:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04-arm
+    env:
+      CARGO_TERM_COLOR: always
+      DEBIAN_FRONTEND: noninteractive
+      LANG: en_US.UTF-8
+      LC_MESSAGES: en_US.UTF-8
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Ubuntu 24.04 build, runtime, and smoke dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            pkg-config \
+            libgtk-3-dev \
+            libibus-1.0-dev \
+            ibus \
+            libsqlite3-dev \
+            libicu-dev \
+            libx11-dev \
+            libxi-dev \
+            fonts-noto-cjk \
+            fonts-hanazono \
+            fontconfig \
+            dpkg-dev \
+            gettext \
+            python3 \
+            xvfb \
+            dbus-x11 \
+            xauth \
+            locales \
+            desktop-file-utils \
+            shared-mime-info \
+            hicolor-icon-theme \
+            libglib2.0-bin \
+            curl \
+            ca-certificates \
+            xdg-utils \
+            weston \
+            xwayland
+          sudo sed -i -E \
+            -e 's/^# *(en_US\.UTF-8 UTF-8)/\1/' \
+            -e 's/^# *(zh_HK\.UTF-8 UTF-8)/\1/' \
+            -e 's/^# *(zh_TW\.UTF-8 UTF-8)/\1/' \
+            -e 's/^# *(zh_CN\.UTF-8 UTF-8)/\1/' \
+            /etc/locale.gen
+          sudo locale-gen
+          sudo fc-cache -f
+
+      - name: Build binaries and Ubuntu arm64 .deb
+        run: |
+          ./Tools/build-linux.sh
+          ./Packaging/ubuntu/build-deb.sh
+
+      - name: Run Linux smoke suite and verify SHA256SUMS.txt
+        run: |
+          unset LC_ALL
+          ./Tools/smoke-linux.sh
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+
+      - name: Verify clean .deb installation via apt
+        run: |
+          DEB_FILE="$(ls dist/keykey_*_arm64.deb | head -n 1)"
+          sudo apt-get install -y "./$DEB_FILE"
+          dpkg -s keykey >/dev/null
+
+      - name: Upload arm64 release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: keykey-deb-arm64
+          path: |
+            dist/keykey_*_arm64.deb
+            dist/SHA256SUMS.txt
+
+  publish-release:
+    needs: [ build-amd64, build-arm64 ]
+    if: >-
+      always() &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      needs.build-amd64.result == 'success' &&
+      (needs.build-arm64.result == 'success' || needs.build-arm64.result == 'skipped')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download built .deb artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: keykey-deb-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generate unified bare-filename SHA256SUMS.txt
+        run: |
+          (
+            cd dist
+            rm -f SHA256SUMS.txt
+            sha256sum keykey_*.deb > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/keykey_*.deb dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" dist/keykey_*.deb dist/SHA256SUMS.txt \
+              --title "KeyKey for Ubuntu ${TAG}" \
+              --generate-notes
+          fi

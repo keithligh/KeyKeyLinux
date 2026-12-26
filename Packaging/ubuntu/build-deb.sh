@@ -56,7 +56,6 @@ install -m 0644 "$ROOT_DIR/Linux/data/keykey.svg" "$STAGE/usr/share/icons/hicolo
 install -m 0644 "$ROOT_DIR/README.md" "$STAGE/usr/share/doc/keykey/README.md"
 install -m 0644 "$ROOT_DIR/LICENSE" "$STAGE/usr/share/doc/keykey/copyright"
 install -m 0644 "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$STAGE/usr/share/doc/keykey/THIRD_PARTY_NOTICES.md"
-install -m 0644 "$ROOT_DIR/Linux/data/keykey-preferences.desktop" "$STAGE/usr/share/applications/keykey-preferences.desktop"
 install -m 0644 "$ROOT_DIR/Linux/data/keykey-cin.xml" "$STAGE/usr/share/mime/packages/keykey-cin.xml"
 install -m 0644 "$ROOT_DIR/build/locale/zh_HK/LC_MESSAGES/keykey.mo" "$STAGE/usr/share/locale/zh_HK/LC_MESSAGES/keykey.mo"
 install -m 0644 "$ROOT_DIR/build/locale/zh_TW/LC_MESSAGES/keykey.mo" "$STAGE/usr/share/locale/zh_TW/LC_MESSAGES/keykey.mo"
@@ -74,5 +73,11 @@ sed -i 's/^Icon=.*/Icon=keykey/' \
 
 mkdir -p "$ROOT_DIR/dist"
 dpkg-deb --root-owner-group --build "$STAGE" "$OUT"
+(
+  cd "$ROOT_DIR/dist"
+  sha256sum keykey_"${VERSION}"_*.deb > SHA256SUMS.txt
+  sha256sum -c SHA256SUMS.txt >/dev/null
+)
 echo "Built $OUT"
+echo "Built $ROOT_DIR/dist/SHA256SUMS.txt"
 echo "Desktop users: double-click the .deb, then follow 開始使用 KeyKey."

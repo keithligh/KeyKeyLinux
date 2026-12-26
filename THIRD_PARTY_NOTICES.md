@@ -1,8 +1,8 @@
-# Third-Party Notices and License Attributions — KeyKeyMac / KeyKeyWin
+# Third-Party Notices and License Attributions — KeyKeyLinux / KeyKeyMac / KeyKeyWin
 
-KeyKeyMac (and its upstream KeyKeyWin core) is distributed under the **MIT License** (see `LICENSE.txt`).
+KeyKey for Ubuntu (KeyKeyLinux), KeyKeyMac, and their upstream KeyKeyWin core are distributed under the **MIT License** (see `LICENSE.txt`).
 
-KeyKeyMac enforces a strict permissive-only license firewall for all source code, bundled `.cin` tables, and cooked linguistic lexicons (`KeyKey.db` and `KeyKeyLexicon.klm`). Every upstream corpus artifact is a plain-text or archive dataset pinned by exact Git commit SHA or release version and verified by SHA-256 digest in `Tools/BuildDatabase.py` (27 pinned upstream artifacts across 11 permissive upstream sources, plus the inline WHATWG HKSCS-2016 `CC0-1.0` table and Keith Li's bundled `DataTables/Relaxhk.cin` under MIT and `DataTables/NewYale.cin` under MIT compilation / CC-BY-4.0 Adapted Material; zero `BSD-3-Clause` code or binary blobs).
+KeyKey enforces a strict permissive-only license firewall for all source code, bundled `.cin` tables, and cooked linguistic lexicons (`KeyKey.db` and `KeyKeyLexicon.klm`). Every upstream corpus artifact is a plain-text or archive dataset pinned by exact Git commit SHA or release version and verified by SHA-256 digest in `Tools/BuildDatabase.py` (27 pinned upstream artifacts across 11 permissive upstream sources, plus the inline WHATWG HKSCS-2016 `CC0-1.0` table and Keith Li's bundled `DataTables/Relaxhk.cin` under MIT and `DataTables/NewYale.cin` under MIT compilation / CC-BY-4.0 Adapted Material; zero `BSD-3-Clause` code or binary blobs).
 
 ---
 
@@ -214,7 +214,7 @@ You may add Your own copyright statement to Your modifications and may provide a
 
 6. Trademarks. This License does not grant permission to use the trade names, trademarks, service marks, or product names of the Licensor, except as required for reasonable and customary use in describing the origin of the Work and reproducing the content of the NOTICE file.
 
-7. Disclaimer of Warranty. Unless required by applicable law or agreed to in writing, Licensor provides the Work (and each Contributor provides its Contributions) on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied, including, without limitation, any warranties or conditions of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A PARTICULAR PURPOSE. You are solely responsible for determining the appropriateness of using or redistributing the Work and assume any risks associated with Your exercise of permissions under this License.
+7. Disclaimer of Warranty. Unless required by applicable law or agreed to in writing, Licensor provides the Work (and each Contributor provides its Contributions) on an "AS IS", WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied, including, without limitation, any warranties or conditions of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A PARTICULAR PURPOSE. You are solely responsible for determining the appropriateness of using or redistributing the Work and assume any risks associated with Your exercise of permissions under this License.
 
 8. Limitation of Liability. In no event and under no legal theory, whether in tort (including negligence), contract, or otherwise, unless required by applicable law (such as deliberate and grossly negligent acts) or agreed to in writing, shall any Contributor be liable to You for damages, including any direct, indirect, special, incidental, or consequential damages of any character arising as a result of this License or out of the use or inability to use the Work (including but not limited to damages for loss of goodwill, work stoppage, computer failure or malfunction, or any and all other commercial damages or losses), even if such Contributor has been advised of the possibility of such damages.
 
@@ -248,7 +248,7 @@ END OF TERMS AND CONDITIONS
 
 - **Upstream:** WHATWG Encoding Standard (`https://encoding.spec.whatwg.org/index-big5.txt`)
 - **Digest Used:** SHA-256 `08e24270c8e95d998c994c03f907e972480dc01f58743e078654cc466203c8ff`
-- **Usage:** Pure-Rust non-PUA HKSCS-2016 supplement codepoint tables in `EngineRust/src/hkscs.rs` (`4,795` BMP + SIP codepoints outside strict Big5-1984) powering the `BIG5-HKSCS` Cangjie / Quick character-set filter across Windows and macOS.
+- **Usage:** Pure-Rust non-PUA HKSCS-2016 supplement codepoint tables in `EngineRust/src/hkscs.rs` (`4,795` BMP + SIP codepoints outside strict Big5-1984) powering the `BIG5-HKSCS` Cangjie / Quick character-set filter across Windows, macOS, and Linux.
 - **License:** CC0 1.0 Universal (Public Domain Dedication — `https://creativecommons.org/publicdomain/zero/1.0/`).
 
 ---
@@ -309,13 +309,10 @@ DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
 Permission is hereby granted, free of charge, to any person obtaining a
 copy of data files and any associated documentation (the "Data Files") or
 software and any associated documentation (the "Software") to deal in the
-Data Files or Software without restriction, including without limitation
-the rights to use, copy, modify, merge, publish, distribute, and/or sell
-copies of the Data Files or Software, and to permit persons to whom the
-Data Files or Software are furnished to do so, provided that either (a)
-this copyright and permission notice appear with all copies of the Data
-Files or Software, or (b) this copyright and permission notice appear in
-associated Documentation.
+Data Files or Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
 THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
 KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF

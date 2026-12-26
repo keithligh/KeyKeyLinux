@@ -264,4 +264,65 @@ rm -f "$en_ok" "$en_bad"
 parity_out="$("$CLI" --parity-selftest)"
 has "parity-selftest OK" "$parity_out" || fail "KeyKey Shift/associated/cycle/evaluator checks failed"
 
+upd_out="$("$PREFS" --updater-selftest)"
+has "updater-selftest OK" "$upd_out" || fail "Preferences updater selftest failed: $upd_out"
+
+if grep -rn 'KeyKeyUbuntu' "$ROOT_DIR/Linux" "$ROOT_DIR/Packaging"; then
+  fail "Stale KeyKeyUbuntu reference remains in Linux/ or Packaging/"
+fi
+grep -q '^Homepage: https://github.com/keithligh/KeyKeyLinux$' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "debian/control Homepage is not KeyKeyLinux"
+grep -q 'libc6 (>= 2.39)' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "debian/control is missing libc6 (>= 2.39) ABI floor"
+grep -q 'libgtk-3-0t64' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "debian/control is missing libgtk-3-0t64"
+grep -q 'libicu74' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "debian/control is missing libicu74"
+if grep -q 'libicu72' "$ROOT_DIR/Packaging/ubuntu/debian/control"; then
+  fail "debian/control still advertises incompatible libicu72 fallback"
+fi
+grep -q 'curl' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "debian/control is missing curl for About updater"
+grep -q 'ca-certificates' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "debian/control is missing ca-certificates"
+grep -q 'xdg-utils' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "debian/control is missing xdg-utils"
+grep -q 'setenv("GDK_BACKEND", "x11,wayland", 0)' "$ROOT_DIR/Linux/src/ibus_engine.c" || fail "ibus_engine.c does not set GDK_BACKEND=x11,wayland"
+grep -q 'setenv("GDK_BACKEND", "x11,wayland", 0)' "$ROOT_DIR/Linux/src/keykey_pad.c" || fail "keykey_pad.c does not set GDK_BACKEND=x11,wayland"
+
+if [ -f "$ROOT_DIR/dist/SHA256SUMS.txt" ]; then
+  if grep -q '/' "$ROOT_DIR/dist/SHA256SUMS.txt"; then
+    fail "dist/SHA256SUMS.txt must use bare filenames without directory prefixes"
+  fi
+  (cd "$ROOT_DIR/dist" && sha256sum -c SHA256SUMS.txt >/dev/null) || fail "dist/SHA256SUMS.txt checksum verification failed"
+fi
+
+if command -v weston >/dev/null 2>&1 && command -v Xwayland >/dev/null 2>&1; then
+  wl_rt="$(mktemp -d /tmp/keykey-wl-rt-XXXX)"
+  chmod 700 "$wl_rt"
+  wl_sock="wl-kk-$$"
+  wl_log="$(mktemp /tmp/keykey-wl-log-XXXX)"
+  pad_log="$(mktemp /tmp/keykey-pad-wl-XXXX)"
+  wl_user="$(mktemp -d /tmp/keykey-wl-user-XXXX)"
+  XDG_RUNTIME_DIR="$wl_rt" weston -B headless --xwayland --socket="$wl_sock" --no-config </dev/null >"$wl_log" 2>&1 &
+  wl_pid=$!
+  wl_xdisp=""
+  for _ in $(seq 1 30); do
+    if [ -S "$wl_rt/$wl_sock" ] && grep -q 'xserver listening on display :' "$wl_log"; then
+      wl_xdisp="$(sed -n 's/.*xserver listening on display \(:[0-9][0-9]*\).*/\1/p' "$wl_log" | head -n 1)"
+      break
+    fi
+    sleep 0.1
+  done
+  if [ -n "$wl_xdisp" ]; then
+    env -u GDK_BACKEND XDG_RUNTIME_DIR="$wl_rt" WAYLAND_DISPLAY="$wl_sock" DISPLAY="$wl_xdisp" \
+      KEYKEY_DATA_DIR="$ROOT_DIR" KEYKEY_USER_DIR="$wl_user" \
+      timeout 2s "$PAD" </dev/null >"$pad_log" 2>&1 || true
+  fi
+  kill "$wl_pid" 2>/dev/null || true
+  wait "$wl_pid" 2>/dev/null || true
+  pad_out="$(cat "$pad_log" 2>/dev/null || true)"
+  wl_out="$(cat "$wl_log" 2>/dev/null || true)"
+  rm -rf "$wl_rt" "$wl_user" "$wl_log" "$pad_log"
+  if [ -z "$wl_xdisp" ]; then
+    fail "Headless weston --xwayland did not publish an Xwayland display: $wl_out"
+  fi
+  if grep -qE 'temporary window without parent|Gdk-CRITICAL|cannot open display' <<< "$pad_out"; then
+    fail "Wayland + Xwayland popup check failed: $pad_out"
+  fi
+fi
+
 echo "SMOKE OK"

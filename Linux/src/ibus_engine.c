@@ -921,6 +921,9 @@ static void ensure_ui(KeyKeyEngine *engine) {
     if (engine->ui || !engine->ready) {
         return;
     }
+    /* Custom GTK_WINDOW_POPUP panels require X11/Xwayland positioning;
+     * ubuntu-session guarantees Xwayland, with Wayland fallback if absent. */
+    setenv("GDK_BACKEND", "x11,wayland", 0);
     if (!gtk_init_check(NULL, NULL)) {
         return;
     }
@@ -1252,6 +1255,10 @@ static void keykey_engine_class_init(KeyKeyEngineClass *klass) {
 }
 
 static void start_ibus(void) {
+    /* KeyKey draws parentless GTK_WINDOW_POPUP IME chrome positioned via
+     * gtk_window_move(). Prefer X11/Xwayland (ubuntu-session Depends: xwayland)
+     * with Wayland fallback unless the user explicitly overrides GDK_BACKEND. */
+    setenv("GDK_BACKEND", "x11,wayland", 0);
     XInitThreads();
     ibus_init();
     gtk_init_check(NULL, NULL);

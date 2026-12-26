@@ -3,9 +3,10 @@ Version: 1.0.75
 Section: utils
 Priority: optional
 Architecture: @ARCH@
-Depends: ibus, libgtk-3-0t64 | libgtk-3-0, libibus-1.0-5, libsqlite3-0, libicu74 | libicu72, libx11-6, libxi6, fonts-noto-cjk, fonts-hanazono
+Depends: libc6 (>= 2.39), ibus, libgtk-3-0t64, libibus-1.0-5, libsqlite3-0, libicu74, libx11-6, libxi6, fonts-noto-cjk, fonts-hanazono, curl, ca-certificates, xdg-utils
 Maintainer: Keith Li <https://keithli.com>
-Homepage: https://github.com/keithligh/KeyKeyUbuntu
+Homepage: https://github.com/keithligh/KeyKeyLinux
 Description: KeyKey Cantonese-first Traditional Chinese IME for Ubuntu
  KeyKey is an offline Traditional Chinese input method with Smart Cantonese,
- Quick, Cangjie, Five-Stroke, Phonetic, and custom .cin tables.
+ Mixed (Cangjie + Cantonese + English), Quick, Cangjie, Five-Stroke, Hanyu
+ Pinyin, Phonetic, and custom .cin tables.
