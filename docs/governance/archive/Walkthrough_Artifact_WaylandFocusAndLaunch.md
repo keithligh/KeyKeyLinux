@@ -49,7 +49,7 @@ Fixing native Wayland focus directly in `client_im_window_onscreen()` and wiring
 
 ## 5. Deferred Items
 
-1 open row remains in [DEFERRED.md](DEFERRED.md): `Tools/asga-deb-gate.sh` (external `ASGA_ROOT` Python CLI package is not bundled in this repo; `receipts/keykey-1.0.75.{benchmark,assurance}.json` are refreshed and bound to the shipped `1.0.75` `.deb`). The prior `Linux/src/ibus_engine.c` row was resolved and archived to [DEFERRED_ARCHIVE.md](DEFERRED_ARCHIVE.md).
+1 open row remains in [DEFERRED.md](../DEFERRED.md): `Tools/asga-deb-gate.sh` (external `ASGA_ROOT` Python CLI package is not bundled in this repo; `receipts/keykey-1.0.75.{benchmark,assurance}.json` are refreshed and bound to the shipped `1.0.75` `.deb`). The prior `Linux/src/ibus_engine.c` row was resolved and archived to [DEFERRED_ARCHIVE.md](../DEFERRED_ARCHIVE.md).
 
 ---
 

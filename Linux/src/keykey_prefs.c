@@ -18,7 +18,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.0.75"
+#define KEYKEY_APP_VERSION "1.0.76"
 
 typedef struct {
     char name[128];

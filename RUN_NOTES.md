@@ -1,5 +1,12 @@
 # Engineering Run Notes
 
+## KKU-2026-12-26-V1076 — KeyKeyWin v1.0.37 EngineRust parity & public storefront polish
+
+- **Hypothesis:** Syncing upstream `KeyKeyWin` `v1.0.37` shared `EngineRust/` fixes (Generic `.cin` English translation gating, Quick Backspace recovery, 5-Stroke non-stroke `'o'` English translation vs pure-stroke wildcard, SQLite dead-write skip and external stamp guard) and `Tools/BuildDatabase.py`, polishing `README.md`/`README.en.md` and GitHub repo metadata, and shipping `1.0.76` keeps Ubuntu at 100% engine parity with `KeyKeyWin` while exercising the `1.0.75 -> 1.0.76` live release & updater path.
+- **Smoke:** `cargo test --offline`, `./Tools/build-linux.sh`, `./Packaging/ubuntu/build-deb.sh`, `.deb` install (`Version: 1.0.76`), and `./Tools/smoke-linux.sh` (including new `v1.0.37` 5-Stroke `go`/`hpo` and Quick 3 `but` `EnableEnglishTranslation` checks plus live headless `weston` + `ibus-daemon` e2e).
+- **Assurance receipt:** Hash-bound `receipts/keykey-1.0.76.{benchmark,assurance}.json` (`advisory_only: true`).
+- **Decision:** Explicitly approved by Human Architect (`go`) for public GitHub Release `v1.0.76`.
+
 ## KKU-2026-12-25-LINUX — Native Linux last-mile closeout
 
 - **Hypothesis:** KeyKey for Ubuntu is finished as a native Linux IME when Preferences cannot overwrite a live input-method change, every built-in method still commits, CLI and GUI tools answer `--help` on stdout without opening a window, Preferences CSS loads on GTK 3, and the product copy describes the Ubuntu IME directly.

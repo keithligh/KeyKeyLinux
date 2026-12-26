@@ -2,6 +2,7 @@
 
 | Date | Plan ID | Service | Version | Outcome |
 |---|---|---|---|---|
+| 2026-12-26 | KKU-2026-12-26-V1076 | keykey | 1.0.76 | Synced KeyKeyWin v1.0.37 shared EngineRust, polished READMEs & repo metadata; desktop `.deb` + Wayland smoke passed; approved for GitHub Release |
 | 2026-12-24 | KKU-2026-12-24-V1075 | keykey | 1.0.75 | Desktop `.deb` smoke passed; awaiting human release approval |
 | 2026-12-24 | KKU-2026-12-24-V1074 | keykey | 1.0.74 | Desktop `.deb` smoke passed; awaiting human release approval |
 | 2026-12-24 | KKU-2026-12-24-V1073 | keykey | 1.0.73 | Desktop `.deb` smoke passed; awaiting human release approval |

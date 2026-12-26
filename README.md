@@ -2,27 +2,29 @@
   <h1>KeyKey for Ubuntu</h1>
   <p>
     <strong>經典 KeyKey 打字靈魂，原生 Ubuntu 輸入法。</strong><br />
-    以<strong>粵語輸入優先</strong>的全套<strong>繁體中文輸入法</strong>：連續整句<strong>智慧粵語</strong>、速成／倉頡（5代與3代）、五筆畫、漢語拼音、好打／傳統注音，以及自訂 <code>.cin</code> 碼表。<br />
-    <sub>Native Ubuntu KeyKey. Cantonese-first Traditional Chinese IME.</sub>
+    以<strong>粵語輸入優先</strong>的全套<strong>繁體中文輸入法</strong>：連續整句<strong>智慧粵語</strong>、<strong>混合輸入（倉頡＋粵語＋英譯）</strong>、速成／倉頡（5代與3代）、五筆畫、漢語拼音、好打／傳統注音、離線英譯查字，以及自訂 <code>.cin</code> 碼表。<br />
+    <sub>Native Ubuntu KeyKey (amd64 + arm64). Cantonese-first Traditional Chinese IME.</sub>
   </p>
   <p>
+    <a href="https://github.com/keithligh/KeyKeyLinux/releases/latest"><strong>下載最新版本（.deb）</strong></a>
+    ·
     <a href="README.en.md">English</a>
   </p>
 </div>
 
 ## 這是什麼
 
-KeyKey for Ubuntu 是原生 Linux 輸入法：同一套純 Rust 語言引擎與 `KeyKeyLexicon.klm` 詞庫，前端使用 Ubuntu 內建的 **IBus + GTK 3**。打字全程離線。
+KeyKey for Ubuntu 是原生 Linux 輸入法：與 [KeyKeyWin](https://github.com/keithligh/KeyKeyWin) 及 [KeyKeyMac](https://github.com/keithligh/KeyKeyMac) 共用同一套純 Rust 語言引擎與 `KeyKeyLexicon.klm` 詞庫，前端使用 Ubuntu 內建的 **IBus + GTK 3**（支援 X11 與 Wayland）。打字全程離線。
 
-預設輸入法是 **智慧粵語（新耶魯）**。可隨時切換鬆馳耶魯、新耶魯單字碼表、速成／倉頡、五筆畫、漢語拼音與注音。
+預設輸入法是 **智慧粵語（新耶魯）**。可隨時切換**混合輸入（倉頡＋粵語＋英譯）**、鬆馳耶魯、新耶魯單字碼表、速成／倉頡、五筆畫、漢語拼音與注音，並可在偏好設定開啟全域**離線英譯查字**（輸入英文單字如 `but` 即時列出中文候選）。
 
 打字時會出現**浮動狀態列**、直式或橫式候選窗、符號表與標點鍵盤。偏好設定有**九個分頁**：一般、粵語、拼音／注音、倉頡/速成、通用、外觀、詞庫、符號、關於。快捷鍵依 Linux 鍵盤調整，例如 `Super+Space` 切換輸入來源、`Ctrl+Alt` 開啟符號表與標點鍵盤。
 
 ## 安裝（Ubuntu 桌面用家）
 
-最簡單的方法是安裝 `.deb`，不必開終端機，也不必自己編譯。
+最簡單的方法是安裝 `.deb`，不必開終端機，也不必自己編譯。同時提供 **amd64 (x86_64)** 與 **arm64 (ARM64)** 套件（Ubuntu 24.04+）。
 
-1. 下載 `keykey_1.0.75_amd64.deb`。
+1. 前往 [GitHub Releases 最新版本](https://github.com/keithligh/KeyKeyLinux/releases/latest) 下載 `keykey_1.0.76_amd64.deb`（ARM64 裝置請下載 `keykey_1.0.76_arm64.deb`；可選擇對照同頁的 `SHA256SUMS.txt` 驗證雜湊）。
 2. 在檔案管理員雙擊這個檔案。
 3. Ubuntu 會開啟軟件安裝畫面。按 **安裝**，然後輸入密碼。
 4. 安裝完成後，會自動開啟 **開始使用 KeyKey**。如果沒有出現，到應用程式列表開啟它。
@@ -47,7 +49,7 @@ sudo apt-get install -y build-essential pkg-config cargo \
 ```bash
 ./Tools/build-linux.sh
 ./Packaging/ubuntu/build-deb.sh
-sudo apt install ./dist/keykey_1.0.75_amd64.deb
+sudo apt install ./dist/keykey_1.0.76_amd64.deb
 ```
 
 ## 試打
@@ -57,6 +59,9 @@ sudo apt install ./dist/keykey_1.0.75_amd64.deb
 | `mgoi` + 空白鍵 | 唔該 |
 | `neihou` + 空白鍵 | 你好 |
 | `hai` + 空白鍵 | 係 |
+| 混合輸入 `tlw` | 苖（倉頡）／銅鑼灣（粵語） |
+| 混合輸入 `but` | 但係（離線英譯） |
+| 混合輸入 `meeting` + `Enter` | meeting |
 | 鬆馳耶魯 `ngo` + `1` | 我 |
 | 倉頡／速成 `a` + 空白鍵 + `1` | 日 |
 | 五筆畫 `hspnz` + 空白鍵 | 札 |
@@ -78,6 +83,14 @@ sudo apt install ./dist/keykey_1.0.75_amd64.deb
 | `Tab` | 漢語拼音切換聲調；智慧粵語手動斷詞 |
 
 個人詞庫與 `.plist` 設定放在 `~/.local/share/KeyKey`。
+
+## 相關專案（KeyKey 家族）
+
+跨平台共用 `com.keykeywin.KeyKey.plist` 設定格式與 `SmartMandarinUserData.db` 個人詞庫，可直接在不同作業系統之間搬移備份：
+
+- [KeyKeyWin](https://github.com/keithligh/KeyKeyWin) — Windows 原生版本（TSF，上游主線）
+- [KeyKeyMac](https://github.com/keithligh/KeyKeyMac) — macOS 原生版本（IMKit）
+- [NewYale](https://github.com/keithligh/NewYale) — 新耶魯粵語拼音系統與詞庫標準
 
 ## 解除安裝
 

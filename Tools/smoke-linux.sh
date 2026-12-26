@@ -74,6 +74,27 @@ has "committed=日" "$out" || fail "Quick 5 a did not commit 日: $out"
 out="$("$CLI" --im Generic-stroke5-cin --keys "hspnz ")"
 has "committed=札" "$out" || fail "5-Stroke hspnz did not commit 札: $out"
 
+v1037_dir="$(mktemp -d /tmp/keykey-v1037-XXXX)"
+cat > "$v1037_dir/com.keykeywin.KeyKey.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>EnableEnglishTranslation</key><true/>
+</dict></plist>
+EOF
+v1037_go="$(KEYKEY_USER_DIR="$v1037_dir" "$CLI" --user-dir "$v1037_dir" --im Generic-stroke5-cin --keys "go")"
+has "go · 英譯" "$v1037_go" || fail "5-Stroke go with EnableEnglishTranslation did not emit English annotation: $v1037_go"
+has "candidates=去|" "$v1037_go" || fail "5-Stroke go with EnableEnglishTranslation did not rank 去 first: $v1037_go"
+v1037_hpo="$(KEYKEY_USER_DIR="$v1037_dir" "$CLI" --user-dir "$v1037_dir" --im Generic-stroke5-cin --keys "hpo")"
+has "candidates=厂|" "$v1037_hpo" || fail "5-Stroke hpo wildcard did not emit stroke candidates: $v1037_hpo"
+if has "英譯" "$v1037_hpo"; then
+  fail "5-Stroke hpo wildcard was unexpectedly hijacked by English translation: $v1037_hpo"
+fi
+v1037_but="$(KEYKEY_USER_DIR="$v1037_dir" "$CLI" --user-dir "$v1037_dir" --im Generic-simplex-cin --keys "but")"
+has "但係" "$v1037_but" || fail "Quick 3 but with EnableEnglishTranslation did not include 但係: $v1037_but"
+has "but · 英譯" "$v1037_but" || fail "Quick 3 but with EnableEnglishTranslation did not emit English annotation: $v1037_but"
+rm -rf "$v1037_dir"
+
 out="$("$CLI" --im HanyuPinyin --keys "wo ")"
 has "committed=我" "$out" || fail "Hanyu Pinyin wo did not commit 我: $out"
 

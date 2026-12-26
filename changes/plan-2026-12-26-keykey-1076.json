@@ -1,0 +1,25 @@
+{
+  "plan_id": "KKU-2026-12-26-V1076",
+  "service": "keykey",
+  "created_date": "2026-12-26",
+  "package": {
+    "kind": "deb",
+    "arch": "amd64",
+    "filename": "keykey_1.0.76_amd64.deb"
+  },
+  "ux": {
+    "ssot": "KeyKey",
+    "preferences_tabs": 9,
+    "floating_bar": true,
+    "candidate_panel": true,
+    "symbol_panel": true,
+    "punctuation_keyboard": true,
+    "atomic_port": true
+  },
+  "verification": {
+    "smoke_required": true,
+    "human_release_approval_required": true
+  },
+  "results_summary": "Synced upstream KeyKeyWin v1.0.37 shared EngineRust (Generic .cin English gating, Quick Backspace recovery, Stroke5 non-stroke 'o' English vs pure-stroke wildcard, SQLite dead-write skip and external stamp guard) and Tools/BuildDatabase.py; polished README.md/README.en.md and GitHub repository metadata; Rust unit tests and Ubuntu desktop/Wayland+IBus smoke checks passed for 1.0.76.",
+  "decision": "Explicitly authorized by Human Architect to cut and publish GitHub Release v1.0.76."
+}
