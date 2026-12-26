@@ -54,6 +54,13 @@ typedef struct {
     GtkWidget *simplified;
     GtkWidget *assoc;
     GtkWidget *assoc_mode;
+    GtkWidget *enable_english;
+    GtkWidget *en_imp;
+    GtkWidget *en_rst;
+    GtkWidget *en_status;
+    GtkWidget *en_error;
+    GtkWidget *blended_cj_gen;
+    GtkWidget *cj_enable_english;
     GtkWidget *reverse;
     GtkWidget *shift_toggle;
     GtkWidget *commit_raw_ascii;
@@ -237,6 +244,11 @@ typedef struct {
     int custom_assoc_tails;
     int custom_assoc_dirty;
     int custom_assoc_has_file;
+    char *custom_en_text;
+    int custom_en_words;
+    int custom_en_cands;
+    int custom_en_dirty;
+    int custom_en_has_file;
     int active_tab;
     int cj_loaded_gen;
     int ignore_watch;
@@ -975,6 +987,9 @@ static void prefs_localize_mod_names(PrefsApp *app) {
         if (!strcmp(app->mods[i].identifier, "SmartCantonese")) {
             snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
                      prefs_t(app, "智慧粵語", "智慧粤语", "Smart Cantonese"));
+        } else if (!strcmp(app->mods[i].identifier, "BlendedMixed")) {
+            snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
+                     prefs_t(app, "混合輸入（倉頡＋粵語＋英譯）", "混合输入（仓颉＋粤语＋英译）", "Mixed (Cangjie + Cantonese + EN)"));
         } else if (!strcmp(app->mods[i].identifier, "HanyuPinyin")) {
             snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
                      prefs_t(app, "漢語拼音", "汉语拼音", "Hanyu Pinyin"));
@@ -1193,6 +1208,9 @@ static GtkWidget *bordered_list(GtkWidget *child);
 static gboolean reveal_pref_lists(gpointer data);
 static void on_assoc_mode_changed(GtkComboBox *box, gpointer data);
 static void on_sx_assoc_mode_changed(GtkComboBox *box, gpointer data);
+static void refresh_english_status(PrefsApp *app);
+static void set_assoc_error(PrefsApp *app, const char *text);
+static void set_english_error(PrefsApp *app, const char *text);
 static void sync_generic_stroke_visibility(PrefsApp *app);
 static void set_phrase_status(PrefsApp *app, const char *text);
 static void ensure_combo_id(PrefsApp *app, GtkWidget *combo, const char *id, const char *kind);
@@ -1216,8 +1234,8 @@ typedef struct {
     int *mod_on;
     char primary[128];
     char initial_mode[32];
-    int simplified, assoc, bpmf, shift_toggle, commit_raw_ascii, caps_lock, ctrl_backslash;
-    char assoc_mode[32], reverse[160], simp_key[8], repeat_key[8], one_key[8];
+    int simplified, assoc, enable_english, bpmf, shift_toggle, commit_raw_ascii, caps_lock, ctrl_backslash;
+    char assoc_mode[32], blended_cj_gen[8], reverse[160], simp_key[8], repeat_key[8], one_key[8];
     char canto_scheme[32], canto_space[8], canto_sel[64], canto_punct[64];
     int canto_fuzzy, canto_init, canto_mixed, canto_tones, canto_buf, canto_dyn, canto_esc, canto_shift, canto_cursor;
     char pinyin_sel[64], pinyin_punct[64], pinyin_charset[64];
@@ -1251,12 +1269,15 @@ static void stash_live_prefs(PrefsApp *app, LivePrefs *live) {
     snprintf(live->initial_mode, sizeof(live->initial_mode), "%s", combo_id(app->initial_mode));
     live->simplified = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->simplified));
     live->assoc = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->assoc));
+    live->enable_english = app->enable_english && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->enable_english));
     live->bpmf = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->bpmf_corr));
     live->shift_toggle = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->shift_toggle));
     live->commit_raw_ascii = app->commit_raw_ascii && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->commit_raw_ascii));
     live->caps_lock = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->caps_lock));
     live->ctrl_backslash = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->ctrl_backslash));
     snprintf(live->assoc_mode, sizeof(live->assoc_mode), "%s", combo_id(app->assoc_mode));
+    snprintf(live->blended_cj_gen, sizeof(live->blended_cj_gen), "%s",
+             app->blended_cj_gen ? combo_id(app->blended_cj_gen) : "3");
     snprintf(live->reverse, sizeof(live->reverse), "%s", combo_id(app->reverse));
     snprintf(live->simp_key, sizeof(live->simp_key), "%s", combo_id(app->simp_key));
     snprintf(live->repeat_key, sizeof(live->repeat_key), "%s", combo_id(app->repeat_key));
@@ -1347,6 +1368,8 @@ static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->simplified), live->simplified);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->assoc), live->assoc);
     if (app->sx_assoc) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_assoc), live->assoc);
+    if (app->enable_english) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->enable_english), live->enable_english);
+    if (app->cj_enable_english) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_enable_english), live->enable_english);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->bpmf_corr), live->bpmf);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->shift_toggle), live->shift_toggle);
     if (app->commit_raw_ascii) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->commit_raw_ascii), live->commit_raw_ascii);
@@ -1354,6 +1377,7 @@ static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->ctrl_backslash), live->ctrl_backslash);
     combo_set(app->assoc_mode, live->assoc_mode);
     if (app->sx_assoc_mode) combo_set(app->sx_assoc_mode, live->assoc_mode);
+    if (app->blended_cj_gen) combo_set(app->blended_cj_gen, !strcmp(live->blended_cj_gen, "5") ? "5" : "3");
     refresh_generic_list(app);
     fill_reverse_combo(app);
     combo_set(app->reverse, live->reverse);
@@ -1426,6 +1450,7 @@ static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
     refresh_preview(app);
     refresh_stepper_labels(app);
     refresh_assoc_status(app);
+    refresh_english_status(app);
     refresh_phrase_mode_label(app);
     refresh_update_status_text(app);
     restore_update_controls(app, live);
@@ -1498,6 +1523,7 @@ static gboolean rebuild_ui_language(gpointer data) {
         gtk_widget_show_all(app->notebook);
         refresh_snips(app);
         refresh_assoc_status(app);
+        refresh_english_status(app);
         sync_generic_stroke_visibility(app);
         load_generic_pane(app);
         refresh_sandbox_apply_bar(app);
@@ -1925,6 +1951,11 @@ static void refresh_phrase_actions(PrefsApp *app);
 static void refresh_snips(PrefsApp *app);
 static void refresh_assoc_status(PrefsApp *app);
 static void refresh_assoc_controls(PrefsApp *app);
+static void load_custom_english_from_disk(PrefsApp *app);
+static int  save_custom_english_if_dirty(PrefsApp *app);
+static void refresh_english_status(PrefsApp *app);
+static void on_general_english(GtkToggleButton *btn, gpointer data);
+static void on_cj_english(GtkToggleButton *btn, gpointer data);
 static void autofill_phrase_reading(PrefsApp *app);
 static void refresh_snip_item_actions(PrefsApp *app);
 static int selected_snip_item(PrefsApp *app);
@@ -1937,6 +1968,7 @@ static void load_all(PrefsApp *app) {
     clear_cin_drafts();
     KkPlist *g = kk_linux_plist_open(&app->sess, NULL);
     KkPlist *c = kk_linux_plist_open(&app->sess, "SmartCantonese");
+    KkPlist *bm = kk_linux_plist_open(&app->sess, "BlendedMixed");
     KkPlist *sm = kk_linux_plist_open(&app->sess, "SmartMandarin");
     KkPlist *tm = kk_linux_plist_open(&app->sess, "TraditionalMandarin");
     KkPlist *py = kk_linux_plist_open(&app->sess, "HanyuPinyin");
@@ -2006,6 +2038,15 @@ static void load_all(PrefsApp *app) {
     combo_set(app->assoc_mode, assoc_id);
     if (app->sx_assoc_mode) combo_set(app->sx_assoc_mode, assoc_id);
     free(assoc_mode);
+    {
+        int en_on = kk_linux_plist_get_bool(g, "EnableEnglishTranslation", 0);
+        if (app->enable_english) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->enable_english), en_on);
+        if (app->cj_enable_english) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_enable_english), en_on);
+        char *bm_gen = kk_linux_plist_get(bm, "CangjieGeneration", "3");
+        const char *bm_id = (bm_gen && !strcmp(bm_gen, "5")) ? "5" : "3";
+        if (app->blended_cj_gen) combo_set(app->blended_cj_gen, bm_id);
+        free(bm_gen);
+    }
     {
         int caps = kk_linux_plist_get_bool(g, "EnablesCapsLockAsAlphanumericModeToggle", 0);
         int ignore_shift = kk_linux_plist_get_bool(g, "IgnoreShiftAsAlphanumericModeToggleKey", 1);
@@ -2127,6 +2168,7 @@ static void load_all(PrefsApp *app) {
 
     kk_linux_plist_close(g);
     kk_linux_plist_close(c);
+    kk_linux_plist_close(bm);
     kk_linux_plist_close(sm);
     kk_linux_plist_close(tm);
     kk_linux_plist_close(py);
@@ -2142,6 +2184,7 @@ static void load_all(PrefsApp *app) {
     load_generic_pane(app);
     load_cj_pane(app);
     load_custom_assoc_from_disk(app);
+    load_custom_english_from_disk(app);
     refresh_phrases(app);
     load_snips(app);
     refresh_snips(app);
@@ -2153,8 +2196,11 @@ static void load_all(PrefsApp *app) {
     }
     refresh_sandbox_apply_bar(app);
     set_prefs_error(app, "");
+    set_assoc_error(app, "");
+    set_english_error(app, "");
     refresh_stepper_labels(app);
     refresh_assoc_status(app);
+    refresh_english_status(app);
 }
 
 static int save_all(PrefsApp *app) {
@@ -2162,6 +2208,7 @@ static int save_all(PrefsApp *app) {
     app->ignore_watch = 1;
     KkPlist *g = kk_linux_plist_open(&app->sess, NULL);
     KkPlist *c = kk_linux_plist_open(&app->sess, "SmartCantonese");
+    KkPlist *bm = kk_linux_plist_open(&app->sess, "BlendedMixed");
     KkPlist *sm = kk_linux_plist_open(&app->sess, "SmartMandarin");
     KkPlist *tm = kk_linux_plist_open(&app->sess, "TraditionalMandarin");
     KkPlist *py = kk_linux_plist_open(&app->sess, "HanyuPinyin");
@@ -2201,6 +2248,12 @@ static int save_all(PrefsApp *app) {
     kk_linux_plist_set(g, "ChineseConverterToggleKey", combo_id(app->simp_key));
     kk_linux_plist_set(g, "RepeatLastCommitTextKey", combo_id(app->repeat_key));
     kk_linux_plist_set(g, "AssociatedPhraseMode", combo_id(app->assoc_mode));
+    kk_linux_plist_set_bool(g, "EnableEnglishTranslation",
+                            app->enable_english && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->enable_english)));
+    {
+        const char *bm_gen = app->blended_cj_gen ? combo_id(app->blended_cj_gen) : "3";
+        kk_linux_plist_set(bm, "CangjieGeneration", !strcmp(bm_gen, "5") ? "5" : "3");
+    }
 
     char **sup_store = (char **)calloc((size_t)(app->mod_count > 0 ? app->mod_count : 1), sizeof(char *));
     int sup_n = 0;
@@ -2211,7 +2264,7 @@ static int save_all(PrefsApp *app) {
     }
     if (enabled_n < 1) {
         free(sup_store);
-        kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(sm); kk_linux_plist_close(tm); kk_linux_plist_close(py);
+        kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(bm); kk_linux_plist_close(sm); kk_linux_plist_close(tm); kk_linux_plist_close(py);
         app->ignore_watch = 0;
         return 0;
     }
@@ -2378,10 +2431,10 @@ static int save_all(PrefsApp *app) {
         kk_linux_plist_close(gp);
     }
 
-    ok = kk_linux_plist_write(g) && kk_linux_plist_write(c) && kk_linux_plist_write(sm) &&
+    ok = kk_linux_plist_write(g) && kk_linux_plist_write(c) && kk_linux_plist_write(bm) && kk_linux_plist_write(sm) &&
              kk_linux_plist_write(tm) && kk_linux_plist_write(py) && kk_linux_plist_write(cj) && kk_linux_plist_write(sx) &&
-             save_snips(app) == 0 && save_custom_assoc_if_dirty(app);
-    kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(sm); kk_linux_plist_close(tm); kk_linux_plist_close(py);
+             save_snips(app) == 0 && save_custom_assoc_if_dirty(app) && save_custom_english_if_dirty(app);
+    kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(bm); kk_linux_plist_close(sm); kk_linux_plist_close(tm); kk_linux_plist_close(py);
     kk_linux_plist_close(cj); kk_linux_plist_close(sx);
     if (!ok) {
         char msg[320];
@@ -2547,6 +2600,26 @@ static void on_sx_assoc(GtkToggleButton *btn, gpointer data) {
     }
     refresh_assoc_controls(app);
     mark_dirty(app);
+}
+
+static void on_general_english(GtkToggleButton *btn, gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    if (app->suppress) return;
+    if (app->cj_enable_english) {
+        app->suppress = 1;
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_enable_english), gtk_toggle_button_get_active(btn));
+        app->suppress = 0;
+    }
+}
+
+static void on_cj_english(GtkToggleButton *btn, gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    if (app->suppress) return;
+    if (app->enable_english) {
+        app->suppress = 1;
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->enable_english), gtk_toggle_button_get_active(btn));
+        app->suppress = 0;
+    }
 }
 
 static void on_assoc_mode_changed(GtkComboBox *box, gpointer data) {
@@ -3551,6 +3624,176 @@ static void on_assoc_reset(GtkButton *b, gpointer data) {
     mark_dirty(app);
 }
 
+static int custom_english_can_reset(PrefsApp *app) {
+    return (app->custom_en_words > 0 && app->custom_en_text && app->custom_en_text[0]) ||
+           app->custom_en_has_file;
+}
+
+static void load_custom_english_from_disk(PrefsApp *app) {
+    free(app->custom_en_text);
+    app->custom_en_text = NULL;
+    app->custom_en_words = 0;
+    app->custom_en_cands = 0;
+    app->custom_en_dirty = 0;
+    app->custom_en_has_file = 0;
+    char path[4200];
+    snprintf(path, sizeof(path), "%s/CustomEnglishTranslation.txt", app->sess.user_dir);
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    app->custom_en_has_file = 1;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n < 0) n = 0;
+    unsigned char *buf = (unsigned char *)malloc(n > 0 ? (size_t)n : 1);
+    size_t got = (buf && n > 0) ? fread(buf, 1, (size_t)n, f) : 0;
+    fclose(f);
+    char err[256] = {0};
+    if (buf && kk_linux_parse_custom_english(buf, got, &app->custom_en_text, &app->custom_en_words,
+                                             &app->custom_en_cands, err, sizeof(err)) != 0) {
+        app->custom_en_words = 0;
+        app->custom_en_cands = 0;
+    }
+    free(buf);
+}
+
+static int save_custom_english_if_dirty(PrefsApp *app) {
+    if (!app->custom_en_dirty) return 1;
+    char dest[4200];
+    snprintf(dest, sizeof(dest), "%s/CustomEnglishTranslation.txt", app->sess.user_dir);
+    if (!app->custom_en_text || !app->custom_en_text[0]) {
+        if (unlink(dest) != 0 && errno != ENOENT) return 0;
+        app->custom_en_has_file = 0;
+        app->custom_en_dirty = 0;
+        return 1;
+    }
+    char tmp[4300];
+    snprintf(tmp, sizeof(tmp), "%s.%d.tmp", dest, (int)getpid());
+    FILE *out = fopen(tmp, "wb");
+    if (!out) return 0;
+    size_t n = strlen(app->custom_en_text);
+    int ok = fwrite(app->custom_en_text, 1, n, out) == n;
+    fclose(out);
+    if (!ok || rename(tmp, dest) != 0) {
+        unlink(tmp);
+        return 0;
+    }
+    app->custom_en_has_file = 1;
+    app->custom_en_dirty = 0;
+    return 1;
+}
+
+static void set_english_error(PrefsApp *app, const char *text) {
+    if (!app || !app->en_error) return;
+    if (!text || !text[0]) {
+        gtk_label_set_text(GTK_LABEL(app->en_error), "");
+        return;
+    }
+    gchar *esc = g_markup_escape_text(text, -1);
+    char markup[768];
+    snprintf(markup, sizeof(markup), "<span foreground=\"#c0392b\" size=\"small\">%s</span>", esc ? esc : "");
+    g_free(esc);
+    gtk_label_set_markup(GTK_LABEL(app->en_error), markup);
+}
+
+static void refresh_english_status(PrefsApp *app) {
+    const char *text = NULL;
+    char msg[160];
+    if (app->custom_en_words > 0 && app->custom_en_text && app->custom_en_text[0]) {
+        snprintf(msg, sizeof(msg),
+                 prefs_t(app, "已載入 %d 個英文詞（%d 組譯詞，優先套用）",
+                         "已加载 %d 个英文词（%d 组译词，优先套用）",
+                         "%d words (%d entries, top priority)"),
+                 app->custom_en_words, app->custom_en_cands);
+        text = msg;
+    } else if (app->custom_en_has_file) {
+        text = prefs_t(app, "偵測到格式無效的自訂檔（可重設）",
+                       "检测到格式无效的自定义文件（可重置）",
+                       "Invalid custom file on disk (can reset)");
+    } else {
+        text = prefs_t(app, "未設定（使用內建英譯詞庫）",
+                       "未设置（使用内置英译词库）",
+                       "None (built-in English lexicon)");
+    }
+    if (app->en_status) gtk_label_set_text(GTK_LABEL(app->en_status), text);
+    if (app->en_rst) gtk_widget_set_sensitive(app->en_rst, custom_english_can_reset(app));
+}
+
+static void on_english_import(GtkButton *b, gpointer data) {
+    (void)b;
+    PrefsApp *app = (PrefsApp *)data;
+    GtkWidget *dialog = gtk_file_chooser_dialog_new(prefs_t(app, "匯入詞表...", "导入词表...", "Import..."), GTK_WINDOW(app->window),
+                                                    GTK_FILE_CHOOSER_ACTION_OPEN,
+                                                    prefs_t(app, "取消", "取消", "Cancel"), GTK_RESPONSE_CANCEL,
+                                                    prefs_t(app, "匯入", "导入", "Import"), GTK_RESPONSE_ACCEPT, NULL);
+    gtk_file_chooser_set_extra_widget(GTK_FILE_CHOOSER(dialog),
+        gtk_label_new(prefs_t(app,
+            "匯入自訂英譯詞表（每行：英文單字 + Tab/= + 逗號分隔譯詞；支援 UTF-8 / UTF-16 / Big5）",
+            "导入自定义英译词表（每行：英文单词 + Tab/= + 逗号分隔译词；支持 UTF-8 / UTF-16 / Big5）",
+            "Import Custom English Translation Table (word<Tab or =>cand1,cand2; UTF-8 / UTF-16 / Big5)")));
+    if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
+        char *path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
+        FILE *in = fopen(path, "rb");
+        if (!in) {
+            set_english_error(app, prefs_t(app, "找不到指定的自訂英譯詞表檔案。", "找不到指定的自定义英译词表文件。", "Selected custom English translation file was not found."));
+        } else {
+            fseek(in, 0, SEEK_END);
+            long n = ftell(in);
+            fseek(in, 0, SEEK_SET);
+            if (n > 4 * 1024 * 1024) {
+                char msg[320];
+                snprintf(msg, sizeof(msg), "%s%s",
+                         prefs_t(app, "無法匯入自訂英譯詞表：", "无法导入自定义英译词表：", "Could not import custom English translation table: "),
+                         prefs_t(app, "檔案超過 4 MiB 上限。", "文件超过 4 MiB 上限。", "File exceeds the 4 MiB size limit."));
+                set_english_error(app, msg);
+            } else {
+                unsigned char *buf = (unsigned char *)malloc(n > 0 ? (size_t)n : 1);
+                size_t got = (buf && n > 0) ? fread(buf, 1, (size_t)n, in) : 0;
+                char *normalized = NULL;
+                int words = 0, cands = 0;
+                char err[256] = {0};
+                if (buf && kk_linux_parse_custom_english(buf, got, &normalized, &words, &cands, err, sizeof(err)) == 0) {
+                    free(app->custom_en_text);
+                    app->custom_en_text = normalized;
+                    app->custom_en_words = words;
+                    app->custom_en_cands = cands;
+                    app->custom_en_dirty = 1;
+                    set_english_error(app, "");
+                    mark_dirty(app);
+                    normalized = NULL;
+                } else {
+                    char msg[360];
+                    snprintf(msg, sizeof(msg), "%s%s",
+                             prefs_t(app, "無法匯入自訂英譯詞表：", "无法导入自定义英译词表：", "Could not import custom English translation table: "),
+                             err[0] ? err : "Invalid file.");
+                    set_english_error(app, msg);
+                }
+                free(normalized);
+                free(buf);
+            }
+            fclose(in);
+        }
+        g_free(path);
+        refresh_english_status(app);
+    }
+    gtk_widget_destroy(dialog);
+}
+
+static void on_english_reset(GtkButton *b, gpointer data) {
+    (void)b;
+    PrefsApp *app = (PrefsApp *)data;
+    if (!custom_english_can_reset(app)) return;
+    free(app->custom_en_text);
+    app->custom_en_text = NULL;
+    app->custom_en_words = 0;
+    app->custom_en_cands = 0;
+    app->custom_en_has_file = 0;
+    app->custom_en_dirty = 1;
+    set_english_error(app, "");
+    refresh_english_status(app);
+    mark_dirty(app);
+}
+
 static void clear_snip_item_rows(PrefsApp *app) {
     if (!app->snip_items) return;
     gtk_list_store_clear(GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(app->snip_items))));
@@ -3959,6 +4202,31 @@ static GtkWidget *build_general(PrefsApp *app) {
     gtk_label_set_line_wrap(GTK_LABEL(app->assoc_error), TRUE);
     gtk_widget_set_halign(app->assoc_error, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(mode), app->assoc_error, FALSE, FALSE, 0);
+    app->enable_english = check(prefs_t(app,
+        "打英文單字直出粵語／繁體翻譯候選（如 but → 但係、forget → 唔記得、lift → 𨋢）",
+        "打英文单词直出粤语／繁体翻译候选（如 but → 但係、forget → 唔記得、lift → 𨋢）",
+        "English-to-Cantonese/Traditional translation candidates (e.g. but → 但係, forget → 唔記得, lift → 𨋢)"), app);
+    g_signal_connect(app->enable_english, "toggled", G_CALLBACK(on_general_english), app);
+    gtk_box_pack_start(GTK_BOX(mode), app->enable_english, FALSE, FALSE, 0);
+    GtkWidget *en_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_pack_start(GTK_BOX(en_row), gtk_label_new(prefs_t(app, "自訂英譯詞表：", "自定义英译词表：", "Custom EN Table:")), FALSE, FALSE, 0);
+    app->en_imp = gtk_button_new_with_label(prefs_t(app, "匯入詞表...", "导入词表...", "Import..."));
+    app->en_rst = gtk_button_new_with_label(prefs_t(app, "重設", "重置", "Reset"));
+    app->en_status = gtk_label_new("");
+    gtk_label_set_line_wrap(GTK_LABEL(app->en_status), TRUE);
+    gtk_label_set_lines(GTK_LABEL(app->en_status), 2);
+    gtk_label_set_ellipsize(GTK_LABEL(app->en_status), PANGO_ELLIPSIZE_END);
+    gtk_widget_set_opacity(app->en_status, 0.55);
+    g_signal_connect(app->en_imp, "clicked", G_CALLBACK(on_english_import), app);
+    g_signal_connect(app->en_rst, "clicked", G_CALLBACK(on_english_reset), app);
+    gtk_box_pack_start(GTK_BOX(en_row), app->en_imp, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(en_row), app->en_rst, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(en_row), app->en_status, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(mode), en_row, FALSE, FALSE, 0);
+    app->en_error = gtk_label_new("");
+    gtk_label_set_line_wrap(GTK_LABEL(app->en_error), TRUE);
+    gtk_widget_set_halign(app->en_error, GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(mode), app->en_error, FALSE, FALSE, 0);
     GtkWidget *rev_grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(rev_grid), 8);
     gtk_grid_set_column_spacing(GTK_GRID(rev_grid), 10);
@@ -4253,6 +4521,29 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(sx), app->sx_assoc_error, FALSE, FALSE, 0);
     app->sx_frame = group_box(prefs_t(app, "速成三代", "速成三代", "Quick 3"), sx);
     gtk_box_pack_start(GTK_BOX(box), app->sx_frame, FALSE, FALSE, 0);
+    GtkWidget *bm_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 7);
+    app->blended_cj_gen = combo(app);
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->blended_cj_gen), "3", prefs_t(app, "第三代（經典標準，預設）", "第三代（经典标准，默认）", "3rd Generation (Classic, Default)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->blended_cj_gen), "5", prefs_t(app, "第五代（香港標準）", "第五代（香港标准）", "5th Generation (Hong Kong)"));
+    GtkWidget *bm_gen_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_pack_start(GTK_BOX(bm_gen_row), gtk_label_new(prefs_t(app, "混合輸入倉頡碼表世代：", "混合输入仓颉码表世代：", "Mixed Mode Cangjie Generation:")), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(bm_gen_row), app->blended_cj_gen, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(bm_box), bm_gen_row, FALSE, FALSE, 0);
+    app->cj_enable_english = check(prefs_t(app,
+        "打英文單字直出粵語／繁體翻譯候選（如 but → 但係、forget → 唔記得、lift → 𨋢）",
+        "打英文单词直出粤语／繁体翻译候选（如 but → 但係、forget → 唔記得、lift → 𨋢）",
+        "English-to-Cantonese/Traditional translation candidates (e.g. but → 但係, forget → 唔記得, lift → 𨋢)"), app);
+    g_signal_connect(app->cj_enable_english, "toggled", G_CALLBACK(on_cj_english), app);
+    gtk_box_pack_start(GTK_BOX(bm_box), app->cj_enable_english, FALSE, FALSE, 0);
+    GtkWidget *bm_note = gtk_label_new(prefs_t(app,
+        "「混合輸入」同時提供倉頡、粵語（沿用智慧粵語拼音方案）與英譯候選，按 Enter 可直接送出英文原文；上方開關亦可讓倉頡、速成、五筆畫、智慧粵語及漢語拼音共用英譯候選。",
+        "「混合输入」同时提供仓颉、粤语（沿用智慧粤语拼音方案）与英译候选，按 Enter 可直接送出英文原文；上方开关亦可让仓颉、速成、五笔画、智慧粤语及汉语拼音共用英译候选。",
+        "Mixed mode combines Cangjie, Cantonese (following your Smart Cantonese scheme), and English translation simultaneously (press Enter for raw English). The toggle above also enables English translation across Cangjie, Quick, 5-Stroke, Smart Cantonese, and Hanyu Pinyin."));
+    gtk_label_set_line_wrap(GTK_LABEL(bm_note), TRUE);
+    gtk_widget_set_halign(bm_note, GTK_ALIGN_START);
+    gtk_widget_set_opacity(bm_note, 0.55);
+    gtk_box_pack_start(GTK_BOX(bm_box), bm_note, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), group_box(prefs_t(app, "混合輸入（倉頡＋粵語＋英譯）", "混合输入（仓颉＋粤语＋英译）", "Mixed (Cangjie + Cantonese + EN)"), bm_box), FALSE, FALSE, 0);
     return scrolled(box);
 }
 
@@ -5466,9 +5757,9 @@ static GtkWidget *build_about(PrefsApp *app) {
 
     GtkWidget *notice_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     GtkWidget *notice_note = gtk_label_new(prefs_t(app,
-        "包含 OpenVanilla、McBopomofo、OpenFormosa、YuetYam、Rime Cantonese、OpenCC、Unicode Unihan、NewYale 及鬆馳耶魯 (RelaxHK，Keith Li 基於耶魯個人修訂的 .cin) 授權聲明。",
-        "包含 OpenVanilla、McBopomofo、OpenFormosa、YuetYam、Rime Cantonese、OpenCC、Unicode Unihan、NewYale 及松驰耶鲁 (RelaxHK，Keith Li 基于耶鲁个人修订的 .cin) 授权声明。",
-        "Includes mandatory attributions for OpenVanilla, McBopomofo, OpenFormosa, YuetYam, Rime Cantonese, OpenCC, Unicode Unihan, NewYale, and RelaxHK (Keith Li's personal Yale-derived Cantonese .cin)."));
+        "包含 OpenVanilla、McBopomofo、OpenFormosa、YuetYam、Rime Cantonese、OpenCC、Unicode Unihan、NewYale、混合輸入英譯詞庫及鬆馳耶魯 (RelaxHK，Keith Li 基於耶魯個人修訂的 .cin) 授權聲明。",
+        "包含 OpenVanilla、McBopomofo、OpenFormosa、YuetYam、Rime Cantonese、OpenCC、Unicode Unihan、NewYale、混合输入英译词库及松驰耶鲁 (RelaxHK，Keith Li 基于耶鲁个人修订的 .cin) 授权声明。",
+        "Includes mandatory attributions for OpenVanilla, McBopomofo, OpenFormosa, YuetYam, Rime Cantonese, OpenCC, Unicode Unihan, NewYale, built-in Mixed English translation lexicon, and RelaxHK (Keith Li's personal Yale-derived Cantonese .cin)."));
     gtk_label_set_line_wrap(GTK_LABEL(notice_note), TRUE);
     gtk_widget_set_halign(notice_note, GTK_ALIGN_START);
     gtk_widget_set_hexpand(notice_note, TRUE);
@@ -5587,6 +5878,7 @@ static void reload_prefs_if_clean(PrefsApp *app) {
     load_all(app);
     load_cj_pane(app);
     refresh_assoc_status(app);
+    refresh_english_status(app);
     refresh_snips(app);
     remember_plist_mtime(app);
     app->ignore_watch = 0;
@@ -5831,6 +6123,8 @@ static void dump_prefs_im_name(const char *lang, const char *id, const char *fal
             name = dump_pick(lang, "速成五代（香港）", "速成五代（香港）", "Quick 5 (HK)");
         } else if (!strcmp(id, "Generic-cj5-hk-cin")) {
             name = dump_pick(lang, "倉頡五代（香港）", "仓颉五代（香港）", "Cangjie 5 (HK)");
+        } else if (!strcmp(id, "BlendedMixed")) {
+            name = dump_pick(lang, "混合輸入（倉頡＋粵語＋英譯）", "混合输入（仓颉＋粤语＋英译）", "Mixed (Cangjie + Cantonese + EN)");
         } else if (!strcmp(id, "Generic-stroke5-cin")) {
             name = dump_pick(lang, "五筆畫", "五笔画", "5-Stroke");
         } else if (!strcmp(id, "HanyuPinyin")) {
@@ -6137,6 +6431,7 @@ int main(int argc, char **argv) {
         gtk_main();
     }
     free(app.custom_assoc_text);
+    free(app.custom_en_text);
     snip_clear_all(&app);
     free(app.mods);
     free(app.mod_checks);

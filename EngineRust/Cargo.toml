@@ -5,6 +5,7 @@ authors = ["Keith Li <https://keithli.com>"]
 edition = "2021"
 license = "MIT"
 description = "Memory-safe 2026 Rust linguistic engine for KeyKey (Ubuntu IBus IME)"
+autobins = false
 
 [lib]
 name = "keykey_engine"

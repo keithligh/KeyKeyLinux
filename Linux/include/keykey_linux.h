@@ -32,6 +32,8 @@ typedef struct {
     char *selection_keys;
     char *tool_tip_text;
     char *candidate_header;
+    char **candidate_annotations;
+    uint32_t candidate_annotation_count;
     int candidate_in_control;
     uint32_t reading_start_utf16;
     uint32_t reading_length_utf16;
@@ -208,6 +210,9 @@ int  kk_linux_exclusion_remove(KkLinuxSession *sess, const char *phrase, const c
 int  kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
                                  char **normalized, int *heads, int *tails,
                                  char *err, size_t err_len);
+int  kk_linux_parse_custom_english(const unsigned char *bytes, size_t n,
+                                   char **normalized, int *words, int *cands,
+                                   char *err, size_t err_len);
 
 #ifdef __cplusplus
 }

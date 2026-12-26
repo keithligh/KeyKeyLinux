@@ -13,6 +13,7 @@ has() { grep -q -- "$1" <<< "$2"; }
 
 ims="$("$CLI" --list-ims)"
 has $'SmartCantonese\t智慧粵語' "$ims" || fail "SmartCantonese zh-HK name mismatch: $ims"
+has $'BlendedMixed\t混合輸入（倉頡＋粵語＋英譯）' "$ims" || fail "BlendedMixed zh-HK name mismatch: $ims"
 has $'SmartMandarin\t好打注音' "$ims" || fail "SmartMandarin runtime name mismatch: $ims"
 has $'Generic-Relaxhk-cin\t鬆馳耶魯' "$ims" || fail "RelaxHK zh-HK name mismatch: $ims"
 has $'Generic-NewYale-cin\t新耶魯' "$ims" || fail "NewYale zh-HK name mismatch: $ims"
@@ -29,7 +30,9 @@ en_ims="$(KEYKEY_USER_DIR="$en_dir" "$CLI" --user-dir "$en_dir" --list-ims)"
 has $'Generic-Relaxhk-cin\tRelaxHK' "$en_ims" || fail "RelaxHK English runtime name mismatch: $en_ims"
 has $'Generic-NewYale-cin\tNewYale' "$en_ims" || fail "NewYale English runtime name mismatch: $en_ims"
 has $'SmartCantonese\tSmart Cantonese' "$en_ims" || fail "SmartCantonese English name mismatch: $en_ims"
+has $'BlendedMixed\tMixed (Cangjie + Cantonese + EN)' "$en_ims" || fail "BlendedMixed English name mismatch: $en_ims"
 en_ux="$(KEYKEY_USER_DIR="$en_dir" "$ROOT_DIR/build/keykey-preferences" --dump-ux)"
+has "^im.BlendedMixed=Mixed (Cangjie + Cantonese + EN)$" "$en_ux" || fail "English Preferences BlendedMixed name mismatch: $en_ux"
 has "^tab.3=Cangjie/Quick$" "$en_ux" || fail "English Preferences Cangjie tab is not Cangjie/Quick: $en_ux"
 rm -rf "$en_dir"
 
@@ -44,6 +47,17 @@ has "committed=我" "$out" || fail "RelaxHK ngo1 did not commit 我: $out"
 
 out="$("$CLI" --im Generic-cj5-hk-cin --keys "a 1")"
 has "committed=日" "$out" || fail "Cangjie 5 a did not commit 日: $out"
+
+out="$("$CLI" --im BlendedMixed --keys "tlw")"
+has "candidates=苖|" "$out" || fail "BlendedMixed tlw did not rank Cangjie 3 exact match 苖 first: $out"
+has "銅鑼灣" "$out" || fail "BlendedMixed tlw did not include 銅鑼灣: $out"
+has "annotations=tlw · 倉|" "$out" || fail "BlendedMixed tlw did not emit Cangjie annotation: $out"
+
+out="$("$CLI" --im BlendedMixed --keys "but")"
+has "但係" "$out" || fail "BlendedMixed but did not include 但係: $out"
+
+out="$("$CLI" --im BlendedMixed --keys $'meeting\n')"
+has "committed=meeting" "$out" || fail "BlendedMixed meeting+Enter did not commit meeting: $out"
 
 out="$("$CLI" --im Generic-NewYale-cin --keys "m1")"
 has "committed=唔" "$out" || fail "NewYale m1 did not commit 唔: $out"
@@ -118,6 +132,7 @@ grep -q 'loaded_primary' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferenc
 grep -q 'plist_monitor' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences does not watch live input-method changes"
 grep -q 'poll_prefs_plist' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences does not poll the shared plist for live input-method changes"
 grep -q 'g_file_monitor_directory' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences watches the plist inode instead of the user-data directory"
+grep -q 'strcmp(target, "BlendedMixed")' "$ROOT_DIR/Linux/src/keykey_ui.c" || fail "Gear menu reverse-lookup loop does not exclude BlendedMixed"
 sync_dir="$(mktemp -d /tmp/keykey-sync-XXXX)"
 sync_err="$(mktemp /tmp/keykey-sync-err-XXXX)"
 if [ -n "${DISPLAY:-}" ]; then
@@ -229,6 +244,19 @@ PY
 assoc_utf16_err="$("$CLI" --parse-assoc "$assoc_utf16_nul" 2>&1 || true)"
 has "Binary NUL code unit detected in UTF-16LE file." "$assoc_utf16_err" || fail "UTF-16LE NUL associated-phrase file did not use the KeyKey error text"
 rm -f "$assoc_utf16_nul"
+
+en_ok="$(mktemp /tmp/keykey-en-ok-XXXX)"
+en_bad="$(mktemp /tmp/keykey-en-bad-XXXX)"
+printf 'lift\t𨋢,電梯\nbut=但係,不過\n' > "$en_ok"
+printf '123\t無效\n' > "$en_bad"
+en_ok_out="$("$CLI" --parse-english "$en_ok")"
+has "words=2 cands=4" "$en_ok_out" || fail "custom English translation parser rejected a valid table: $en_ok_out"
+if "$CLI" --parse-english "$en_bad" >/dev/null 2>&1; then
+  fail "custom English translation parser accepted a non-ASCII-letter key"
+fi
+en_bad_err="$("$CLI" --parse-english "$en_bad" 2>&1 || true)"
+has "English key must contain only ASCII letters A-Z." "$en_bad_err" || fail "invalid English key did not use expected error text: $en_bad_err"
+rm -f "$en_ok" "$en_bad"
 
 parity_out="$("$CLI" --parity-selftest)"
 has "parity-selftest OK" "$parity_out" || fail "KeyKey Shift/associated/cycle/evaluator checks failed"

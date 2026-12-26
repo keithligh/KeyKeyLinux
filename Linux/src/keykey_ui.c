@@ -94,6 +94,7 @@ struct KkUiHost {
     int cat_count;
     char cand_header[256];
     char (*cand_text)[160];
+    char (*cand_ann)[96];
     char *cand_keys;
     int cand_count;
     int cand_cap;
@@ -251,6 +252,33 @@ static int candidate_header_font(int font) {
     if (header < 11) header = 11;
     if (header > 28) header = 28;
     return header;
+}
+
+static int candidate_annotation_font(int font) {
+    int ann = (int)lround((double)font * 0.72);
+    if (ann < 10) ann = 10;
+    if (ann > 22) ann = 22;
+    return ann;
+}
+
+static void format_candidate_annotation(const char *raw, int horizontal, char *out, size_t out_len) {
+    if (!out || out_len == 0) return;
+    out[0] = 0;
+    if (!raw || !raw[0]) return;
+    if (!horizontal) {
+        snprintf(out, out_len, "%s", raw);
+        return;
+    }
+    const char *sep = " \xC2\xB7 ";
+    const char *tag = raw;
+    const char *p = raw;
+    while ((p = strstr(p, sep)) != NULL) {
+        tag = p + strlen(sep);
+        p = tag;
+    }
+    if (!strcmp(tag, "英譯")) snprintf(out, out_len, "譯");
+    else if (!strcmp(tag, "英译")) snprintf(out, out_len, "译");
+    else snprintf(out, out_len, "%s", tag);
 }
 
 void kk_draw_appearance_preview(cairo_t *cr, const KkAppearance *appearance, int width, int height) {
@@ -926,6 +954,7 @@ static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_
     for (int i = 0; i < rev_n; i++) {
         char key[160];
         const char *target = rev_ims[i].identifier;
+        if (!strcmp(target, "BlendedMixed")) continue;
         if (!strcmp(target, "SmartCantonese")) target = "Generic-NewYale-cin";
         else if (!strcmp(target, "HanyuPinyin")) target = "Mandarin-bpmf-cin-HanyuPinyin";
         else if (!strcmp(target, "SmartMandarin") || !strcmp(target, "TraditionalMandarin")) target = "Mandarin-bpmf-cin";
@@ -1165,10 +1194,11 @@ static gboolean on_bar_release(GtkWidget *widget, GdkEventButton *event, gpointe
 
 static void layout_candidates(KkUiHost *ui, int *out_w, int *out_h) {
     int font = clamp_candidate_font(ui->appearance.candidate_font_size);
-    char font_desc[32], key_desc[32], header_desc[32];
+    char font_desc[32], key_desc[32], header_desc[32], ann_desc[32];
     snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
     snprintf(key_desc, sizeof(key_desc), "Monospace Semibold %d", candidate_key_font(font));
     snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", candidate_header_font(font));
+    snprintf(ann_desc, sizeof(ann_desc), "Sans %d", candidate_annotation_font(font));
     int pad = 8;
     int line_h = font + 10;
     {
@@ -1188,12 +1218,14 @@ static void layout_candidates(KkUiHost *ui, int *out_w, int *out_h) {
     if (horizontal) {
         int x = pad;
         for (int i = 0; i < ui->cand_count; i++) {
-            char key[16];
+            char key[16], ann[96];
             candidate_key_label(ui, i, key, sizeof(key));
-            int kw = 0, kh = 0, cw = 0, ch = 0;
+            format_candidate_annotation(ui->cand_ann ? ui->cand_ann[i] : "", 1, ann, sizeof(ann));
+            int kw = 0, kh = 0, cw = 0, ch = 0, aw = 0, ah = 0;
             measure_text(key, key_desc, &kw, &kh);
             measure_text(ui->cand_text[i], font_desc, &cw, &ch);
-            int w = kw + cw + 20;
+            if (ann[0]) measure_text(ann, ann_desc, &aw, &ah);
+            int w = kw + cw + (ann[0] ? (aw + 6) : 0) + 20;
             ui->cand_rects[i] = (Rect){x, y, w, line_h};
             x += w + 4;
         }
@@ -1209,12 +1241,14 @@ static void layout_candidates(KkUiHost *ui, int *out_w, int *out_h) {
     } else {
         int max_w = header_w > 140 ? header_w : 140;
         for (int i = 0; i < ui->cand_count; i++) {
-            char key[16];
+            char key[16], ann[96];
             candidate_key_label(ui, i, key, sizeof(key));
-            int kw = 0, kh = 0, cw = 0, ch = 0;
+            format_candidate_annotation(ui->cand_ann ? ui->cand_ann[i] : "", 0, ann, sizeof(ann));
+            int kw = 0, kh = 0, cw = 0, ch = 0, aw = 0, ah = 0;
             measure_text(key, key_desc, &kw, &kh);
             measure_text(ui->cand_text[i], font_desc, &cw, &ch);
-            int row = kw + cw + 34 + pad * 2;
+            if (ann[0]) measure_text(ann, ann_desc, &aw, &ah);
+            int row = kw + cw + (ann[0] ? (aw + 14) : 0) + 34 + pad * 2;
             if (row > max_w) max_w = row;
         }
         for (int i = 0; i < ui->cand_count; i++) {
@@ -1245,10 +1279,12 @@ static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     cairo_set_line_width(cr, 1);
     cairo_stroke(cr);
     int font = clamp_candidate_font(ui->appearance.candidate_font_size);
-    char font_desc[32], key_desc[32], header_desc[32];
+    int horizontal = ui->cand_horizontal || ui->appearance.horizontal_candidate_panel;
+    char font_desc[32], key_desc[32], header_desc[32], ann_desc[32];
     snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
     snprintf(key_desc, sizeof(key_desc), "Monospace Semibold %d", candidate_key_font(font));
     snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", candidate_header_font(font));
+    snprintf(ann_desc, sizeof(ann_desc), "Sans %d", candidate_annotation_font(font));
     if (ui->cand_header[0]) {
         int hh = 0, hw = 0;
         measure_text(ui->cand_header, header_desc, &hw, &hh);
@@ -1266,19 +1302,33 @@ static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
             set_rgba(cr, ui->cand_locked ? pal.hi : pal.live);
             cairo_fill(cr);
         }
-        char key[16];
+        char key[16], ann[96];
         candidate_key_label(ui, i, key, sizeof(key));
+        format_candidate_annotation(ui->cand_ann ? ui->cand_ann[i] : "", horizontal, ann, sizeof(ann));
         int kw = 0, kh = 0, cw = 0, ch = 0;
         measure_text(key, key_desc, &kw, &kh);
         measure_text(ui->cand_text[i], font_desc, &cw, &ch);
         Rgba text = (highlighted && ui->cand_locked) ? pal.hi_fg : pal.fg;
         Rgba keyc = (highlighted && ui->cand_locked) ? pal.hi_fg : pal.secondary;
-        if (highlighted && ui->cand_locked) keyc.a = 0.85;
+        Rgba annc = (highlighted && ui->cand_locked) ? pal.hi_fg : pal.secondary;
+        if (highlighted && ui->cand_locked) {
+            keyc.a = 0.85;
+            annc.a = 0.78;
+        }
         if (!(highlighted && ui->cand_locked) && !strcmp(key, "·")) {
             keyc.a = 0.6;
         }
+        double cand_x = r.x + 8 + kw + 6;
         draw_text(cr, key, key_desc, keyc, r.x + 8, r.y + (r.h - kh) * 0.5);
-        draw_text(cr, ui->cand_text[i], font_desc, text, r.x + 8 + kw + 6, r.y + (r.h - ch) * 0.5);
+        draw_text(cr, ui->cand_text[i], font_desc, text, cand_x, r.y + (r.h - ch) * 0.5);
+        if (ann[0]) {
+            int aw = 0, ah = 0;
+            measure_text(ann, ann_desc, &aw, &ah);
+            double ann_x = horizontal
+                ? (cand_x + cw + 5)
+                : ((r.x + r.w - 8 - aw) > (cand_x + cw + 8) ? (r.x + r.w - 8 - aw) : (cand_x + cw + 8));
+            draw_text(cr, ann, ann_desc, annc, ann_x, r.y + (r.h - ah) * 0.5);
+        }
     }
     if (ui->cand_pages > 1) {
         char page[32];
@@ -1318,13 +1368,16 @@ static int ensure_candidate_cap(KkUiHost *ui, int need) {
     int next = ui->cand_cap ? ui->cand_cap * 2 : 16;
     while (next < need) next *= 2;
     char (*text)[160] = (char (*)[160])realloc(ui->cand_text, (size_t)next * sizeof(*text));
+    char (*ann)[96] = (char (*)[96])realloc(ui->cand_ann, (size_t)next * sizeof(*ann));
     Rect *rects = (Rect *)realloc(ui->cand_rects, (size_t)next * sizeof(Rect));
-    if (!text || !rects) {
+    if (!text || !ann || !rects) {
         if (text) ui->cand_text = text;
+        if (ann) ui->cand_ann = ann;
         if (rects) ui->cand_rects = rects;
         return 0;
     }
     ui->cand_text = text;
+    ui->cand_ann = ann;
     ui->cand_rects = rects;
     ui->cand_cap = next;
     return 1;
@@ -1352,6 +1405,11 @@ static void store_candidates(KkUiHost *ui, const KkSnapshot *snap) {
     for (int i = 0; i < ui->cand_count; i++) {
         snprintf(ui->cand_text[i], sizeof(ui->cand_text[i]), "%s",
                  snap->candidates && snap->candidates[i] ? snap->candidates[i] : "");
+        const char *a = (snap->candidate_annotations && (uint32_t)i < snap->candidate_annotation_count &&
+                         snap->candidate_annotations[i])
+            ? snap->candidate_annotations[i]
+            : "";
+        snprintf(ui->cand_ann[i], sizeof(ui->cand_ann[i]), "%s", a);
     }
     int w = 120, h = 40;
     layout_candidates(ui, &w, &h);
@@ -1881,6 +1939,7 @@ void kk_ui_destroy(KkUiHost *ui) {
     kk_linux_symbol_categories_free(ui->cats, ui->cat_count);
     free(ui->symbol_rects);
     free(ui->cand_text);
+    free(ui->cand_ann);
     free(ui->cand_rects);
     free(ui->cand_keys);
     gtk_widget_destroy(ui->bar);

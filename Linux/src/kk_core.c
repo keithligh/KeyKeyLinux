@@ -129,6 +129,12 @@ void kk_snapshot_free(KkSnapshot *snap) {
         }
         free(snap->candidates);
     }
+    if (snap->candidate_annotations) {
+        for (uint32_t i = 0; i < snap->candidate_annotation_count; i++) {
+            free(snap->candidate_annotations[i]);
+        }
+        free(snap->candidate_annotations);
+    }
     memset(snap, 0, sizeof(*snap));
 }
 
@@ -243,6 +249,22 @@ int kk_snapshot_decode(KkBytes bytes, KkSnapshot *out) {
     out->candidate_in_control = b != 0;
     free(out->candidate_header);
     out->candidate_header = wire_str(&w);
+    {
+        uint32_t ann_count = 0;
+        if (wire_u32(&w, &ann_count)) {
+            out->candidate_annotation_count = ann_count;
+            if (ann_count > 0) {
+                out->candidate_annotations = (char **)calloc(ann_count, sizeof(char *));
+                if (out->candidate_annotations) {
+                    for (uint32_t i = 0; i < ann_count; i++) {
+                        out->candidate_annotations[i] = wire_str(&w);
+                    }
+                } else {
+                    out->candidate_annotation_count = 0;
+                }
+            }
+        }
+    }
 done:
     kk_bytes_free(bytes);
     return 1;
@@ -1121,6 +1143,7 @@ void kk_linux_im_badge(const char *identifier, const char *localized_name, char 
     if (!strcmp(id, "SmartCantonese")) badge = "粵";
     else if (!strcmp(id, "Generic-Relaxhk-cin")) badge = "鬆";
     else if (!strcmp(id, "Generic-NewYale-cin")) badge = "耶";
+    else if (!strcmp(id, "BlendedMixed")) badge = "混";
     else if (strcasestr(id, "simplex")) badge = "速";
     else if (strcasestr(id, "stroke5")) badge = "筆";
     else if (!strcmp(id, "HanyuPinyin")) badge = "拼";
@@ -1130,6 +1153,7 @@ void kk_linux_im_badge(const char *identifier, const char *localized_name, char 
         if (!strcmp(name, "智慧粵語") || !strcmp(name, "智慧粤语") || !strcmp(name, "Smart Cantonese")) badge = "粵";
         else if (strstr(name, "鬆馳") || strstr(name, "松驰") || strcasestr(name, "RelaxHK")) badge = "鬆";
         else if (strstr(name, "新耶魯") || strstr(name, "新耶鲁") || strcasestr(name, "NewYale")) badge = "耶";
+        else if (strstr(name, "混合") || strcasestr(name, "Mixed")) badge = "混";
         else if (strstr(name, "速成") || strcasestr(name, "Quick")) badge = "速";
         else if (strstr(name, "五筆畫") || strstr(name, "五笔画") || strcasestr(name, "5-Stroke")) badge = "筆";
         else if (!strcmp(name, "漢語拼音") || !strcmp(name, "汉语拼音") || strcasestr(name, "Hanyu Pinyin")) badge = "拼";
@@ -1197,6 +1221,8 @@ void kk_linux_localize_im_name(const char *identifier, const char *fallback, con
             name = pick_ui_lang(ui_lang, "速成五代（香港）", "速成五代（香港）", "Quick 5 (HK)");
         } else if (!strcmp(identifier, "Generic-cj5-hk-cin")) {
             name = pick_ui_lang(ui_lang, "倉頡五代（香港）", "仓颉五代（香港）", "Cangjie 5 (HK)");
+        } else if (!strcmp(identifier, "BlendedMixed")) {
+            name = pick_ui_lang(ui_lang, "混合輸入（倉頡＋粵語＋英譯）", "混合输入（仓颉＋粤语＋英译）", "Mixed (Cangjie + Cantonese + EN)");
         } else if (!strcmp(identifier, "Generic-stroke5-cin")) {
             name = pick_ui_lang(ui_lang, "五筆畫", "五笔画", "5-Stroke");
         } else if (!strcmp(identifier, "HanyuPinyin")) {

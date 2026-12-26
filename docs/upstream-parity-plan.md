@@ -14,6 +14,8 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | NewYale table (`新耶魯`, `耶`) | yes | present, engine |
 | Quick 5 HK / Cangjie 5 HK (`速` / `倉`) | yes | present, engine |
 | Quick 3 / Cangjie 3 | yes | present, engine |
+| Mixed (`BlendedMixed`, `混合輸入（倉頡＋粵語＋英譯）`, badge `混`) | yes | present: combines exact Cangjie `#1` (CJ3 default / CJ5 HK selectable), Cangjie prefix completions, active Smart Cantonese + `@CI:` acronyms (`tlw` → `苖` + `銅鑼灣`), offline `@E:` English-to-Cantonese/Traditional translations (`but` → `但係`, `sometimes` → `有時`), right-aligned candidate annotations, and `Enter` literal English commit |
+| Global English translation (`EnableEnglishTranslation`) & `CustomEnglishTranslation.txt` | yes | present: opt-in across all Latin-key IMEs (excluding Bopomofo), plus staged import/reset and hot-reload override |
 | 5-Stroke (`筆`): `hspnz`, `wsadz`, `jklui`, G6 numpad, UIOJKL | yes | present |
 | Hanyu Pinyin (`漢語拼音`, badge `拼`) | yes | present: orthodox full-syllable input, `v` for `ü`, Tab tone cycle, HK education glyphs |
 | Smart Phonetic / Traditional Phonetic (`注`) | yes | present: Smart Phonetic `su3` + Space commits `你`; Traditional Phonetic `su3` + Enter commits `你` |
@@ -50,7 +52,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | Window | Shared KeyKey | Ubuntu Linux |
 | :--- | :--- | :--- |
 | Floating bar | IM name, 中/英, 半/全, 繁/簡, symbols, keyboard, gear menu, drag, saved `FloatingBarPosX/Y`, hide 中/英 when Caps Lock drives mode, mini mode shows the method badge and keeps 半/全 | present |
-| Candidate panel | vertical/horizontal, header preedit, paging, click select, `⇧1`–`⇧9`, `␣`, OneKey masked `·` keys, locked vs live highlight, clamp to monitor, candidate font 11–32 with key font 10–28 and header font 11–28 | present: Cairo-drawn panel walks UTF-8 selection keys and draws every candidate on the current page, including pages longer than 32 |
+| Candidate panel | vertical/horizontal, header preedit, paging, click select, `⇧1`–`⇧9`, `␣`, OneKey masked `·` keys, locked vs live highlight, clamp to monitor, candidate font 11–32 with key font 10–28 and header font 11–28, right-aligned source/radical annotations | present: Cairo-drawn panel walks UTF-8 selection keys, draws muted right-aligned annotations (vertical full `<key> · 倉 / 粵 / 英譯 / EN`; horizontal compact `倉 / 粵 / 譯 / EN`), and draws every candidate on the current page, including pages longer than 32 |
 | Inline preedit | single underline, double underline for highlight and reading ranges; highlight uses the same candidate highlight color, including Classic purple and a custom highlight | present |
 | Floating input buffer | used when `ShouldUseFloatingInputBuffer`; font `max(13, min(32, candidateFontSize))` | present: drawn text, underline, and caret |
 | Reverse-lookup tooltip | 10 s, dismiss on next key or click; font `max(12, min(22, candidateFontSize - 1))` | present: floating-bar 中/英, 半/全, and 繁/簡 clicks keep the tooltip |
@@ -62,9 +64,9 @@ Status values: `present`, `partial`, `missing`, `platform`.
 ## 4. Preferences: nine tabs
 
 ### General
-Enabled modules, primary IM, initial mode, UI language (`zh-HK` / `zh-CN` / `en`), OpenCC simplified output, associated phrases, associated-phrase mode (`Cantonese` / `Written`), custom associated-phrase import/reset with 4 MiB parser and head/tail counts, reverse lookup including custom `.cin`, Shift/Caps/Ctrl+\, Traditional/Simplified shortcut, repeat-last shortcut, One-Key `` ` ``.
+Enabled modules, primary IM, initial mode, UI language (`zh-HK` / `zh-CN` / `en`), OpenCC simplified output, associated phrases, associated-phrase mode (`Cantonese` / `Written`), custom associated-phrase import/reset with 4 MiB parser and head/tail counts, global English-to-Cantonese/Traditional translation (`EnableEnglishTranslation`) + custom `CustomEnglishTranslation.txt` import/reset, reverse lookup including custom `.cin`, Shift/Caps/Ctrl+\, Traditional/Simplified shortcut, repeat-last shortcut, One-Key `` ` ``.
 
-Ubuntu: present. Primary IM lists only enabled methods, refuses unchecking the last method, and uses the Preferences names, including `好打注音` / `Smart Phonetic` and English table names such as `NewYale Cantonese (新耶魯)` and `RelaxHK Cantonese (鬆馳耶魯)`. Custom `.cin` names follow the UI language as soon as it changes, including `示範` / `示范` / `Demo`. Shift, Caps Lock, and `CommitRawAsciiOnShiftToggle` use the shared labels and 3-way coordination. Custom associated-phrase import has no 4096-head cap. Changing the UI language keeps module checkboxes and other drafts, marks Apply dirty, and saves on OK. A clean window reloads when the live input method changes, and Apply keeps that live method unless the user picked another one.
+Ubuntu: present. Primary IM lists only enabled methods, refuses unchecking the last method, and uses the Preferences names, including `混合輸入（倉頡＋粵語＋英譯）` / `Mixed (Cangjie + Cantonese + EN)`, `好打注音` / `Smart Phonetic`, and English table names such as `NewYale Cantonese (新耶魯)` and `RelaxHK Cantonese (鬆馳耶魯)`. Custom `.cin` names follow the UI language as soon as it changes, including `示範` / `示范` / `Demo`. Shift, Caps Lock, and `CommitRawAsciiOnShiftToggle` use the shared labels and 3-way coordination. Custom associated-phrase and custom English translation imports are staged until Apply/OK and reloaded on Cancel. Changing the UI language keeps module checkboxes and other drafts, marks Apply dirty, and saves on OK. A clean window reloads when the live input method changes, and Apply keeps that live method unless the user picked another one.
 
 ### Cantonese
 Scheme order with Jyutping last, extra fuzzy lazy sounds, initial abbreviations, mixed abbreviations, numeric tones, space behavior, selection keys, buffer size, punctuation style, dynamic frequency, Esc clears, Shift uppercase, move cursor after selection.
@@ -77,9 +79,9 @@ Hanyu Pinyin selection keys, punctuation, character set defaulting to all Unicod
 Ubuntu: present. The tab title is `拼音／注音` / `Pinyin / Phonetic`.
 
 ### Cangjie / Quick
-Generation 3 vs 5, commit at max, dynamic frequency, compose while typing, clear on error, wildcards, Shift uppercase, punctuation, character set, Quick space-as-first. Compose-while-typing and clear-on-error stay independent.
+Generation 3 vs 5, commit at max, dynamic frequency, compose while typing, clear on error, wildcards, Shift uppercase, punctuation, character set, Quick space-as-first, plus Mixed mode (`BlendedMixed`) Cangjie generation (`3`/`5`) and synchronized global English translation toggle.
 
-Ubuntu: present. Generation uses a joined segmented control. The wildcard toggle follows `MatchZeroOrMoreChar`. Generation defaults to 3 unless the primary method is Cangjie 5 or Quick 5 HK. Cangjie dynamic frequency defaults off when the plist key is missing. Switching generation, Generic table, or the Cangjie/Generic tabs keeps unstaged edits until Apply or Cancel. Cangjie/Quick edits stay in sync with the same table on the Generic tab.
+Ubuntu: present. Generation uses a joined segmented control. The wildcard toggle follows `MatchZeroOrMoreChar`. Generation defaults to 3 unless the primary method is Cangjie 5 or Quick 5 HK. Cangjie dynamic frequency defaults off when the plist key is missing. Switching generation, Generic table, or the Cangjie/Generic tabs keeps unstaged edits until Apply or Cancel. Cangjie/Quick edits stay in sync with the same table on the Generic tab. Mixed mode settings persist `CangjieGeneration` in `com.keykeywin.KeyKey.BlendedMixed.plist` and synchronize `EnableEnglishTranslation` with the General tab.
 
 ### Generic
 Module list, import/remove `.cin`, max radical length, punctuation, typing flags, wildcards, 5-Stroke UIOJKL and numpad.

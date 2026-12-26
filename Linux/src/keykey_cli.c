@@ -12,6 +12,7 @@ static void usage(FILE *out) {
             "Usage: keykey-cli [--data-dir DIR] [--user-dir DIR] [--im ID] --keys STRING\n"
             "       keykey-cli --list-ims\n"
             "       keykey-cli --parse-assoc FILE\n"
+            "       keykey-cli --parse-english FILE\n"
             "       keykey-cli --parity-selftest\n");
 }
 
@@ -21,6 +22,7 @@ int main(int argc, char **argv) {
     const char *im = NULL;
     const char *keys = NULL;
     const char *assoc_path = NULL;
+    const char *english_path = NULL;
     int list_ims = 0;
     int parity_selftest = 0;
 
@@ -37,6 +39,8 @@ int main(int argc, char **argv) {
             list_ims = 1;
         } else if (!strcmp(argv[i], "--parse-assoc") && i + 1 < argc) {
             assoc_path = argv[++i];
+        } else if (!strcmp(argv[i], "--parse-english") && i + 1 < argc) {
+            english_path = argv[++i];
         } else if (!strcmp(argv[i], "--parity-selftest")) {
             parity_selftest = 1;
         } else if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
@@ -70,6 +74,32 @@ int main(int argc, char **argv) {
             return 1;
         }
         printf("heads=%d tails=%d\n%s", heads, tails, normalized);
+        free(normalized);
+        return 0;
+    }
+
+    if (english_path) {
+        FILE *f = fopen(english_path, "rb");
+        if (!f) {
+            fprintf(stderr, "cannot open %s\n", english_path);
+            return 1;
+        }
+        fseek(f, 0, SEEK_END);
+        long n = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        unsigned char *buf = (unsigned char *)malloc(n > 0 ? (size_t)n : 1);
+        size_t got = (buf && n > 0) ? fread(buf, 1, (size_t)n, f) : 0;
+        fclose(f);
+        char *normalized = NULL;
+        int words = 0, cands = 0;
+        char err[256] = {0};
+        int rc = kk_linux_parse_custom_english(buf, got, &normalized, &words, &cands, err, sizeof(err));
+        free(buf);
+        if (rc != 0) {
+            fprintf(stderr, "%s\n", err);
+            return 1;
+        }
+        printf("words=%d cands=%d\n%s", words, cands, normalized);
         free(normalized);
         return 0;
     }
@@ -1094,6 +1124,236 @@ int main(int argc, char **argv) {
                 return 1;
             }
         }
+        /* v1.0.35 + v1.0.36 parity: BlendedMixed, candidate_annotations, EnableEnglishTranslation, CustomEnglishTranslation.txt, wildcard zero-match. */
+        {
+            char badge[16] = {0};
+            kk_linux_im_badge("BlendedMixed", "", badge, sizeof(badge));
+            if (strcmp(badge, "混") != 0) {
+                fprintf(stderr, "parity-selftest: BlendedMixed badge expected 混 (got %s)\n", badge);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            KkImInfo *all_ims = NULL;
+            int all_n = kk_linux_list_ims_all(&sess, 1, &all_ims);
+            int cj5_idx = -1, bm_idx = -1;
+            for (int i = 0; i < all_n; i++) {
+                if (!strcmp(all_ims[i].identifier, "Generic-cj5-hk-cin")) cj5_idx = i;
+                if (!strcmp(all_ims[i].identifier, "BlendedMixed")) bm_idx = i;
+            }
+            kk_linux_ims_free(all_ims);
+            if (cj5_idx < 0 || bm_idx != cj5_idx + 1) {
+                fprintf(stderr, "parity-selftest: BlendedMixed not immediately after Generic-cj5-hk-cin (cj5=%d bm=%d)\n", cj5_idx, bm_idx);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+
+            kk_linux_set_primary_im(&sess, "BlendedMixed");
+            kk_session_clear(sess.session);
+            kk_session_activate(sess.session, sess.runtime);
+            sess.alphanumeric = 0;
+            sess.full_width = 0;
+
+            /* tlw -> #1 苖 (Cangjie 3 exact 廿中田, tlw · 倉) + 銅鑼灣 (@CI: acronym, tlw · 粵) */
+            const char *tlw = "tlw";
+            for (const char *p = tlw; *p; p++) kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+            int has_tlw_phrase = 0;
+            for (uint32_t i = 0; i < snap.candidate_count; i++) {
+                if (snap.candidates[i] && !strcmp(snap.candidates[i], "銅鑼灣")) has_tlw_phrase = 1;
+            }
+            if (!snap.candidate_visible || snap.candidate_count < 2 ||
+                strcmp(snap.candidates[0], "苖") != 0 || !has_tlw_phrase ||
+                snap.candidate_annotation_count < 1 || !snap.candidate_annotations[0] ||
+                !strstr(snap.candidate_annotations[0], "倉")) {
+                fprintf(stderr, "parity-selftest: BlendedMixed tlw failed (c0=%s ann0=%s has_phrase=%d)\n",
+                        snap.candidate_count > 0 ? snap.candidates[0] : "",
+                        snap.candidate_annotation_count > 0 ? snap.candidate_annotations[0] : "",
+                        has_tlw_phrase);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+
+            /* dllm -> prefix Cangjie completion (dllmi · 倉 -> 蜤) + Cantonese @CI: acronyms (dllm · 粵) */
+            kk_session_clear(sess.session);
+            const char *dllm = "dllm";
+            for (const char *p = dllm; *p; p++) kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+            int has_dllm_canto = 0;
+            for (uint32_t i = 0; i < snap.candidate_annotation_count; i++) {
+                if (snap.candidate_annotations[i] && !strcmp(snap.candidate_annotations[i], "dllm · 粵")) {
+                    has_dllm_canto = 1;
+                }
+            }
+            if (!snap.candidate_visible || snap.candidate_count < 2 ||
+                strcmp(snap.candidates[0], "蜤") != 0 ||
+                snap.candidate_annotation_count < 1 || !snap.candidate_annotations[0] ||
+                strcmp(snap.candidate_annotations[0], "dllmi · 倉") != 0 ||
+                !has_dllm_canto) {
+                fprintf(stderr, "parity-selftest: BlendedMixed dllm prefix/acronym check failed (c0=%s ann0=%s has_canto=%d)\n",
+                        snap.candidate_count > 0 ? snap.candidates[0] : "",
+                        snap.candidate_annotation_count > 0 ? snap.candidate_annotations[0] : "",
+                        has_dllm_canto);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+
+            /* BlendedMixed CangjieGeneration=5 reloads cleanly */
+            {
+                KkPlist *bm = kk_linux_plist_open(&sess, "BlendedMixed");
+                kk_linux_plist_set(bm, "CangjieGeneration", "5");
+                kk_linux_plist_write(bm);
+                kk_linux_plist_close(bm);
+                kk_linux_reload(&sess);
+                kk_session_clear(sess.session);
+                kk_session_activate(sess.session, sess.runtime);
+                kk_linux_handle_key(&sess, 'a', 0, 0, &snap);
+                if (!snap.candidate_visible || snap.candidate_count < 1 || strcmp(snap.candidates[0], "日") != 0) {
+                    fprintf(stderr, "parity-selftest: BlendedMixed CangjieGeneration=5 'a' did not rank 日 first\n");
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+                bm = kk_linux_plist_open(&sess, "BlendedMixed");
+                kk_linux_plist_set(bm, "CangjieGeneration", "3");
+                kk_linux_plist_write(bm);
+                kk_linux_plist_close(bm);
+                kk_linux_reload(&sess);
+                kk_session_clear(sess.session);
+                kk_session_activate(sess.session, sess.runtime);
+            }
+
+            /* but -> 但係 (英譯) and sometimes -> 有時 */
+            kk_session_clear(sess.session);
+            const char *but = "but";
+            for (const char *p = but; *p; p++) kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+            int has_but_hk = 0, has_but_ann = 0;
+            for (uint32_t i = 0; i < snap.candidate_count; i++) {
+                if (snap.candidates[i] && !strcmp(snap.candidates[i], "但係")) {
+                    has_but_hk = 1;
+                    if (i < snap.candidate_annotation_count && snap.candidate_annotations[i] &&
+                        strstr(snap.candidate_annotations[i], "英譯")) {
+                        has_but_ann = 1;
+                    }
+                }
+            }
+            if (!has_but_hk || !has_but_ann) {
+                fprintf(stderr, "parity-selftest: BlendedMixed but missing 但係 / 英譯 annotation\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+
+            kk_session_clear(sess.session);
+            const char *sometimes = "sometimes";
+            for (const char *p = sometimes; *p; p++) kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+            int has_sometimes = 0;
+            for (uint32_t i = 0; i < snap.candidate_count; i++) {
+                if (snap.candidates[i] && !strcmp(snap.candidates[i], "有時")) has_sometimes = 1;
+            }
+            if (!has_sometimes) {
+                fprintf(stderr, "parity-selftest: BlendedMixed sometimes missing 有時\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+
+            /* meeting + Enter commits literal English */
+            kk_session_clear(sess.session);
+            const char *meeting = "meeting";
+            for (const char *p = meeting; *p; p++) kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+            kk_linux_handle_key(&sess, 0xff0d, 0, 0, &snap);
+            if (!snap.committed_text || strcmp(snap.committed_text, "meeting") != 0) {
+                fprintf(stderr, "parity-selftest: BlendedMixed meeting+Enter did not commit meeting (got %s)\n",
+                        snap.committed_text ? snap.committed_text : "");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+
+            /* v1.0.36 wildcard zero-match closes empty visible candidate state */
+            kk_session_clear(sess.session);
+            const char *wild_miss = "a*zzzzz";
+            for (const char *p = wild_miss; *p; p++) kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+            if (snap.candidate_visible) {
+                fprintf(stderr, "parity-selftest: BlendedMixed wildcard zero-match left candidates visible\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+
+            /* Global EnableEnglishTranslation across Quick 3, SmartCantonese, 5-Stroke, HanyuPinyin */
+            g = kk_linux_plist_open(&sess, NULL);
+            kk_linux_plist_set_bool(g, "EnableEnglishTranslation", 1);
+            kk_linux_plist_write(g);
+            kk_linux_plist_close(g);
+            kk_linux_reload(&sess);
+
+            kk_linux_set_primary_im(&sess, "Generic-simplex-cin");
+            kk_session_clear(sess.session);
+            kk_session_activate(sess.session, sess.runtime);
+            for (const char *p = but; *p; p++) kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+            int quick_has_but = 0;
+            for (uint32_t i = 0; i < snap.candidate_count; i++) {
+                if (snap.candidates[i] && !strcmp(snap.candidates[i], "但係")) quick_has_but = 1;
+            }
+            if (!quick_has_but) {
+                fprintf(stderr, "parity-selftest: Quick 3 EnableEnglishTranslation but missing 但係\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+
+            const char *en_ims[3] = { "SmartCantonese", "Generic-stroke5-cin", "HanyuPinyin" };
+            for (int m = 0; m < 3; m++) {
+                kk_linux_set_primary_im(&sess, en_ims[m]);
+                kk_session_clear(sess.session);
+                kk_session_activate(sess.session, sess.runtime);
+                const char *forget = "forget";
+                for (const char *p = forget; *p; p++) kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+                int has_forget = 0;
+                for (uint32_t i = 0; i < snap.candidate_count; i++) {
+                    if (snap.candidates[i] && !strcmp(snap.candidates[i], "唔記得")) has_forget = 1;
+                }
+                if (!has_forget) {
+                    fprintf(stderr, "parity-selftest: %s EnableEnglishTranslation forget missing 唔記得\n", en_ims[m]);
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+            }
+
+            /* CustomEnglishTranslation.txt hot-reload override */
+            char en_path[4200];
+            snprintf(en_path, sizeof(en_path), "%s/CustomEnglishTranslation.txt", sess.user_dir);
+            FILE *ef = fopen(en_path, "wb");
+            if (!ef) {
+                fprintf(stderr, "parity-selftest: cannot write CustomEnglishTranslation.txt\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            fputs("lift\t專屬電梯,𨋢\n", ef);
+            fclose(ef);
+            kk_linux_reload(&sess);
+            kk_linux_set_primary_im(&sess, "BlendedMixed");
+            kk_session_clear(sess.session);
+            kk_session_activate(sess.session, sess.runtime);
+            const char *lift = "lift";
+            for (const char *p = lift; *p; p++) kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+            int has_custom_en = 0;
+            for (uint32_t i = 0; i < snap.candidate_count; i++) {
+                if (snap.candidates[i] && !strcmp(snap.candidates[i], "專屬電梯")) has_custom_en = 1;
+            }
+            unlink(en_path);
+            if (!has_custom_en) {
+                fprintf(stderr, "parity-selftest: CustomEnglishTranslation.txt hot-reload did not surface 專屬電梯\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);
@@ -1147,6 +1407,16 @@ int main(int argc, char **argv) {
         printf("%s", snap.candidates[i]);
     }
     printf("\n");
+    if (snap.candidate_annotation_count > 0 && snap.candidate_annotations) {
+        printf("annotations=");
+        for (uint32_t i = 0; i < snap.candidate_annotation_count; i++) {
+            if (i) {
+                printf("|");
+            }
+            printf("%s", snap.candidate_annotations[i] ? snap.candidate_annotations[i] : "");
+        }
+        printf("\n");
+    }
     printf("handled=%d visible=%d\n", snap.handled, snap.candidate_visible);
 
     kk_snapshot_free(&snap);
