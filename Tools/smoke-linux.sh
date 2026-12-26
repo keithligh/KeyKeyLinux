@@ -80,10 +80,10 @@ has "頡" "$out" || fail "BlendedMixed grmb did not surface 頡: $out"
 has "grmbc (+金) · 倉" "$out" || fail "BlendedMixed grmb missing dynamic remaining-radical hint: $out"
 
 out="$("$CLI" --im BlendedMixed --keys $'tklau315@gmail.com\n')"
-has "committed=tklau315@gmail.com" "$out" || fail "BlendedMixed email ASCII token did not commit verbatim: $out"
+grep -Fxq -- "committed=tklau315@gmail.com" <<< "$out" || fail "BlendedMixed email ASCII token did not commit verbatim: $out"
 
 out="$("$CLI" --im BlendedMixed --keys $'www.gov.hk\n')"
-has "committed=www.gov.hk" "$out" || fail "BlendedMixed URL ASCII token did not commit verbatim: $out"
+grep -Fxq -- "committed=www.gov.hk" <<< "$out" || fail "BlendedMixed URL ASCII token did not commit verbatim: $out"
 
 out="$("$CLI" --im BlendedMixed --keys "12:30")"
 has "^committed=$" "$out" || fail "BlendedMixed 12:30 did not pass through half-width: $out"
