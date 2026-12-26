@@ -297,7 +297,7 @@ if command -v weston >/dev/null 2>&1 && command -v Xwayland >/dev/null 2>&1; the
   wl_log="$(mktemp /tmp/keykey-wl-log-XXXX)"
   pad_log="$(mktemp /tmp/keykey-pad-wl-XXXX)"
   wl_user="$(mktemp -d /tmp/keykey-wl-user-XXXX)"
-  XDG_RUNTIME_DIR="$wl_rt" weston -B headless --xwayland --socket="$wl_sock" --no-config </dev/null >"$wl_log" 2>&1 &
+  XDG_RUNTIME_DIR="$wl_rt" weston -B headless --xwayland --width=1280 --height=900 --socket="$wl_sock" --no-config </dev/null >"$wl_log" 2>&1 &
   wl_pid=$!
   wl_xdisp=""
   for _ in $(seq 1 30); do
@@ -312,6 +312,98 @@ if command -v weston >/dev/null 2>&1 && command -v Xwayland >/dev/null 2>&1; the
       KEYKEY_DATA_DIR="$ROOT_DIR" KEYKEY_USER_DIR="$wl_user" \
       timeout 2s "$PAD" </dev/null >"$pad_log" 2>&1 || true
   fi
+  ibus_e2e_ok=1
+  ibus_e2e_err=""
+  if [ -n "$wl_xdisp" ] && command -v ibus-daemon >/dev/null 2>&1 && command -v xwininfo >/dev/null 2>&1 &&
+     command -v dbus-run-session >/dev/null 2>&1 &&
+     python3 -c "import gi; gi.require_version('IBus', '1.0'); from gi.repository import IBus" >/dev/null 2>&1; then
+    wl_comp="$(mktemp -d /tmp/keykey-wl-comp-XXXX)"
+    wl_cache="$(mktemp -d /tmp/keykey-wl-cache-XXXX)"
+    wl_ibus_user="$(mktemp -d /tmp/keykey-wl-ibus-user-XXXX)"
+    wl_ibus_log="$(mktemp /tmp/keykey-wl-ibus-log-XXXX)"
+    sed "s|@LIBEXECDIR@|$ROOT_DIR/build|g" "$ROOT_DIR/Linux/data/keykey.xml.in" > "$wl_comp/keykey.xml"
+    rm -f /tmp/keykey-focus.log
+    env -u GDK_BACKEND XDG_RUNTIME_DIR="$wl_rt" WAYLAND_DISPLAY="$wl_sock" DISPLAY="$wl_xdisp" \
+      IBUS_COMPONENT_PATH="$wl_comp" XDG_CACHE_HOME="$wl_cache" \
+      KEYKEY_DATA_DIR="$ROOT_DIR" KEYKEY_USER_DIR="$wl_ibus_user" KEYKEY_DEBUG_FOCUS=1 \
+      dbus-run-session -- bash -c '
+        set -euo pipefail
+        ibus-daemon --daemonize --panel=disable --config=disable --cache=none </dev/null >/dev/null 2>&1
+        sleep 1
+        python3 - "$DISPLAY" <<'"'"'PY'"'"'
+import re, subprocess, sys
+import gi
+gi.require_version("IBus", "1.0")
+from gi.repository import IBus, GLib
+
+xdisp = sys.argv[1]
+IBus.init()
+bus = IBus.Bus()
+assert bus.is_connected(), "IBus bus not connected"
+ctx = bus.create_input_context("wayland-native-smoke")
+ctx.set_capabilities(IBus.Capabilite.PREEDIT_TEXT | IBus.Capabilite.FOCUS)
+bus.set_global_engine("keykey")
+ctx.set_engine("keykey")
+loop = GLib.MainLoop()
+committed = []
+cand_geom = []
+ctx.connect("commit-text", lambda c, t: committed.append(t.get_text()))
+
+def step1():
+    ctx.focus_in()
+    ctx.process_key_event(ord("m"), 0, 0)
+    GLib.timeout_add(250, step2)
+    return False
+
+def step2():
+    # Send cursor location asynchronously AFTER keystroke #1 to verify live popup reposition.
+    ctx.set_cursor_location(520, 340, 2, 20)
+    GLib.timeout_add(300, step3)
+    return False
+
+def step3():
+    tree = subprocess.check_output(["xwininfo", "-display", xdisp, "-root", "-tree"], text=True, stderr=subprocess.DEVNULL)
+    for line in tree.splitlines():
+        if "KeyKey Candidates" in line:
+            cand_geom.append(line.strip())
+    for ch in "goi ":
+        ctx.process_key_event(ord(ch), 0, 0)
+    for ch in "neihou":
+        ctx.process_key_event(ord(ch), 0, 0)
+    GLib.timeout_add(200, step4)
+    return False
+
+def step4():
+    ctx.focus_out()
+    GLib.timeout_add(250, lambda: (loop.quit(), False)[1])
+    return False
+
+GLib.timeout_add(400, step1)
+loop.run()
+print("COMMITTED=" + ",".join(committed))
+print("CAND_GEOM=" + " | ".join(cand_geom))
+assert committed == ["唔該", "你好"], f"Unexpected commits: {committed}"
+m = None
+for g in cand_geom:
+    m = re.search(r"\+(\d+)\+(\d+)", g)
+    if m:
+        break
+assert m is not None, f"KeyKey Candidates window not found in xwininfo: {cand_geom}"
+cx, cy = int(m.group(1)), int(m.group(2))
+assert cx >= 480 and cy >= 300, f"KeyKey Candidates did not follow async set_cursor_location(520,340): ({cx},{cy}) in {cand_geom}"
+PY
+        ibus exit </dev/null >/dev/null 2>&1 || true
+      ' </dev/null >"$wl_ibus_log" 2>&1 || ibus_e2e_ok=0
+    focus_log="$(cat /tmp/keykey-focus.log 2>/dev/null || true)"
+    ibus_out="$(cat "$wl_ibus_log" 2>/dev/null || true)"
+    if [ "$ibus_e2e_ok" -ne 1 ]; then
+      ibus_e2e_err="Wayland + IBus daemon e2e check failed: $ibus_out | focus_log=$focus_log"
+    elif ! grep -q 'ibus-focus-in watch=0x0 top=0x0 onscreen=1' <<< "$focus_log"; then
+      ibus_e2e_ok=0
+      ibus_e2e_err="Native Wayland FocusIn did not report onscreen=1: $focus_log"
+    fi
+    rm -rf "$wl_comp" "$wl_cache" "$wl_ibus_user" "$wl_ibus_log" /tmp/keykey-focus.log
+  fi
   kill "$wl_pid" 2>/dev/null || true
   wait "$wl_pid" 2>/dev/null || true
   pad_out="$(cat "$pad_log" 2>/dev/null || true)"
@@ -322,6 +414,9 @@ if command -v weston >/dev/null 2>&1 && command -v Xwayland >/dev/null 2>&1; the
   fi
   if grep -qE 'temporary window without parent|Gdk-CRITICAL|cannot open display' <<< "$pad_out"; then
     fail "Wayland + Xwayland popup check failed: $pad_out"
+  fi
+  if [ "$ibus_e2e_ok" -ne 1 ]; then
+    fail "$ibus_e2e_err"
   fi
 fi
 

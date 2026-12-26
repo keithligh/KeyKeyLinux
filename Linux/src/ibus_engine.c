@@ -6,6 +6,7 @@
 #include <ibus.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
@@ -312,17 +313,32 @@ static int focus_still_with_keykey_client(void) {
     return x_window_pid(g_watch_dpy, focus) == (int)getpid();
 }
 
+static int is_wayland_session(void) {
+    const char *wl = getenv("WAYLAND_DISPLAY");
+    if (wl && wl[0]) {
+        return 1;
+    }
+    const char *st = getenv("XDG_SESSION_TYPE");
+    return st && !strcasecmp(st, "wayland");
+}
+
 /* IBus can FocusIn a 1x1 InputOnly dummy at -1,-1 when the desktop is clicked.
  * KeyKey treats that as idle: the floating bar stays, but the gear menu
  * omits mode, width, symbols, keyboard, and reverse lookup.
  * A maximized GTK client can also park its 1x1 IM window at x=-1, so only the
- * off-screen dummy at both coordinates negative counts as idle. */
+ * off-screen dummy at both coordinates negative counts as idle.
+ * Under Wayland, native Wayland clients do not hold Xwayland input focus
+ * (XGetInputFocus returns PointerRoot/None -> g_watch_win == 0); treat an IBus
+ * FocusIn with no X11 focus window as focused rather than idle. */
 static int client_im_window_onscreen(void) {
     XWindowAttributes attr;
     Window child = None;
     int x = 0, y = 0;
-    if (!g_watch_dpy || !g_watch_win) {
-        return 0;
+    if (!g_watch_dpy) {
+        return 1;
+    }
+    if (!g_watch_win) {
+        return is_wayland_session() ? 1 : 0;
     }
     if (!XGetWindowAttributes(g_watch_dpy, g_watch_win, &attr) ||
         attr.map_state != IsViewable) {
@@ -954,6 +970,9 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
         return FALSE;
     }
     ensure_ui(engine);
+    if (engine->ui && !kk_ui_is_focused(engine->ui)) {
+        kk_ui_set_focused(engine->ui, 1);
+    }
     int is_release = (state & IBUS_RELEASE_MASK) ? 1 : 0;
     int pure_mod = keyval == IBUS_KEY_Shift_L || keyval == IBUS_KEY_Shift_R ||
                    keyval == IBUS_KEY_Control_L || keyval == IBUS_KEY_Control_R ||
@@ -1228,6 +1247,14 @@ static void keykey_engine_finalize(GObject *object) {
     G_OBJECT_CLASS(keykey_engine_parent_class)->finalize(object);
 }
 
+static void keykey_engine_set_cursor_location(IBusEngine *ibus, gint x, gint y, gint w, gint h) {
+    IBUS_ENGINE_CLASS(keykey_engine_parent_class)->set_cursor_location(ibus, x, y, w, h);
+    KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
+    if (engine->ready && !engine->secure && engine->ui) {
+        kk_ui_set_caret(engine->ui, x, y, w, h);
+    }
+}
+
 static void keykey_engine_set_content_type(IBusEngine *ibus, guint purpose, guint hints) {
     (void)hints;
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
@@ -1250,6 +1277,7 @@ static void keykey_engine_class_init(KeyKeyEngineClass *klass) {
     engine_class->candidate_clicked = keykey_engine_candidate_clicked;
     engine_class->page_up = keykey_engine_page_up;
     engine_class->page_down = keykey_engine_page_down;
+    engine_class->set_cursor_location = keykey_engine_set_cursor_location;
     engine_class->set_content_type = keykey_engine_set_content_type;
     object_class->finalize = keykey_engine_finalize;
 }

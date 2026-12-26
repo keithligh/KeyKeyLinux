@@ -1970,7 +1970,12 @@ void kk_ui_refresh_appearance(KkUiHost *ui) {
     }
 }
 
+int kk_ui_is_focused(const KkUiHost *ui) {
+    return ui ? ui->focused : 0;
+}
+
 void kk_ui_set_caret(KkUiHost *ui, int x, int y, int w, int h) {
+    if (!ui) return;
     ui->caret_x = x;
     ui->caret_y = y;
     ui->caret_w = w;
@@ -1981,6 +1986,22 @@ void kk_ui_set_caret(KkUiHost *ui, int x, int y, int w, int h) {
         ui->last_caret_w = w;
         ui->last_caret_h = h;
         ui->have_last_caret = 1;
+    }
+    if (ui->focused && (x > 0 || y > 0)) {
+        int saved_x = ui->caret_x, saved_y = ui->caret_y;
+        int saved_w = ui->caret_w, saved_h = ui->caret_h;
+        if (ui->buffer && gtk_widget_get_visible(ui->buffer)) {
+            place_near_caret(ui, ui->buffer, 4);
+            gtk_window_get_position(GTK_WINDOW(ui->buffer), &ui->caret_x, &ui->caret_y);
+            gtk_window_get_size(GTK_WINDOW(ui->buffer), &ui->caret_w, &ui->caret_h);
+        }
+        if (ui->cand && gtk_widget_get_visible(ui->cand)) {
+            place_near_caret(ui, ui->cand, 6);
+        }
+        ui->caret_x = saved_x;
+        ui->caret_y = saved_y;
+        ui->caret_w = saved_w;
+        ui->caret_h = saved_h;
     }
 }
 

@@ -13,3 +13,8 @@ Non-obvious Linux/Ubuntu platform invariants proven empirically in this reposito
 
 - **Truth:** `finish_verified_download_ex()` in `Linux/src/keykey_prefs.c` matches the filename column of `SHA256SUMS.txt` strictly against bare `keykey_<ver>_<arch>.deb` (no `dist/` directory prefix). In addition, `mkstemp("/tmp/keykey-update-XXXXXX")` creates a `0600` extensionless temp file on `/tmp`, so a raw `rename()` into `$HOME/Downloads` fails with `EXDEV` on `tmpfs` `/tmp` or fails on localized XDG Downloads folders (`~/下載`), and leaves `0600` permissions unreadable by `_apt` / Ubuntu App Center. Always generate `SHA256SUMS.txt` from inside `dist/`, and stage verified `.deb` downloads atomically with `0644` permissions and a `.deb` suffix via `stage_deb_atomic_0644()`.
 - **Reader:** `Tools/smoke-linux.sh`
+
+## 3. Native Wayland Client IBus Focus & Async `SetCursorLocation` Popup Repositioning
+
+- **Truth:** Under Ubuntu 24.04 Wayland + Xwayland, native Wayland clients (Firefox, GNOME Text Editor, GTK 4) never hold Xwayland input focus, so `XGetInputFocus()` returns `PointerRoot` (`0x1`) or `None` (`g_watch_win == 0`). `client_im_window_onscreen()` in `Linux/src/ibus_engine.c` must return `1` when `!g_watch_dpy` or (`!g_watch_win && is_wayland_session()`) — reserving the `!(x < 0 && y < 0)` idle filter for actual X11 windows (`g_watch_win != 0`). In addition, IBus clients often emit `SetCursorLocation` asynchronously after keystroke #1, so `ibus_engine.c` must wire `engine_class->set_cursor_location` into `kk_ui_set_caret()`, which repositions already-visible `ui->buffer`/`ui->cand` popups.
+- **Reader:** `Tools/smoke-linux.sh`

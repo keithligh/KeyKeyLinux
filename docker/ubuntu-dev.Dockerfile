@@ -34,6 +34,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     xdg-utils \
     weston \
     xwayland \
+    x11-utils \
+    python3-gi \
+    gir1.2-ibus-1.0 \
     sudo \
     && rm -rf /var/lib/apt/lists/*
 

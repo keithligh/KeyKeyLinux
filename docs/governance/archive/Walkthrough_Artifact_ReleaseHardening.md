@@ -50,7 +50,7 @@ Each fix cures its canonical owner with minimal surface area and zero duplicatio
 
 ## 5. Deferred Items
 
-Mirrored in [DEFERRED.md](DEFERRED.md):
+Mirrored in [DEFERRED.md](../DEFERRED.md):
 1. `Tools/asga-deb-gate.sh` — Refresh `receipts/keykey-1.0.75.{benchmark,assurance}.json` and run `python3 -m asga check-release` once external `ASGA_ROOT` Python package and explicit human release sign-off are supplied.
 2. `Linux/src/ibus_engine.c` — Live Ubuntu 24.04 GNOME Wayland desktop visual & focus-loss preedit verification in native Wayland clients (GTK4 / Firefox).
 

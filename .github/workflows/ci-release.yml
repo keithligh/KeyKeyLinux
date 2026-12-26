@@ -58,7 +58,10 @@ jobs:
             ca-certificates \
             xdg-utils \
             weston \
-            xwayland
+            xwayland \
+            x11-utils \
+            python3-gi \
+            gir1.2-ibus-1.0
           sudo sed -i -E \
             -e 's/^# *(en_US\.UTF-8 UTF-8)/\1/' \
             -e 's/^# *(zh_HK\.UTF-8 UTF-8)/\1/' \
@@ -159,7 +162,10 @@ jobs:
             ca-certificates \
             xdg-utils \
             weston \
-            xwayland
+            xwayland \
+            x11-utils \
+            python3-gi \
+            gir1.2-ibus-1.0
           sudo sed -i -E \
             -e 's/^# *(en_US\.UTF-8 UTF-8)/\1/' \
             -e 's/^# *(zh_HK\.UTF-8 UTF-8)/\1/' \
