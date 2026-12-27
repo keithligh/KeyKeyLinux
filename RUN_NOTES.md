@@ -1,5 +1,12 @@
 # Engineering Run Notes
 
+## KKU-2026-12-28-V1078 — Ubuntu GNOME Top-Bar / IBus Property Menu & unified ReverseLookup SSOT
+
+- **Hypothesis:** Wiring a full `IBusPropList` + `engine_class->property_activate` handler in `Linux/src/ibus_engine.c` (with radio deselection guard and `ShouldShowFloatingBar` recovery) and extracting one shared `kk_linux_list_reverse_lookups` SSOT in `Linux/src/kk_core.c` consumed by `keykey_prefs.c`, `keykey_ui.c`, and `ibus_engine.c` closes both native Linux menu/UI parity gaps without modifying `EngineRust/`.
+- **Smoke:** `cargo test --manifest-path EngineRust/Cargo.toml --lib --offline`, `./Tools/build-linux.sh`, `./Packaging/ubuntu/build-deb.sh`, `.deb` install (`Version: 1.0.78`), and `./Tools/smoke-linux.sh` (including `--parity-selftest` `kk_linux_list_reverse_lookups` canonical 11 + custom `.cin` checks and live headless `weston --xwayland` + `ibus-daemon` `IBus.PanelService` `register-properties` + `ctx.property_activate` Floating Bar restore, `ReverseLookup-Cantonese-Jyutping` selection, and `Generic-cj5-hk-cin` sub-IM switch).
+- **Assurance receipt:** Hash-bound `receipts/keykey-1.0.78.{benchmark,assurance}.json` (`advisory_only: true`, `await_human_release_approval`).
+- **Decision:** Staged locally on `main`; awaiting local user testing and explicit human release approval before tagging or pushing.
+
 ## KKU-2026-12-26-V1077 — KeyKeyWin v1.0.38 BlendedMixed dual-code & Linux frontend parity
 
 - **Hypothesis:** Syncing upstream `KeyKeyWin` `v1.0.38` (`EngineRust/src/{engine.rs, ffi.rs, klm.rs, bin/cooker.rs}`, `Tools/BuildDatabase.py`), reconciling `include/keykey_engine_ffi.h` (`kk_session_note_passthrough_key`), wiring pass-through digit-context resets across `kk_core.c`/`ibus_engine.c`/`keykey_pad.c`, upgrading horizontal compact candidate annotations (`+<rad>·倉`, `譯·粵`) in `keykey_ui.c`, and updating `BlendedMixed` dual-code CJ3+CJ5 labels in `keykey_prefs.c` brings Ubuntu to 100% `v1.0.38` parity while staging `1.0.77` locally for testing.

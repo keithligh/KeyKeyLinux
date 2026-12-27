@@ -59,7 +59,7 @@ Status values: `present`, `partial`, `missing`, `platform`.
 | Mode toast | 750 ms, only if `ShouldUseNotifyWindow` | present: shown only while a text field is focused |
 | Symbol table | 380×270, category popup, 8-column 38×32 grid or 26 px list, last page remembered | present: closing and reopening restores the last category; Escape stays with the engine and leaves the table open |
 | Punctuation keyboard | 576×184, 4×13 QWERTY map | present |
-| Gear menu | methods, mode, width, simplified, symbols, keyboard, reverse lookup, floating bar, updates, preferences | present: idle menu omits mode, width, symbols, keyboard, and reverse lookup when no text field is focused |
+| Gear menu & GNOME Top-Bar / IBus Property Menu | methods, mode, width, simplified, symbols, keyboard, reverse lookup, floating bar, updates, preferences | present: idle gear menu omits mode, width, symbols, keyboard, and reverse lookup when no text field is focused; Ubuntu GNOME Top-Bar / IBus `IBusPropList` + `property_activate` exposes enabled sub-IM radio items, `中/英` (when `!caps_lock_alphanumeric`), full-width, simplified, symbols, punctuation keyboard, canonical `反查編碼` submenu, `顯示浮動語言列` (persisting `ShouldShowFloatingBar` and immediately restoring/hiding the Floating Bar), and `偏好設定...`; Gear menu, IBus top-bar menu, and Preferences share `kk_linux_list_reverse_lookups` SSOT |
 
 ## 4. Preferences: nine tabs
 
@@ -106,7 +106,7 @@ Ubuntu: present. Custom categories appear above built-in categories, built-in ro
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Cancel, idle status is empty, diagnostics use the `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.77` version. The GitHub releases link is a leading caption link under the author row. Changing the UI language keeps the current update status and retranslates it. About notices load `LICENSE.txt` from the data directory first, and the View Notices button shares one horizontal row with the notices copy. A release that is not newer reports `目前已是最新版本`. Preferences load and save the `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key. Save failures show the red banner with the locale error text.
+Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Cancel, idle status is empty, diagnostics use the `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.0.78` version. The GitHub releases link is a leading caption link under the author row. Changing the UI language keeps the current update status and retranslates it. About notices load `LICENSE.txt` from the data directory first, and the View Notices button shares one horizontal row with the notices copy. A release that is not newer reports `目前已是最新版本`. Preferences load and save the `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key. Save failures show the red banner with the locale error text.
 
 Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escape cancels, Return confirms OK, `--tab`, `--import-cin`, `--help`. Tab chips stay 74×46 and do not stretch across the window. A divider sits under the nine-tab strip and above the footer. Save failures show the red banner above the footer. Stepper labels include the live value once, including `候選字體大小： N pt`. Scrolling a Preferences page leaves combo values unchanged.
 
@@ -140,6 +140,7 @@ Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escap
 - Preferences, setup, pad, the IBus engine, and `keykey-cli` print usage for `--help` without opening a window.
 - Preferences `--prefs-sync-selftest` does not emit GTK CSS theme-parsing errors.
 - `--prefs-sync-selftest` reloads a live input-method change and keeps that method on Apply.
-- `--parity-selftest` cycles with Ctrl+\ while composing and while associated phrases are open, and Ctrl+9 commits `3`.
+- `--parity-selftest` cycles with Ctrl+\ while composing and while associated phrases are open, Ctrl+9 commits `3`, and `kk_linux_list_reverse_lookups` emits Off + all 11 canonical `ReverseLookup-*` options plus custom `.cin` tables in filename order with zero duplicates or `simplex`/`BlendedMixed` rows.
+- Live headless `weston --xwayland` + `ibus-daemon` e2e verifies `IBus.PanelService` `register-properties`, `property_activate` Floating Bar restore (`ShouldShowFloatingBar` false -> true), canonical `ReverseLookup-Cantonese-Jyutping` selection, and sub-IM switching (`Generic-cj5-hk-cin` committing `日`) with `PROP_STATE_UNCHECKED` radio deselection guard.
 - Custom associated-phrase parser accepts `唔 該,該晒` and rejects empty, oversized, and control-character files.
 - Pad checks: candidate select, punctuation map, symbol table remaining open on Escape, phrase edit.

@@ -18,7 +18,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.0.77"
+#define KEYKEY_APP_VERSION "1.0.78"
 
 typedef struct {
     char name[128];
@@ -1562,26 +1562,12 @@ static void fill_reverse_combo(PrefsApp *app) {
     char keep_copy[128];
     snprintf(keep_copy, sizeof(keep_copy), "%s", keep);
     gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(app->reverse));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "", prefs_t(app, "停用字根反查", "停用字根反查", "Disabled"));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Generic-NewYale-cin", prefs_t(app, "反查新耶魯 (NewYale)", "反查新耶鲁 (NewYale)", "Reverse Lookup: NewYale Cantonese"));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Cantonese-Yale", prefs_t(app, "反查粵語耶魯拼音 (Yale)", "反查粤语耶鲁拼音 (Yale)", "Reverse Lookup: Cantonese Yale"));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Cantonese-SidneyLau", prefs_t(app, "反查劉錫祥拼音 (Sidney Lau)", "反查刘锡祥拼音 (Sidney Lau)", "Reverse Lookup: Sidney Lau"));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Cantonese-EduHK", prefs_t(app, "反查教育學院拼音 (EduHK)", "反查教育学院拼音 (EduHK)", "Reverse Lookup: EduHK / ILE"));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Generic-Relaxhk-cin", prefs_t(app, "反查鬆馳耶魯 (RelaxHK)", "反查松驰耶鲁 (RelaxHK)", "Reverse Lookup: RelaxHK Cantonese"));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Generic-cj-cin", prefs_t(app, "反查倉頡三代", "反查仓颉三代", "Reverse Lookup: Cangjie 3"));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Generic-cj5-hk-cin", prefs_t(app, "反查倉頡五代（香港）", "反查仓颉五代（香港）", "Reverse Lookup: Cangjie 5 (HK)"));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Generic-stroke5-cin", prefs_t(app, "反查五筆畫", "反查五笔画", "Reverse Lookup: 5-Stroke"));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Mandarin-bpmf-cin", prefs_t(app, "反查注音讀音", "反查注音读音", "Reverse Lookup: Bopomofo"));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Mandarin-bpmf-cin-HanyuPinyin", prefs_t(app, "反查漢語拼音", "反查汉语拼音", "Reverse Lookup: Hanyu Pinyin"));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), "ReverseLookup-Cantonese-Jyutping", prefs_t(app, "反查粵語粵拼 (Jyutping)", "反查粤语粤拼 (Jyutping)", "Reverse Lookup: Cantonese Jyutping"));
-    for (int i = 0; i < app->generic_count; i++) {
-        if (app->generic_builtin[i]) continue;
-        char key[160];
-        char label[180];
-        snprintf(key, sizeof(key), "ReverseLookup-%s", app->generic_ids[i]);
-        snprintf(label, sizeof(label), "%s%s", prefs_t(app, "反查：", "反查：", "Reverse Lookup: "), app->generic_names[i]);
-        gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), key, label);
+    KkReverseLookupOption *opts = NULL;
+    int opt_n = kk_linux_list_reverse_lookups(&app->sess, app->ui_lang_code, &opts);
+    for (int i = 0; i < opt_n; i++) {
+        gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->reverse), opts[i].key, opts[i].prefs_label);
     }
+    kk_linux_reverse_lookups_free(opts);
     if (keep_copy[0] && !gtk_combo_box_set_active_id(GTK_COMBO_BOX(app->reverse), keep_copy)) {
         char custom[220];
         snprintf(custom, sizeof(custom), "%s: %s", prefs_t(app, "自訂", "自定义", "Custom"), keep_copy);

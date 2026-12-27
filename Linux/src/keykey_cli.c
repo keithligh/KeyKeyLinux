@@ -1426,6 +1426,146 @@ int main(int argc, char **argv) {
                 return 1;
             }
         }
+        /* Unified ReverseLookup-* SSOT check: exact 11 canonical options + custom .cin filename order,
+         * zero duplicates, zero BlendedMixed/simplex entries, and single-row active matching. */
+        {
+            static const char *expected_keys[12] = {
+                "",
+                "ReverseLookup-Generic-NewYale-cin",
+                "ReverseLookup-Cantonese-Yale",
+                "ReverseLookup-Cantonese-SidneyLau",
+                "ReverseLookup-Cantonese-EduHK",
+                "ReverseLookup-Generic-Relaxhk-cin",
+                "ReverseLookup-Generic-cj-cin",
+                "ReverseLookup-Generic-cj5-hk-cin",
+                "ReverseLookup-Generic-stroke5-cin",
+                "ReverseLookup-Mandarin-bpmf-cin",
+                "ReverseLookup-Mandarin-bpmf-cin-HanyuPinyin",
+                "ReverseLookup-Cantonese-Jyutping",
+            };
+            char rev_user[64] = "/tmp/keykey-rev-XXXXXX";
+            if (!mkdtemp(rev_user)) {
+                fprintf(stderr, "parity-selftest: cannot create temp rev user dir\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            char dt_dir[256];
+            char rev_dir[256];
+            char z_path[300];
+            char a_path[300];
+            snprintf(dt_dir, sizeof(dt_dir), "%s/DataTables", rev_user);
+            snprintf(rev_dir, sizeof(rev_dir), "%s/DataTables/Generic", rev_user);
+            mkdir(dt_dir, 0755);
+            mkdir(rev_dir, 0755);
+            snprintf(z_path, sizeof(z_path), "%s/Zebra.cin", rev_dir);
+            snprintf(a_path, sizeof(a_path), "%s/alpha.cin", rev_dir);
+            FILE *fz = fopen(z_path, "wb");
+            if (fz) {
+                fputs("%ename Zebra\n%tcname 斑馬\n%scname 斑马\n%chardef begin\na 甲\n%chardef end\n", fz);
+                fclose(fz);
+            }
+            FILE *fa = fopen(a_path, "wb");
+            if (fa) {
+                fputs("%ename Alpha\n%tcname 字母\n%scname 字母\n%chardef begin\na 乙\n%chardef end\n", fa);
+                fclose(fa);
+            }
+            KkLinuxSession rev_sess;
+            if (kk_linux_session_open(&rev_sess, sess.data_dir, rev_user) != 0) {
+                fprintf(stderr, "parity-selftest: cannot open isolated rev session\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            KkReverseLookupOption *opts = NULL;
+            int opt_n = kk_linux_list_reverse_lookups(&rev_sess, "zh-HK", &opts);
+            if (opt_n != 14) {
+                fprintf(stderr, "parity-selftest: expected 14 reverse-lookup options (Off+11+2 custom), got %d\n", opt_n);
+                kk_linux_reverse_lookups_free(opts);
+                kk_linux_session_close(&rev_sess);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            for (int i = 0; i < 12; i++) {
+                if (strcmp(opts[i].key, expected_keys[i]) != 0) {
+                    fprintf(stderr, "parity-selftest: reverse-lookup[%d] key=%s want=%s\n",
+                            i, opts[i].key, expected_keys[i]);
+                    kk_linux_reverse_lookups_free(opts);
+                    kk_linux_session_close(&rev_sess);
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+            }
+            if (strcmp(opts[12].key, "ReverseLookup-Generic-alpha-cin") != 0 ||
+                strcmp(opts[13].key, "ReverseLookup-Generic-Zebra-cin") != 0 ||
+                strcmp(opts[12].menu_label, "字母") != 0 ||
+                strcmp(opts[13].menu_label, "斑馬") != 0) {
+                fprintf(stderr, "parity-selftest: custom reverse-lookup order/label mismatch: [12]=%s(%s) [13]=%s(%s)\n",
+                        opts[12].key, opts[12].menu_label, opts[13].key, opts[13].menu_label);
+                kk_linux_reverse_lookups_free(opts);
+                kk_linux_session_close(&rev_sess);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            for (int i = 0; i < opt_n; i++) {
+                if (strstr(opts[i].key, "simplex") || strstr(opts[i].key, "BlendedMixed")) {
+                    fprintf(stderr, "parity-selftest: disallowed reverse-lookup entry %s\n", opts[i].key);
+                    kk_linux_reverse_lookups_free(opts);
+                    kk_linux_session_close(&rev_sess);
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+                for (int j = i + 1; j < opt_n; j++) {
+                    if (strcmp(opts[i].key, opts[j].key) == 0) {
+                        fprintf(stderr, "parity-selftest: duplicate reverse-lookup key %s\n", opts[i].key);
+                        kk_linux_reverse_lookups_free(opts);
+                        kk_linux_session_close(&rev_sess);
+                        kk_snapshot_free(&snap);
+                        kk_linux_session_close(&sess);
+                        return 1;
+                    }
+                }
+            }
+            int match_jyut = 0, match_bare = 0, match_yale_cin = 0;
+            for (int i = 0; i < opt_n; i++) {
+                if (kk_linux_reverse_lookup_matches("ReverseLookup-Cantonese-Jyutping", opts[i].key)) match_jyut++;
+                if (kk_linux_reverse_lookup_matches("Cantonese-Jyutping", opts[i].key)) match_bare++;
+                if (kk_linux_reverse_lookup_matches("ReverseLookup-Generic-NewYale-cin", opts[i].key)) match_yale_cin++;
+            }
+            if (match_jyut != 1 || match_bare != 1 || match_yale_cin != 1) {
+                fprintf(stderr, "parity-selftest: reverse-lookup match count must be 1 (got jyut=%d bare=%d newyale=%d)\n",
+                        match_jyut, match_bare, match_yale_cin);
+                kk_linux_reverse_lookups_free(opts);
+                kk_linux_session_close(&rev_sess);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_reverse_lookups_free(opts);
+            KkReverseLookupOption *en_opts = NULL;
+            int en_n = kk_linux_list_reverse_lookups(&rev_sess, "en", &en_opts);
+            if (en_n != 14 || strcmp(en_opts[0].menu_label, "Off") != 0 ||
+                strcmp(en_opts[0].prefs_label, "Disabled") != 0 ||
+                strcmp(en_opts[12].menu_label, "Alpha") != 0 ||
+                strcmp(en_opts[13].menu_label, "Zebra") != 0) {
+                fprintf(stderr, "parity-selftest: English reverse-lookup labels mismatch\n");
+                kk_linux_reverse_lookups_free(en_opts);
+                kk_linux_session_close(&rev_sess);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_reverse_lookups_free(en_opts);
+            kk_linux_session_close(&rev_sess);
+            unlink(z_path);
+            unlink(a_path);
+            rmdir(rev_dir);
+            rmdir(dt_dir);
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);

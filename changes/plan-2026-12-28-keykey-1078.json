@@ -1,0 +1,25 @@
+{
+  "plan_id": "KKU-2026-12-28-V1078",
+  "service": "keykey",
+  "created_date": "2026-12-28",
+  "package": {
+    "kind": "deb",
+    "arch": "amd64",
+    "filename": "keykey_1.0.78_amd64.deb"
+  },
+  "ux": {
+    "ssot": "KeyKey",
+    "preferences_tabs": 9,
+    "floating_bar": true,
+    "candidate_panel": true,
+    "symbol_panel": true,
+    "punctuation_keyboard": true,
+    "atomic_port": true
+  },
+  "verification": {
+    "smoke_required": true,
+    "human_release_approval_required": true
+  },
+  "results_summary": "Wired the Ubuntu GNOME Top-Bar / IBus Property Menu (IBusPropList registration + property_activate handler with radio deselection guard and Floating Bar restore) in Linux/src/ibus_engine.c, unified the ReverseLookup-* submenu SSOT in kk_linux_list_reverse_lookups across keykey_prefs.c, keykey_ui.c, and ibus_engine.c, and passed Rust unit tests plus expanded Ubuntu desktop/Wayland+IBus property_activate smoke checks for 1.0.78.",
+  "decision": "Awaiting explicit human approval before a user-facing GitHub Release."
+}

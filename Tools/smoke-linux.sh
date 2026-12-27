@@ -192,7 +192,11 @@ grep -q 'loaded_primary' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferenc
 grep -q 'plist_monitor' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences does not watch live input-method changes"
 grep -q 'poll_prefs_plist' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences does not poll the shared plist for live input-method changes"
 grep -q 'g_file_monitor_directory' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences watches the plist inode instead of the user-data directory"
-grep -q 'strcmp(target, "BlendedMixed")' "$ROOT_DIR/Linux/src/keykey_ui.c" || fail "Gear menu reverse-lookup loop does not exclude BlendedMixed"
+grep -q 'kk_linux_list_reverse_lookups' "$ROOT_DIR/Linux/src/keykey_ui.c" || fail "Gear menu does not use shared kk_linux_list_reverse_lookups SSOT"
+grep -q 'kk_linux_list_reverse_lookups' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences does not use shared kk_linux_list_reverse_lookups SSOT"
+grep -q 'kk_linux_list_reverse_lookups' "$ROOT_DIR/Linux/src/ibus_engine.c" || fail "IBus property menu does not use shared kk_linux_list_reverse_lookups SSOT"
+grep -q 'engine_class->property_activate' "$ROOT_DIR/Linux/src/ibus_engine.c" || fail "IBus engine does not wire property_activate"
+grep -q 'ibus_engine_register_properties' "$ROOT_DIR/Linux/src/ibus_engine.c" || fail "IBus engine does not register top-bar properties"
 sync_dir="$(mktemp -d /tmp/keykey-sync-XXXX)"
 sync_err="$(mktemp /tmp/keykey-sync-err-XXXX)"
 if [ -n "${DISPLAY:-}" ]; then
@@ -382,6 +386,13 @@ if command -v weston >/dev/null 2>&1 && command -v Xwayland >/dev/null 2>&1; the
     wl_ibus_user="$(mktemp -d /tmp/keykey-wl-ibus-user-XXXX)"
     wl_ibus_log="$(mktemp /tmp/keykey-wl-ibus-log-XXXX)"
     sed "s|@LIBEXECDIR@|$ROOT_DIR/build|g" "$ROOT_DIR/Linux/data/keykey.xml.in" > "$wl_comp/keykey.xml"
+    cat > "$wl_ibus_user/com.keykeywin.KeyKey.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>ShouldShowFloatingBar</key><false/>
+</dict></plist>
+EOF
     rm -f /tmp/keykey-focus.log
     env -u GDK_BACKEND XDG_RUNTIME_DIR="$wl_rt" WAYLAND_DISPLAY="$wl_sock" DISPLAY="$wl_xdisp" \
       IBUS_COMPONENT_PATH="$wl_comp" XDG_CACHE_HOME="$wl_cache" \
@@ -390,16 +401,47 @@ if command -v weston >/dev/null 2>&1 && command -v Xwayland >/dev/null 2>&1; the
         set -euo pipefail
         ibus-daemon --daemonize --panel=disable --config=disable --cache=none </dev/null >/dev/null 2>&1
         sleep 1
-        python3 - "$DISPLAY" <<'"'"'PY'"'"'
-import re, subprocess, sys
+        python3 - "$DISPLAY" "$KEYKEY_USER_DIR" <<'"'"'PY'"'"'
+import os, plistlib, re, subprocess, sys
 import gi
 gi.require_version("IBus", "1.0")
 from gi.repository import IBus, GLib
 
 xdisp = sys.argv[1]
+user_dir = sys.argv[2]
+plist_path = os.path.join(user_dir, "com.keykeywin.KeyKey.plist")
 IBus.init()
 bus = IBus.Bus()
 assert bus.is_connected(), "IBus bus not connected"
+
+# Register a lightweight PanelService on org.freedesktop.IBus.Panel so ibus-daemon
+# delivers live register-properties emissions from KeyKeyEngine.
+bus.request_name(IBus.SERVICE_PANEL, 0)
+panel = IBus.PanelService.new(bus.get_connection())
+registered_snapshots = []
+
+def flatten_props(prop_list):
+    out = {}
+    if not prop_list:
+        return out
+    idx = 0
+    while True:
+        p = prop_list.get(idx)
+        if p is None:
+            break
+        key = p.get_key()
+        sub = flatten_props(p.get_sub_props()) if p.get_prop_type() == IBus.PropType.MENU else {}
+        out[key] = {
+            "type": int(p.get_prop_type()),
+            "state": int(p.get_state()),
+            "label": p.get_label().get_text() if p.get_label() else "",
+            "sub": sub,
+        }
+        idx += 1
+    return out
+
+panel.connect("register-properties", lambda _p, pl: registered_snapshots.append(flatten_props(pl)))
+
 ctx = bus.create_input_context("wayland-native-smoke")
 ctx.set_capabilities(IBus.Capabilite.PREEDIT_TEXT | IBus.Capabilite.FOCUS)
 bus.set_global_engine("keykey")
@@ -407,10 +449,36 @@ ctx.set_engine("keykey")
 loop = GLib.MainLoop()
 committed = []
 cand_geom = []
+bar_states = {}
 ctx.connect("commit-text", lambda c, t: committed.append(t.get_text()))
+
+def bar_is_viewable():
+    p = subprocess.run(["xwininfo", "-display", xdisp, "-name", "KeyKey"],
+                       text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    return p.returncode == 0 and "Map State: IsViewable" in p.stdout
 
 def step1():
     ctx.focus_in()
+    GLib.timeout_add(300, step1b)
+    return False
+
+def step1b():
+    bar_states["initial_hidden"] = bar_is_viewable()
+    # Restore Floating Bar from top-bar IBus property menu while hidden.
+    ctx.property_activate("KeyKey.UI.FloatingBar", IBus.PropState.CHECKED)
+    GLib.timeout_add(300, step1c)
+    return False
+
+def step1c():
+    bar_states["after_restore"] = bar_is_viewable()
+    # Select canonical Cantonese Jyutping reverse lookup and verify radio UNCHECKED guard.
+    ctx.property_activate("KeyKey.Rev.Off", IBus.PropState.UNCHECKED)
+    ctx.property_activate("KeyKey.Rev.ReverseLookup-Cantonese-Jyutping", IBus.PropState.CHECKED)
+    ctx.property_activate("KeyKey.Rev.Off", IBus.PropState.UNCHECKED)
+    GLib.timeout_add(250, step1d)
+    return False
+
+def step1d():
     ctx.process_key_event(ord("m"), 0, 0)
     GLib.timeout_add(250, step2)
     return False
@@ -435,14 +503,91 @@ def step3():
 
 def step4():
     ctx.focus_out()
+    GLib.timeout_add(250, step5)
+    return False
+
+def step5():
+    ctx.focus_in()
+    GLib.timeout_add(250, step6)
+    return False
+
+def step6():
+    # Switch sub-IM via property_activate and verify trailing PROP_STATE_UNCHECKED is ignored.
+    ctx.property_activate("KeyKey.IM.SmartCantonese", IBus.PropState.UNCHECKED)
+    ctx.property_activate("KeyKey.IM.Generic-cj5-hk-cin", IBus.PropState.CHECKED)
+    ctx.property_activate("KeyKey.IM.SmartCantonese", IBus.PropState.UNCHECKED)
+    GLib.timeout_add(250, step7)
+    return False
+
+def step7():
+    for ch in "a 1":
+        ctx.process_key_event(ord(ch), 0, 0)
+    GLib.timeout_add(250, step8)
+    return False
+
+def step8():
+    ctx.focus_out()
     GLib.timeout_add(250, lambda: (loop.quit(), False)[1])
     return False
 
 GLib.timeout_add(400, step1)
 loop.run()
+
+plist_data = plistlib.loads(open(plist_path, "rb").read())
 print("COMMITTED=" + ",".join(committed))
 print("CAND_GEOM=" + " | ".join(cand_geom))
-assert committed == ["唔該", "你好"], f"Unexpected commits: {committed}"
+print("BAR_STATES=" + repr(bar_states))
+print("PROP_SNAPSHOTS=" + str(len(registered_snapshots)))
+
+assert bar_states.get("initial_hidden") is False, f"Floating bar should stay hidden when ShouldShowFloatingBar=false: {bar_states}"
+assert bar_states.get("after_restore") is True, f"Floating bar did not restore via KeyKey.UI.FloatingBar: {bar_states}"
+assert plist_data.get("ShouldShowFloatingBar") in (True, "true"), f"ShouldShowFloatingBar not persisted true: {plist_data}"
+assert "ReverseLookup-Cantonese-Jyutping" in plist_data.get("ActivatedAroundFilters", []), f"ReverseLookup-Cantonese-Jyutping not persisted: {plist_data}"
+assert plist_data.get("PrimaryInputMethod") == "Generic-cj5-hk-cin", f"Generic-cj5-hk-cin not persisted after property_activate: {plist_data}"
+
+non_empty = [s for s in registered_snapshots if "KeyKey.UI.FloatingBar" in s]
+assert len(non_empty) >= 3, f"Expected >= 3 KeyKey register-properties updates, got {len(non_empty)} of {len(registered_snapshots)}"
+first_props = non_empty[0]
+last_props = non_empty[-1]
+for required_key in [
+    "KeyKey.IM.SmartCantonese",
+    "KeyKey.IM.Generic-cj5-hk-cin",
+    "KeyKey.Mode.Alpha",
+    "KeyKey.Mode.FullWidth",
+    "KeyKey.Mode.Simplified",
+    "KeyKey.Tool.Symbols",
+    "KeyKey.Tool.Punctuation",
+    "KeyKey.Menu.ReverseLookup",
+    "KeyKey.UI.FloatingBar",
+    "KeyKey.Action.Preferences",
+]:
+    assert required_key in first_props, f"Missing top-bar property {required_key}: {list(first_props.keys())}"
+
+assert first_props["KeyKey.UI.FloatingBar"]["state"] == int(IBus.PropState.UNCHECKED), f"Initial FloatingBar prop should be UNCHECKED: {first_props}"
+assert last_props["KeyKey.UI.FloatingBar"]["state"] == int(IBus.PropState.CHECKED), f"Final FloatingBar prop should be CHECKED: {last_props}"
+assert last_props["KeyKey.IM.Generic-cj5-hk-cin"]["state"] == int(IBus.PropState.CHECKED), f"Final IM prop should check Generic-cj5-hk-cin: {last_props}"
+assert last_props["KeyKey.IM.SmartCantonese"]["state"] == int(IBus.PropState.UNCHECKED), f"Final IM prop should uncheck SmartCantonese: {last_props}"
+
+rev_sub = last_props["KeyKey.Menu.ReverseLookup"]["sub"]
+expected_rev_keys = [
+    "KeyKey.Rev.Off",
+    "KeyKey.Rev.ReverseLookup-Generic-NewYale-cin",
+    "KeyKey.Rev.ReverseLookup-Cantonese-Yale",
+    "KeyKey.Rev.ReverseLookup-Cantonese-SidneyLau",
+    "KeyKey.Rev.ReverseLookup-Cantonese-EduHK",
+    "KeyKey.Rev.ReverseLookup-Generic-Relaxhk-cin",
+    "KeyKey.Rev.ReverseLookup-Generic-cj-cin",
+    "KeyKey.Rev.ReverseLookup-Generic-cj5-hk-cin",
+    "KeyKey.Rev.ReverseLookup-Generic-stroke5-cin",
+    "KeyKey.Rev.ReverseLookup-Mandarin-bpmf-cin",
+    "KeyKey.Rev.ReverseLookup-Mandarin-bpmf-cin-HanyuPinyin",
+    "KeyKey.Rev.ReverseLookup-Cantonese-Jyutping",
+]
+assert list(rev_sub.keys()) == expected_rev_keys, f"ReverseLookup submenu mismatch: {list(rev_sub.keys())}"
+assert rev_sub["KeyKey.Rev.ReverseLookup-Cantonese-Jyutping"]["state"] == int(IBus.PropState.CHECKED), f"Jyutping reverse lookup should remain CHECKED: {rev_sub}"
+assert rev_sub["KeyKey.Rev.Off"]["state"] == int(IBus.PropState.UNCHECKED), f"Off reverse lookup should be UNCHECKED: {rev_sub}"
+
+assert committed == ["唔該", "你好", "日"], f"Unexpected commits: {committed}"
 m = None
 for g in cand_geom:
     m = re.search(r"\+(\d+)\+(\d+)", g)

@@ -776,6 +776,8 @@ static void on_menu_reverse(GtkMenuItem *item, gpointer data) {
     const char *id = (const char *)g_object_get_data(G_OBJECT(item), "kk-rev");
     kk_ui_dismiss_tooltip(ui);
     kk_linux_set_reverse_lookup(ui->sess, id ? id : "");
+    kk_linux_signal_config_reload(ui->sess->user_dir);
+    if (ui->cb.state_changed) ui->cb.state_changed(ui->cb.user);
 }
 static void on_menu_float(GtkCheckMenuItem *item, gpointer data) {
     KkUiHost *ui = (KkUiHost *)data;
@@ -788,6 +790,7 @@ static void on_menu_float(GtkCheckMenuItem *item, gpointer data) {
     kk_linux_signal_config_reload(ui->sess->user_dir);
     kk_ui_refresh_appearance(ui);
     kk_ui_set_focused(ui, ui->focused);
+    if (ui->cb.state_changed) ui->cb.state_changed(ui->cb.user);
 }
 static void on_menu_im(GtkMenuItem *item, gpointer data) {
     KkUiHost *ui = (KkUiHost *)data;
@@ -973,32 +976,17 @@ static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_
     GtkWidget *rev_parent = gtk_menu_item_new_with_label(ui_t(ui, "反查編碼", "反查编码", "Reverse Lookup"));
     GtkWidget *rev_menu = gtk_menu_new();
     char *active_rev = kk_linux_active_reverse_lookup(ui->sess);
-    GtkWidget *off = gtk_check_menu_item_new_with_label(ui_t(ui, "關閉反查", "关闭反查", "Off"));
-    gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(off), !active_rev || !active_rev[0]);
-    g_object_set_data_full(G_OBJECT(off), "kk-rev", g_strdup(""), g_free);
-    g_signal_connect(off, "activate", G_CALLBACK(on_menu_reverse), ui);
-    gtk_menu_shell_append(GTK_MENU_SHELL(rev_menu), off);
-    KkImInfo *rev_ims = NULL;
-    int rev_n = kk_linux_list_ims_all(ui->sess, 1, &rev_ims);
+    KkReverseLookupOption *rev_opts = NULL;
+    int rev_n = kk_linux_list_reverse_lookups(ui->sess, ui->appearance.ui_language, &rev_opts);
     for (int i = 0; i < rev_n; i++) {
-        char key[160];
-        const char *target = rev_ims[i].identifier;
-        if (!strcmp(target, "BlendedMixed")) continue;
-        if (!strcmp(target, "SmartCantonese")) target = "Generic-NewYale-cin";
-        else if (!strcmp(target, "HanyuPinyin")) target = "Mandarin-bpmf-cin-HanyuPinyin";
-        else if (!strcmp(target, "SmartMandarin") || !strcmp(target, "TraditionalMandarin")) target = "Mandarin-bpmf-cin";
-        snprintf(key, sizeof(key), "ReverseLookup-%s", target);
-        GtkWidget *ri = gtk_check_menu_item_new_with_label(rev_ims[i].localized_name);
+        GtkWidget *ri = gtk_check_menu_item_new_with_label(rev_opts[i].menu_label);
         gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(ri),
-                                       active_rev && active_rev[0] &&
-                                       (!strcmp(active_rev, key) ||
-                                        !strcmp(active_rev, rev_ims[i].identifier) ||
-                                        !strcmp(active_rev, target)));
-        g_object_set_data_full(G_OBJECT(ri), "kk-rev", g_strdup(key), g_free);
+                                       kk_linux_reverse_lookup_matches(active_rev, rev_opts[i].key));
+        g_object_set_data_full(G_OBJECT(ri), "kk-rev", g_strdup(rev_opts[i].key), g_free);
         g_signal_connect(ri, "activate", G_CALLBACK(on_menu_reverse), ui);
         gtk_menu_shell_append(GTK_MENU_SHELL(rev_menu), ri);
     }
-    kk_linux_ims_free(rev_ims);
+    kk_linux_reverse_lookups_free(rev_opts);
     free(active_rev);
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(rev_parent), rev_menu);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), rev_parent);

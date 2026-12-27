@@ -49,6 +49,12 @@ typedef struct {
 } KkImInfo;
 
 typedef struct {
+    char key[160];         /* "" for Off, or canonical "ReverseLookup-..." */
+    char menu_label[180];  /* Concise submenu label for Gear Menu & IBus Top-Bar */
+    char prefs_label[180]; /* Full combo label for Preferences */
+} KkReverseLookupOption;
+
+typedef struct {
     int horizontal_candidate_panel;
     char theme_mode[32];
     int candidate_font_size;
@@ -200,6 +206,10 @@ int  kk_linux_phrase_delete(KkLinuxSession *sess, int index);
 int  kk_linux_phrase_delete_phrase(KkLinuxSession *sess, const char *phrase, const char *reading);
 int  kk_linux_set_reverse_lookup(KkLinuxSession *sess, const char *identifier);
 char *kk_linux_active_reverse_lookup(KkLinuxSession *sess);
+int  kk_linux_list_reverse_lookups(KkLinuxSession *sess, const char *ui_lang,
+                                   KkReverseLookupOption **out);
+void kk_linux_reverse_lookups_free(KkReverseLookupOption *opts);
+int  kk_linux_reverse_lookup_matches(const char *active_rev, const char *opt_key);
 int  kk_linux_phrase_import(KkLinuxSession *sess, const char *path);
 int  kk_linux_phrase_export(KkLinuxSession *sess, const char *path);
 char *kk_linux_phrase_reading_for_char(KkLinuxSession *sess, const char *ch);

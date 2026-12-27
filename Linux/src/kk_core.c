@@ -2841,6 +2841,160 @@ char *kk_linux_active_reverse_lookup(KkLinuxSession *sess) {
     return kk_bytes_to_cstr(kk_runtime_active_reverse_lookup(sess->runtime));
 }
 
+typedef struct {
+    char id[128];
+    char fallback_name[128];
+    char filename[256];
+} RevCustomEntry;
+
+int kk_linux_list_reverse_lookups(KkLinuxSession *sess, const char *ui_lang,
+                                  KkReverseLookupOption **out) {
+    static const struct {
+        const char *key;
+        const char *menu_hk, *menu_cn, *menu_en;
+        const char *prefs_hk, *prefs_cn, *prefs_en;
+    } builtins[] = {
+        { "", "關閉反查", "关闭反查", "Off",
+          "停用字根反查", "停用字根反查", "Disabled" },
+        { "ReverseLookup-Generic-NewYale-cin",
+          "新耶魯 (NewYale)", "新耶鲁 (NewYale)", "NewYale Cantonese",
+          "反查新耶魯 (NewYale)", "反查新耶鲁 (NewYale)", "Reverse Lookup: NewYale Cantonese" },
+        { "ReverseLookup-Cantonese-Yale",
+          "粵語耶魯拼音 (Yale)", "粤语耶鲁拼音 (Yale)", "Cantonese Yale",
+          "反查粵語耶魯拼音 (Yale)", "反查粤语耶鲁拼音 (Yale)", "Reverse Lookup: Cantonese Yale" },
+        { "ReverseLookup-Cantonese-SidneyLau",
+          "劉錫祥拼音 (Sidney Lau)", "刘锡祥拼音 (Sidney Lau)", "Sidney Lau",
+          "反查劉錫祥拼音 (Sidney Lau)", "反查刘锡祥拼音 (Sidney Lau)", "Reverse Lookup: Sidney Lau" },
+        { "ReverseLookup-Cantonese-EduHK",
+          "教育學院拼音 (EduHK)", "教育学院拼音 (EduHK)", "EduHK / ILE",
+          "反查教育學院拼音 (EduHK)", "反查教育学院拼音 (EduHK)", "Reverse Lookup: EduHK / ILE" },
+        { "ReverseLookup-Generic-Relaxhk-cin",
+          "鬆馳耶魯 (RelaxHK)", "松驰耶鲁 (RelaxHK)", "RelaxHK Cantonese",
+          "反查鬆馳耶魯 (RelaxHK)", "反查松驰耶鲁 (RelaxHK)", "Reverse Lookup: RelaxHK Cantonese" },
+        { "ReverseLookup-Generic-cj-cin",
+          "倉頡三代", "仓颉三代", "Cangjie 3",
+          "反查倉頡三代", "反查仓颉三代", "Reverse Lookup: Cangjie 3" },
+        { "ReverseLookup-Generic-cj5-hk-cin",
+          "倉頡五代（香港）", "仓颉五代（香港）", "Cangjie 5 (HK)",
+          "反查倉頡五代（香港）", "反查仓颉五代（香港）", "Reverse Lookup: Cangjie 5 (HK)" },
+        { "ReverseLookup-Generic-stroke5-cin",
+          "五筆畫", "五笔画", "5-Stroke",
+          "反查五筆畫", "反查五笔画", "Reverse Lookup: 5-Stroke" },
+        { "ReverseLookup-Mandarin-bpmf-cin",
+          "注音讀音", "注音读音", "Bopomofo",
+          "反查注音讀音", "反查注音读音", "Reverse Lookup: Bopomofo" },
+        { "ReverseLookup-Mandarin-bpmf-cin-HanyuPinyin",
+          "漢語拼音", "汉语拼音", "Hanyu Pinyin",
+          "反查漢語拼音", "反查汉语拼音", "Reverse Lookup: Hanyu Pinyin" },
+        { "ReverseLookup-Cantonese-Jyutping",
+          "粵語粵拼 (Jyutping)", "粤语粤拼 (Jyutping)", "Cantonese Jyutping",
+          "反查粵語粵拼 (Jyutping)", "反查粤语粤拼 (Jyutping)", "Reverse Lookup: Cantonese Jyutping" },
+    };
+    const int builtin_n = (int)(sizeof(builtins) / sizeof(builtins[0]));
+    if (out) *out = NULL;
+    if (!out) return 0;
+
+    char lang_buf[16] = "zh-HK";
+    if (ui_lang && ui_lang[0]) {
+        snprintf(lang_buf, sizeof(lang_buf), "%s", ui_lang);
+    } else if (sess && sess->runtime) {
+        KkAppearance appearance;
+        if (kk_linux_get_appearance(sess, &appearance) == 0 && appearance.ui_language[0]) {
+            snprintf(lang_buf, sizeof(lang_buf), "%s", appearance.ui_language);
+        }
+    }
+
+    RevCustomEntry *customs = NULL;
+    int custom_n = 0;
+    int custom_cap = 0;
+    if (sess && sess->runtime) {
+        KkImInfo *ims = NULL;
+        int im_n = kk_linux_list_ims_all(sess, 1, &ims);
+        for (int i = 0; i < im_n; i++) {
+            const char *id = ims[i].identifier;
+            if (strncmp(id, "Generic-", 8) != 0 || is_builtin_generic_module(id)) {
+                continue;
+            }
+            if (custom_n >= custom_cap) {
+                int next = custom_cap ? custom_cap * 2 : 8;
+                RevCustomEntry *grown = (RevCustomEntry *)realloc(customs, (size_t)next * sizeof(RevCustomEntry));
+                if (!grown) break;
+                customs = grown;
+                custom_cap = next;
+            }
+            memset(&customs[custom_n], 0, sizeof(customs[custom_n]));
+            snprintf(customs[custom_n].id, sizeof(customs[custom_n].id), "%s", id);
+            snprintf(customs[custom_n].fallback_name, sizeof(customs[custom_n].fallback_name), "%s", ims[i].localized_name);
+            char path_buf[4400];
+            if (!find_generic_cin_path(sess, id, path_buf, sizeof(path_buf),
+                                       customs[custom_n].filename, sizeof(customs[custom_n].filename)) ||
+                !customs[custom_n].filename[0]) {
+                snprintf(customs[custom_n].filename, sizeof(customs[custom_n].filename), "%s.cin", id + 8);
+            }
+            custom_n++;
+        }
+        kk_linux_ims_free(ims);
+        for (int i = 0; i < custom_n; i++) {
+            for (int j = i + 1; j < custom_n; j++) {
+                int cmp = strcasecmp(customs[j].filename, customs[i].filename);
+                if (cmp < 0 || (cmp == 0 && strcmp(customs[j].id, customs[i].id) < 0)) {
+                    RevCustomEntry tmp = customs[i];
+                    customs[i] = customs[j];
+                    customs[j] = tmp;
+                }
+            }
+        }
+    }
+
+    int total = builtin_n + custom_n;
+    KkReverseLookupOption *opts = (KkReverseLookupOption *)calloc((size_t)total, sizeof(KkReverseLookupOption));
+    if (!opts) {
+        free(customs);
+        return 0;
+    }
+    for (int i = 0; i < builtin_n; i++) {
+        snprintf(opts[i].key, sizeof(opts[i].key), "%s", builtins[i].key);
+        snprintf(opts[i].menu_label, sizeof(opts[i].menu_label), "%s",
+                 pick_ui_lang(lang_buf, builtins[i].menu_hk, builtins[i].menu_cn, builtins[i].menu_en));
+        snprintf(opts[i].prefs_label, sizeof(opts[i].prefs_label), "%s",
+                 pick_ui_lang(lang_buf, builtins[i].prefs_hk, builtins[i].prefs_cn, builtins[i].prefs_en));
+    }
+    const char *prefix = pick_ui_lang(lang_buf, "反查：", "反查：", "Reverse Lookup: ");
+    for (int i = 0; i < custom_n; i++) {
+        KkReverseLookupOption *opt = &opts[builtin_n + i];
+        char disp[160] = {0};
+        if (!kk_linux_custom_cin_localized_name(sess, customs[i].id, lang_buf, disp, sizeof(disp))) {
+            kk_linux_localize_im_name(customs[i].id, customs[i].fallback_name, lang_buf, disp, sizeof(disp));
+        }
+        snprintf(opt->key, sizeof(opt->key), "ReverseLookup-%s", customs[i].id);
+        snprintf(opt->menu_label, sizeof(opt->menu_label), "%s", disp);
+        snprintf(opt->prefs_label, sizeof(opt->prefs_label), "%s%s", prefix, disp);
+    }
+    free(customs);
+    *out = opts;
+    return total;
+}
+
+void kk_linux_reverse_lookups_free(KkReverseLookupOption *opts) {
+    free(opts);
+}
+
+int kk_linux_reverse_lookup_matches(const char *active_rev, const char *opt_key) {
+    if (!opt_key || !opt_key[0]) {
+        return (!active_rev || !active_rev[0]) ? 1 : 0;
+    }
+    if (!active_rev || !active_rev[0]) {
+        return 0;
+    }
+    if (!strcmp(active_rev, opt_key)) {
+        return 1;
+    }
+    if (strncmp(opt_key, "ReverseLookup-", 14) == 0 && !strcmp(active_rev, opt_key + 14)) {
+        return 1;
+    }
+    return 0;
+}
+
 int kk_linux_phrase_import(KkLinuxSession *sess, const char *path) {
     char db[4200];
     kk_linux_phrase_db_path(sess, db, sizeof(db));

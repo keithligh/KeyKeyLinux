@@ -24,6 +24,7 @@ typedef struct {
     void (*hold_preedit)(void *user, int hold);
     void (*open_prefs)(void *user);
     void (*open_pad)(void *user);
+    void (*state_changed)(void *user);
     void *user;
 } KkUiCallbacks;
 
