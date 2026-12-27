@@ -57,7 +57,7 @@
 
 - Placing `kk_linux_list_reverse_lookups` in `kk_core.c` (already linked into all 5 Linux binaries) avoids adding new source files or build targets while eliminating three-way drift.
 - **Risks:** `libibus-1.0` floating-ref double-free (`GInitiallyUnowned`), non-recursive `g_engine_lock` deadlock if locked inside `register_engine_properties`, and re-entrant `PROP_STATE_UNCHECKED` radio deselection events. All three are structurally prevented by design and tested live under `ibus-daemon`.
-- **Rollback:** Standard `git checkout -- .` back to `922d52b` (`v1.0.77`).
+- **Rollback:** Explicitly restore `v1.0.78` paths from `922d52b` (`git restore --source=922d52b -- Linux/ Packaging/ Tools/ README.md README.en.md CHANGELOG.md RUN_NOTES.md asga.policy.json releases.json releases/keykey-deb.json docs/upstream-parity-plan.md`, or `git revert a95c294`) so staged/committed changes revert cleanly without clobbering unrelated local work.
 
 ## 6. Verification Plan
 

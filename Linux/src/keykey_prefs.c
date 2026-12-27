@@ -2638,12 +2638,7 @@ static void set_phrase_status(PrefsApp *app, const char *text) {
 }
 
 static int is_builtin_generic(const char *id) {
-    const char *ids[] = {
-        "Generic-Relaxhk-cin", "Generic-NewYale-cin", "Generic-simplex-cin", "Generic-cj-cin",
-        "Generic-simplex5-hk-cin", "Generic-cj5-hk-cin", "Generic-stroke5-cin", NULL
-    };
-    for (int i = 0; ids[i]; i++) if (!strcmp(id, ids[i])) return 1;
-    return 0;
+    return kk_linux_is_builtin_generic_module(id);
 }
 
 static void cin_filename_for_user_dir(const char *user_dir, const char *id, char *out, size_t out_len) {

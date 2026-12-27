@@ -197,6 +197,7 @@ grep -q 'kk_linux_list_reverse_lookups' "$ROOT_DIR/Linux/src/keykey_prefs.c" || 
 grep -q 'kk_linux_list_reverse_lookups' "$ROOT_DIR/Linux/src/ibus_engine.c" || fail "IBus property menu does not use shared kk_linux_list_reverse_lookups SSOT"
 grep -q 'engine_class->property_activate' "$ROOT_DIR/Linux/src/ibus_engine.c" || fail "IBus engine does not wire property_activate"
 grep -q 'ibus_engine_register_properties' "$ROOT_DIR/Linux/src/ibus_engine.c" || fail "IBus engine does not register top-bar properties"
+grep -q 'ibus_engine_update_property' "$ROOT_DIR/Linux/src/ibus_engine.c" || fail "IBus engine does not emit ibus_engine_update_property for GNOME Shell"
 sync_dir="$(mktemp -d /tmp/keykey-sync-XXXX)"
 sync_err="$(mktemp /tmp/keykey-sync-err-XXXX)"
 if [ -n "${DISPLAY:-}" ]; then
@@ -391,6 +392,8 @@ if command -v weston >/dev/null 2>&1 && command -v Xwayland >/dev/null 2>&1; the
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>ShouldShowFloatingBar</key><false/>
+<key>ShouldUseNotifyWindow</key><string>false</string>
+<key>ToggleInputMethodWithControlBackslash</key><string>true</string>
 </dict></plist>
 EOF
     rm -f /tmp/keykey-focus.log
@@ -441,6 +444,44 @@ def flatten_props(prop_list):
     return out
 
 panel.connect("register-properties", lambda _p, pl: registered_snapshots.append(flatten_props(pl)))
+
+# Model GNOME Shell 46 IBusManager + keyboard.js: disconnect register-properties
+# after the first non-empty IBusPropList and apply all later changes exclusively
+# via update-property (recursive across PROP_TYPE_MENU sub_props).
+gnome_state = {"props": None, "reg_id": 0, "updated_keys": [], "fw_after_shift_space": None}
+
+def on_gnome_register(_p, pl):
+    flat = flatten_props(pl)
+    if "KeyKey.UI.FloatingBar" not in flat:
+        return
+    gnome_state["props"] = flat
+    if gnome_state["reg_id"]:
+        panel.disconnect(gnome_state["reg_id"])
+        gnome_state["reg_id"] = 0
+
+def apply_gnome_update(props_map, prop):
+    if not props_map or prop is None:
+        return False
+    key = prop.get_key()
+    ptype = int(prop.get_prop_type())
+    for k, entry in props_map.items():
+        if k == key and entry["type"] == ptype:
+            entry["state"] = int(prop.get_state())
+            if prop.get_label():
+                entry["label"] = prop.get_label().get_text()
+            return True
+        if entry["type"] == int(IBus.PropType.MENU) and apply_gnome_update(entry["sub"], prop):
+            return True
+    return False
+
+def on_gnome_update(_p, prop):
+    if prop is None:
+        return
+    gnome_state["updated_keys"].append(prop.get_key())
+    apply_gnome_update(gnome_state["props"], prop)
+
+gnome_state["reg_id"] = panel.connect("register-properties", on_gnome_register)
+panel.connect("update-property", on_gnome_update)
 
 ctx = bus.create_input_context("wayland-native-smoke")
 ctx.set_capabilities(IBus.Capabilite.PREEDIT_TEXT | IBus.Capabilite.FOCUS)
@@ -516,12 +557,32 @@ def step6():
     ctx.property_activate("KeyKey.IM.SmartCantonese", IBus.PropState.UNCHECKED)
     ctx.property_activate("KeyKey.IM.Generic-cj5-hk-cin", IBus.PropState.CHECKED)
     ctx.property_activate("KeyKey.IM.SmartCantonese", IBus.PropState.UNCHECKED)
-    GLib.timeout_add(250, step7)
+    GLib.timeout_add(250, step6b)
+    return False
+
+def step6b():
+    # Toggle Full-Width ON via Shift+Space keyboard shortcut, verify GNOME Shell 46
+    # receives update-property CHECKED, then disable it via top-bar switch UNCHECKED.
+    ctx.process_key_event(ord(" "), 0, IBus.ModifierType.SHIFT_MASK)
+    GLib.timeout_add(200, step6c)
+    return False
+
+def step6c():
+    if gnome_state["props"] and "KeyKey.Mode.FullWidth" in gnome_state["props"]:
+        gnome_state["fw_after_shift_space"] = gnome_state["props"]["KeyKey.Mode.FullWidth"]["state"]
+    ctx.property_activate("KeyKey.Mode.FullWidth", IBus.PropState.UNCHECKED)
+    GLib.timeout_add(200, step7)
     return False
 
 def step7():
     for ch in "a 1":
         ctx.process_key_event(ord(ch), 0, 0)
+    GLib.timeout_add(250, step7b)
+    return False
+
+def step7b():
+    # Verify Ctrl+\ IM cycling emits update-property even when ShouldUseNotifyWindow=false.
+    ctx.process_key_event(ord("\\"), 51, IBus.ModifierType.CONTROL_MASK)
     GLib.timeout_add(250, step8)
     return False
 
@@ -543,7 +604,8 @@ assert bar_states.get("initial_hidden") is False, f"Floating bar should stay hid
 assert bar_states.get("after_restore") is True, f"Floating bar did not restore via KeyKey.UI.FloatingBar: {bar_states}"
 assert plist_data.get("ShouldShowFloatingBar") in (True, "true"), f"ShouldShowFloatingBar not persisted true: {plist_data}"
 assert "ReverseLookup-Cantonese-Jyutping" in plist_data.get("ActivatedAroundFilters", []), f"ReverseLookup-Cantonese-Jyutping not persisted: {plist_data}"
-assert plist_data.get("PrimaryInputMethod") == "Generic-cj5-hk-cin", f"Generic-cj5-hk-cin not persisted after property_activate: {plist_data}"
+final_im = plist_data.get("PrimaryInputMethod")
+assert final_im and final_im != "Generic-cj5-hk-cin" and final_im != "SmartCantonese", f"Ctrl+\\ did not cycle away from Generic-cj5-hk-cin with ShouldUseNotifyWindow=false: {plist_data}"
 
 non_empty = [s for s in registered_snapshots if "KeyKey.UI.FloatingBar" in s]
 assert len(non_empty) >= 3, f"Expected >= 3 KeyKey register-properties updates, got {len(non_empty)} of {len(registered_snapshots)}"
@@ -565,7 +627,7 @@ for required_key in [
 
 assert first_props["KeyKey.UI.FloatingBar"]["state"] == int(IBus.PropState.UNCHECKED), f"Initial FloatingBar prop should be UNCHECKED: {first_props}"
 assert last_props["KeyKey.UI.FloatingBar"]["state"] == int(IBus.PropState.CHECKED), f"Final FloatingBar prop should be CHECKED: {last_props}"
-assert last_props["KeyKey.IM.Generic-cj5-hk-cin"]["state"] == int(IBus.PropState.CHECKED), f"Final IM prop should check Generic-cj5-hk-cin: {last_props}"
+assert last_props["KeyKey.IM.Generic-cj5-hk-cin"]["state"] == int(IBus.PropState.CHECKED) or last_props[f"KeyKey.IM.{final_im}"]["state"] == int(IBus.PropState.CHECKED), f"Final IM prop should check active IM: {last_props}"
 assert last_props["KeyKey.IM.SmartCantonese"]["state"] == int(IBus.PropState.UNCHECKED), f"Final IM prop should uncheck SmartCantonese: {last_props}"
 
 rev_sub = last_props["KeyKey.Menu.ReverseLookup"]["sub"]
@@ -586,6 +648,27 @@ expected_rev_keys = [
 assert list(rev_sub.keys()) == expected_rev_keys, f"ReverseLookup submenu mismatch: {list(rev_sub.keys())}"
 assert rev_sub["KeyKey.Rev.ReverseLookup-Cantonese-Jyutping"]["state"] == int(IBus.PropState.CHECKED), f"Jyutping reverse lookup should remain CHECKED: {rev_sub}"
 assert rev_sub["KeyKey.Rev.Off"]["state"] == int(IBus.PropState.UNCHECKED), f"Off reverse lookup should be UNCHECKED: {rev_sub}"
+
+# Verify GNOME Shell 46 one-shot register-properties + update-property state parity.
+gprops = gnome_state["props"]
+ukeys = gnome_state["updated_keys"]
+assert gprops is not None and gnome_state["reg_id"] == 0, f"GNOME one-shot register-properties did not fire/disconnect: {gnome_state}"
+for want_u in [
+    "KeyKey.UI.FloatingBar",
+    "KeyKey.Rev.ReverseLookup-Cantonese-Jyutping",
+    "KeyKey.IM.Generic-cj5-hk-cin",
+    "KeyKey.Mode.FullWidth",
+]:
+    assert want_u in ukeys, f"Missing update-property signal for {want_u}: {ukeys}"
+assert gnome_state["fw_after_shift_space"] == int(IBus.PropState.CHECKED), f"Shift+Space did not update GNOME FullWidth prop to CHECKED: {gnome_state}"
+assert gprops["KeyKey.Mode.FullWidth"]["state"] == int(IBus.PropState.UNCHECKED), f"Top-bar FullWidth UNCHECKED did not update GNOME state: {gprops}"
+assert gprops["KeyKey.UI.FloatingBar"]["state"] == int(IBus.PropState.CHECKED), f"GNOME FloatingBar state not updated via update-property: {gprops}"
+assert f"KeyKey.IM.{final_im}" in ukeys, f"Ctrl+\\ did not emit update-property for {final_im} when ShouldUseNotifyWindow=false: {ukeys}"
+assert gprops[f"KeyKey.IM.{final_im}"]["state"] == int(IBus.PropState.CHECKED), f"GNOME final IM {final_im} not checked via update-property: {gprops}"
+assert gprops["KeyKey.IM.Generic-cj5-hk-cin"]["state"] == int(IBus.PropState.UNCHECKED), f"GNOME Generic-cj5-hk-cin not unchecked after Ctrl+\\: {gprops}"
+assert gprops["KeyKey.IM.SmartCantonese"]["state"] == int(IBus.PropState.UNCHECKED), f"GNOME old IM not unchecked via update-property: {gprops}"
+assert gprops["KeyKey.Menu.ReverseLookup"]["sub"]["KeyKey.Rev.ReverseLookup-Cantonese-Jyutping"]["state"] == int(IBus.PropState.CHECKED), f"GNOME reverse-lookup sub-prop not updated via update-property: {gprops}"
+assert gprops["KeyKey.Menu.ReverseLookup"]["sub"]["KeyKey.Rev.Off"]["state"] == int(IBus.PropState.UNCHECKED), f"GNOME reverse-lookup Off sub-prop not unchecked via update-property: {gprops}"
 
 assert committed == ["唔該", "你好", "日"], f"Unexpected commits: {committed}"
 m = None

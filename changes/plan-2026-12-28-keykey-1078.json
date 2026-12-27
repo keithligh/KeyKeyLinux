@@ -20,6 +20,6 @@
     "smoke_required": true,
     "human_release_approval_required": true
   },
-  "results_summary": "Wired the Ubuntu GNOME Top-Bar / IBus Property Menu (IBusPropList registration + property_activate handler with radio deselection guard and Floating Bar restore) in Linux/src/ibus_engine.c, unified the ReverseLookup-* submenu SSOT in kk_linux_list_reverse_lookups across keykey_prefs.c, keykey_ui.c, and ibus_engine.c, and passed Rust unit tests plus expanded Ubuntu desktop/Wayland+IBus property_activate smoke checks for 1.0.78.",
+  "results_summary": "Wired the Ubuntu GNOME Top-Bar / IBus Property Menu (cached IBusPropList + ibus_engine_update_property for GNOME Shell 46 + property_activate handler with radio deselection guard and Floating Bar restore) in Linux/src/ibus_engine.c, unified the ReverseLookup-* submenu SSOT in kk_linux_list_reverse_lookups across keykey_prefs.c, keykey_ui.c, and ibus_engine.c, and passed Rust unit tests plus expanded Ubuntu desktop/Wayland+IBus GNOME Shell 46 update-property smoke checks for 1.0.78.",
   "decision": "Awaiting explicit human approval before a user-facing GitHub Release."
 }

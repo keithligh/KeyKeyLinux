@@ -26,6 +26,10 @@ typedef struct _KeyKeyEngine {
     KkLinuxSession sess;
     KkUiHost *ui;
     GFileMonitor *reload_monitor;
+    IBusPropList *prop_list;
+    char prop_ui_lang[16];
+    char prop_primary_im[160];
+    char *prop_custom_sig;
     int ready;
     int secure;
     /* GTK/IBus commits or clears a visible preedit on the departing client.
@@ -57,7 +61,7 @@ static pthread_t g_press_thread;
 static int g_press_thread_started = 0;
 static pthread_mutex_t g_engine_lock = PTHREAD_MUTEX_INITIALIZER;
 static void debug_focus_line(const char *line);
-static void register_engine_properties(KeyKeyEngine *engine);
+static void sync_engine_properties(KeyKeyEngine *engine, int force_register);
 
 static void apply_snapshot(KeyKeyEngine *engine, KkSnapshot *snap) {
     IBusEngine *ibus = IBUS_ENGINE(engine);
@@ -133,7 +137,7 @@ static void ui_cycle(void *user) {
     kk_linux_signal_config_reload(engine->sess.user_dir);
     apply_snapshot(engine, &snap);
     kk_snapshot_free(&snap);
-    register_engine_properties(engine);
+    sync_engine_properties(engine, 0);
 }
 static void ui_select_im(void *user, const char *identifier) {
     KeyKeyEngine *engine = (KeyKeyEngine *)user;
@@ -143,7 +147,7 @@ static void ui_select_im(void *user, const char *identifier) {
     kk_linux_signal_config_reload(engine->sess.user_dir);
     apply_snapshot(engine, &snap);
     kk_snapshot_free(&snap);
-    register_engine_properties(engine);
+    sync_engine_properties(engine, 0);
 }
 static void ui_alpha(void *user) {
     KeyKeyEngine *engine = (KeyKeyEngine *)user;
@@ -152,7 +156,7 @@ static void ui_alpha(void *user) {
     kk_linux_toggle_alphanumeric(&engine->sess, &snap);
     apply_snapshot(engine, &snap);
     kk_snapshot_free(&snap);
-    register_engine_properties(engine);
+    sync_engine_properties(engine, 0);
 }
 static void ui_width(void *user) {
     KeyKeyEngine *engine = (KeyKeyEngine *)user;
@@ -161,7 +165,7 @@ static void ui_width(void *user) {
     kk_linux_toggle_full_width_toast(&engine->sess, &snap);
     apply_snapshot(engine, &snap);
     kk_snapshot_free(&snap);
-    register_engine_properties(engine);
+    sync_engine_properties(engine, 0);
 }
 static void ui_simp(void *user) {
     KeyKeyEngine *engine = (KeyKeyEngine *)user;
@@ -171,10 +175,10 @@ static void ui_simp(void *user) {
     kk_linux_signal_config_reload(engine->sess.user_dir);
     apply_snapshot(engine, &snap);
     kk_snapshot_free(&snap);
-    register_engine_properties(engine);
+    sync_engine_properties(engine, 0);
 }
 static void ui_state_changed(void *user) {
-    register_engine_properties((KeyKeyEngine *)user);
+    sync_engine_properties((KeyKeyEngine *)user, 0);
 }
 static void ui_select(void *user, uint32_t idx) {
     KeyKeyEngine *engine = (KeyKeyEngine *)user;
@@ -955,67 +959,127 @@ static const char *engine_t(const KkAppearance *app, const char *hk, const char 
     return hk;
 }
 
-static void register_engine_properties(KeyKeyEngine *engine) {
-    if (!engine || !engine->ready) {
-        return;
-    }
-    KkAppearance appearance;
-    kk_linux_get_appearance(&engine->sess, &appearance);
-    /* IBusText, IBusProperty, and IBusPropList are GInitiallyUnowned;
-     * ibus_property_new/set_symbol, ibus_prop_list_append, and
-     * ibus_engine_register_properties sink floating refs automatically. */
-    IBusPropList *props = ibus_prop_list_new();
-
-    KkImInfo *ims = NULL;
-    int im_n = kk_linux_list_ims_all(&engine->sess, 0, &ims);
-    char *primary = kk_bytes_to_cstr(kk_runtime_primary_im(engine->sess.runtime));
+static char *alloc_custom_im_signature(const KkImInfo *ims, int im_n) {
+    size_t need = 1;
     for (int i = 0; i < im_n; i++) {
+        const char *id = ims[i].identifier;
+        if (strncmp(id, "Generic-", 8) != 0 || kk_linux_is_builtin_generic_module(id)) {
+            continue;
+        }
+        need += strlen(id) + 1;
+    }
+    char *sig = (char *)malloc(need);
+    if (!sig) return NULL;
+    size_t used = 0;
+    sig[0] = 0;
+    for (int i = 0; i < im_n; i++) {
+        const char *id = ims[i].identifier;
+        if (strncmp(id, "Generic-", 8) != 0 || kk_linux_is_builtin_generic_module(id)) {
+            continue;
+        }
+        size_t len = strlen(id);
+        if (used) sig[used++] = '|';
+        memcpy(sig + used, id, len);
+        used += len;
+        sig[used] = 0;
+    }
+    return sig;
+}
+
+static const char *alpha_prop_label(const KkAppearance *appearance) {
+    return appearance->ignore_shift_toggle
+        ? engine_t(appearance, "中/英（英數模式）", "中/英（英数模式）", "中/英 (English Mode)")
+        : engine_t(appearance, "中/英 · 英數模式 (Shift)", "中/英 · 英数模式 (Shift)", "中/英 · English Mode (Shift)");
+}
+
+static void update_leaf_property(KeyKeyEngine *engine, IBusProperty *p,
+                                 const char *want_label, const char *want_sym,
+                                 gboolean want_vis, IBusPropState want_state) {
+    int changed = 0;
+    if (!engine || !p) return;
+    if (want_label) {
+        IBusText *cur_t = ibus_property_get_label(p);
+        const char *cur = cur_t ? ibus_text_get_text(cur_t) : "";
+        if (!cur || strcmp(cur, want_label) != 0) {
+            ibus_property_set_label(p, ibus_text_new_from_string(want_label));
+            changed = 1;
+        }
+    }
+    if (want_sym) {
+        IBusText *cur_s = ibus_property_get_symbol(p);
+        const char *cur = cur_s ? ibus_text_get_text(cur_s) : "";
+        if (!cur || strcmp(cur, want_sym) != 0) {
+            ibus_property_set_symbol(p, ibus_text_new_from_string(want_sym));
+            changed = 1;
+        }
+    }
+    if (ibus_property_get_visible(p) != want_vis) {
+        ibus_property_set_visible(p, want_vis);
+        changed = 1;
+    }
+    if (ibus_property_get_state(p) != want_state) {
+        ibus_property_set_state(p, want_state);
+        changed = 1;
+    }
+    if (changed) {
+        ibus_engine_update_property(IBUS_ENGINE(engine), p);
+    }
+}
+
+static IBusPropList *build_engine_prop_list(KeyKeyEngine *engine,
+                                            const KkAppearance *appearance,
+                                            const KkImInfo *all_ims, int all_im_n,
+                                            char *owned_custom_sig) {
+    /* Retain a non-floating owned reference on KeyKeyEngine via g_object_ref_sink
+     * so ibus_engine_register_properties and ibus_engine_update_property can
+     * borrow props without consuming engine->prop_list. */
+    IBusPropList *props = ibus_prop_list_new();
+    g_object_ref_sink(props);
+
+    char *primary = kk_bytes_to_cstr(kk_runtime_primary_im(engine->sess.runtime));
+    snprintf(engine->prop_primary_im, sizeof(engine->prop_primary_im), "%s", primary ? primary : "");
+    for (int i = 0; i < all_im_n; i++) {
         char key[160];
         char badge[16];
         char label[160];
-        snprintf(key, sizeof(key), "KeyKey.IM.%s", ims[i].identifier);
-        kk_linux_im_badge(ims[i].identifier, ims[i].localized_name, badge, sizeof(badge));
+        snprintf(key, sizeof(key), "KeyKey.IM.%s", all_ims[i].identifier);
+        kk_linux_im_badge(all_ims[i].identifier, all_ims[i].localized_name, badge, sizeof(badge));
         if (badge[0]) {
-            snprintf(label, sizeof(label), "%s  %s", ims[i].localized_name, badge);
+            snprintf(label, sizeof(label), "%s  %s", all_ims[i].localized_name, badge);
         } else {
-            snprintf(label, sizeof(label), "%s", ims[i].localized_name);
+            snprintf(label, sizeof(label), "%s", all_ims[i].localized_name);
         }
-        IBusPropState st = (primary && !strcmp(ims[i].identifier, primary))
+        gboolean vis = all_ims[i].suppressed ? FALSE : TRUE;
+        IBusPropState st = (vis && primary && !strcmp(all_ims[i].identifier, primary))
             ? PROP_STATE_CHECKED
             : PROP_STATE_UNCHECKED;
         IBusProperty *p = ibus_property_new(
             key, PROP_TYPE_RADIO, ibus_text_new_from_string(label),
-            NULL, NULL, TRUE, TRUE, st, NULL);
+            NULL, NULL, TRUE, vis, st, NULL);
         const char *sym = engine->sess.alphanumeric ? "英" : (badge[0] ? badge : "粵");
         ibus_property_set_symbol(p, ibus_text_new_from_string(sym));
         ibus_prop_list_append(props, p);
     }
-    kk_linux_ims_free(ims);
     free(primary);
 
     ibus_prop_list_append(props, ibus_property_new(
         "KeyKey.Sep.IM", PROP_TYPE_SEPARATOR, NULL, NULL, NULL, TRUE, TRUE, PROP_STATE_UNCHECKED, NULL));
 
-    if (!appearance.caps_lock_alphanumeric) {
-        const char *alpha_label = appearance.ignore_shift_toggle
-            ? engine_t(&appearance, "中/英（英數模式）", "中/英（英数模式）", "中/英 (English Mode)")
-            : engine_t(&appearance, "中/英 · 英數模式 (Shift)", "中/英 · 英数模式 (Shift)", "中/英 · English Mode (Shift)");
-        ibus_prop_list_append(props, ibus_property_new(
-            "KeyKey.Mode.Alpha", PROP_TYPE_TOGGLE,
-            ibus_text_new_from_string(alpha_label),
-            NULL, NULL, TRUE, TRUE,
-            engine->sess.alphanumeric ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED, NULL));
-    }
+    ibus_prop_list_append(props, ibus_property_new(
+        "KeyKey.Mode.Alpha", PROP_TYPE_TOGGLE,
+        ibus_text_new_from_string(alpha_prop_label(appearance)),
+        NULL, NULL, TRUE, appearance->caps_lock_alphanumeric ? FALSE : TRUE,
+        engine->sess.alphanumeric ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED, NULL));
 
     ibus_prop_list_append(props, ibus_property_new(
         "KeyKey.Mode.FullWidth", PROP_TYPE_TOGGLE,
-        ibus_text_new_from_string(engine_t(&appearance, "全形模式 (Shift+Space)", "全角模式 (Shift+Space)", "Full-Width Mode (Shift+Space)")),
+        ibus_text_new_from_string(engine_t(appearance, "全形模式 (Shift+Space)", "全角模式 (Shift+Space)", "Full-Width Mode (Shift+Space)")),
         NULL, NULL, TRUE, TRUE,
         engine->sess.full_width ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED, NULL));
 
     ibus_prop_list_append(props, ibus_property_new(
         "KeyKey.Mode.Simplified", PROP_TYPE_TOGGLE,
-        ibus_text_new_from_string(engine_t(&appearance, "簡體中文輸出", "简体中文输出", "Simplified Chinese Output")),
+        ibus_text_new_from_string(engine_t(appearance, "簡體中文輸出", "简体中文输出", "Simplified Chinese Output")),
         NULL, NULL, TRUE, TRUE,
         kk_linux_is_sc(&engine->sess) ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED, NULL));
 
@@ -1024,18 +1088,18 @@ static void register_engine_properties(KeyKeyEngine *engine) {
 
     ibus_prop_list_append(props, ibus_property_new(
         "KeyKey.Tool.Symbols", PROP_TYPE_NORMAL,
-        ibus_text_new_from_string(engine_t(&appearance, "符號與罐頭訊息表", "符号与罐头讯息表", "Symbols & Snippets")),
+        ibus_text_new_from_string(engine_t(appearance, "符號與罐頭訊息表", "符号与罐头讯息表", "Symbols & Snippets")),
         NULL, NULL, TRUE, TRUE, PROP_STATE_UNCHECKED, NULL));
 
     ibus_prop_list_append(props, ibus_property_new(
         "KeyKey.Tool.Punctuation", PROP_TYPE_NORMAL,
-        ibus_text_new_from_string(engine_t(&appearance, "標點符號鍵盤", "标点符号键盘", "Punctuation Keyboard")),
+        ibus_text_new_from_string(engine_t(appearance, "標點符號鍵盤", "标点符号键盘", "Punctuation Keyboard")),
         NULL, NULL, TRUE, TRUE, PROP_STATE_UNCHECKED, NULL));
 
     IBusPropList *rev_props = ibus_prop_list_new();
     char *active_rev = kk_linux_active_reverse_lookup(&engine->sess);
     KkReverseLookupOption *rev_opts = NULL;
-    int rev_n = kk_linux_list_reverse_lookups(&engine->sess, appearance.ui_language, &rev_opts);
+    int rev_n = kk_linux_list_reverse_lookups(&engine->sess, appearance->ui_language, &rev_opts);
     for (int i = 0; i < rev_n; i++) {
         char rkey[192];
         if (rev_opts[i].key[0]) {
@@ -1054,7 +1118,7 @@ static void register_engine_properties(KeyKeyEngine *engine) {
     free(active_rev);
     ibus_prop_list_append(props, ibus_property_new(
         "KeyKey.Menu.ReverseLookup", PROP_TYPE_MENU,
-        ibus_text_new_from_string(engine_t(&appearance, "反查編碼", "反查编码", "Reverse Lookup")),
+        ibus_text_new_from_string(engine_t(appearance, "反查編碼", "反查编码", "Reverse Lookup")),
         NULL, NULL, TRUE, TRUE, PROP_STATE_UNCHECKED, rev_props));
 
     ibus_prop_list_append(props, ibus_property_new(
@@ -1062,16 +1126,156 @@ static void register_engine_properties(KeyKeyEngine *engine) {
 
     ibus_prop_list_append(props, ibus_property_new(
         "KeyKey.UI.FloatingBar", PROP_TYPE_TOGGLE,
-        ibus_text_new_from_string(engine_t(&appearance, "顯示浮動語言列", "显示浮动语言栏", "Show Floating Language Bar")),
+        ibus_text_new_from_string(engine_t(appearance, "顯示浮動語言列", "显示浮动语言栏", "Show Floating Language Bar")),
         NULL, NULL, TRUE, TRUE,
-        appearance.show_floating_bar ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED, NULL));
+        appearance->show_floating_bar ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED, NULL));
 
     ibus_prop_list_append(props, ibus_property_new(
         "KeyKey.Action.Preferences", PROP_TYPE_NORMAL,
-        ibus_text_new_from_string(engine_t(&appearance, "偏好設定...", "偏好设置...", "Preferences...")),
+        ibus_text_new_from_string(engine_t(appearance, "偏好設定...", "偏好设置...", "Preferences...")),
         NULL, NULL, TRUE, TRUE, PROP_STATE_UNCHECKED, NULL));
 
-    ibus_engine_register_properties(IBUS_ENGINE(engine), props);
+    snprintf(engine->prop_ui_lang, sizeof(engine->prop_ui_lang), "%s", appearance->ui_language);
+    free(engine->prop_custom_sig);
+    engine->prop_custom_sig = owned_custom_sig ? owned_custom_sig : strdup("");
+    return props;
+}
+
+static void sync_engine_properties(KeyKeyEngine *engine, int force_register) {
+    if (!engine || !engine->ready) {
+        return;
+    }
+    KkAppearance appearance;
+    kk_linux_get_appearance(&engine->sess, &appearance);
+    KkImInfo *all_ims = NULL;
+    int all_im_n = kk_linux_list_ims_all(&engine->sess, 1, &all_ims);
+    char *custom_sig = alloc_custom_im_signature(all_ims, all_im_n);
+    const char *cur_sig = custom_sig ? custom_sig : "";
+
+    if (!engine->prop_list || !engine->prop_custom_sig || strcmp(cur_sig, engine->prop_custom_sig) != 0) {
+        if (engine->prop_list) {
+            g_object_unref(engine->prop_list);
+            engine->prop_list = NULL;
+        }
+        engine->prop_list = build_engine_prop_list(engine, &appearance, all_ims, all_im_n, custom_sig);
+        ibus_engine_register_properties(IBUS_ENGINE(engine), engine->prop_list);
+        kk_linux_ims_free(all_ims);
+        return;
+    }
+    free(custom_sig);
+
+    int lang_changed = strcmp(appearance.ui_language, engine->prop_ui_lang) != 0;
+    KkReverseLookupOption *rev_opts = NULL;
+    int rev_n = 0;
+    if (lang_changed) {
+        rev_n = kk_linux_list_reverse_lookups(&engine->sess, appearance.ui_language, &rev_opts);
+        snprintf(engine->prop_ui_lang, sizeof(engine->prop_ui_lang), "%s", appearance.ui_language);
+    }
+
+    char *primary = kk_bytes_to_cstr(kk_runtime_primary_im(engine->sess.runtime));
+    snprintf(engine->prop_primary_im, sizeof(engine->prop_primary_im), "%s", primary ? primary : "");
+    char *active_rev = kk_linux_active_reverse_lookup(&engine->sess);
+    int sc_on = kk_linux_is_sc(&engine->sess) ? 1 : 0;
+
+    for (guint idx = 0; ; idx++) {
+        IBusProperty *p = ibus_prop_list_get(engine->prop_list, idx);
+        if (!p) break;
+        const gchar *k = ibus_property_get_key(p);
+        if (!k) continue;
+
+        if (strncmp(k, "KeyKey.IM.", 10) == 0) {
+            const char *im_id = k + 10;
+            const KkImInfo *found = NULL;
+            for (int i = 0; i < all_im_n; i++) {
+                if (!strcmp(all_ims[i].identifier, im_id)) {
+                    found = &all_ims[i];
+                    break;
+                }
+            }
+            if (!found) {
+                update_leaf_property(engine, p, NULL, NULL, FALSE, PROP_STATE_UNCHECKED);
+                continue;
+            }
+            char badge[16];
+            char label[160];
+            kk_linux_im_badge(found->identifier, found->localized_name, badge, sizeof(badge));
+            if (badge[0]) {
+                snprintf(label, sizeof(label), "%s  %s", found->localized_name, badge);
+            } else {
+                snprintf(label, sizeof(label), "%s", found->localized_name);
+            }
+            gboolean vis = found->suppressed ? FALSE : TRUE;
+            IBusPropState st = (vis && primary && !strcmp(found->identifier, primary))
+                ? PROP_STATE_CHECKED
+                : PROP_STATE_UNCHECKED;
+            const char *sym = engine->sess.alphanumeric ? "英" : (badge[0] ? badge : "粵");
+            update_leaf_property(engine, p, label, sym, vis, st);
+        } else if (!strcmp(k, "KeyKey.Mode.Alpha")) {
+            update_leaf_property(engine, p, alpha_prop_label(&appearance), NULL,
+                                 appearance.caps_lock_alphanumeric ? FALSE : TRUE,
+                                 engine->sess.alphanumeric ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED);
+        } else if (!strcmp(k, "KeyKey.Mode.FullWidth")) {
+            update_leaf_property(engine, p,
+                                 engine_t(&appearance, "全形模式 (Shift+Space)", "全角模式 (Shift+Space)", "Full-Width Mode (Shift+Space)"),
+                                 NULL, TRUE,
+                                 engine->sess.full_width ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED);
+        } else if (!strcmp(k, "KeyKey.Mode.Simplified")) {
+            update_leaf_property(engine, p,
+                                 engine_t(&appearance, "簡體中文輸出", "简体中文输出", "Simplified Chinese Output"),
+                                 NULL, TRUE,
+                                 sc_on ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED);
+        } else if (!strcmp(k, "KeyKey.Tool.Symbols")) {
+            update_leaf_property(engine, p,
+                                 engine_t(&appearance, "符號與罐頭訊息表", "符号与罐头讯息表", "Symbols & Snippets"),
+                                 NULL, TRUE, PROP_STATE_UNCHECKED);
+        } else if (!strcmp(k, "KeyKey.Tool.Punctuation")) {
+            update_leaf_property(engine, p,
+                                 engine_t(&appearance, "標點符號鍵盤", "标点符号键盘", "Punctuation Keyboard"),
+                                 NULL, TRUE, PROP_STATE_UNCHECKED);
+        } else if (!strcmp(k, "KeyKey.Menu.ReverseLookup")) {
+            update_leaf_property(engine, p,
+                                 engine_t(&appearance, "反查編碼", "反查编码", "Reverse Lookup"),
+                                 NULL, TRUE, PROP_STATE_UNCHECKED);
+            IBusPropList *sub = ibus_property_get_sub_props(p);
+            for (guint j = 0; sub; j++) {
+                IBusProperty *sp = ibus_prop_list_get(sub, j);
+                if (!sp) break;
+                const gchar *sk = ibus_property_get_key(sp);
+                if (!sk || strncmp(sk, "KeyKey.Rev.", 11) != 0) continue;
+                const char *opt_key = !strcmp(sk + 11, "Off") ? "" : sk + 11;
+                const char *want_label = NULL;
+                if (rev_opts) {
+                    for (int r = 0; r < rev_n; r++) {
+                        if (!strcmp(rev_opts[r].key, opt_key)) {
+                            want_label = rev_opts[r].menu_label;
+                            break;
+                        }
+                    }
+                }
+                IBusPropState rst = kk_linux_reverse_lookup_matches(active_rev, opt_key)
+                    ? PROP_STATE_CHECKED
+                    : PROP_STATE_UNCHECKED;
+                update_leaf_property(engine, sp, want_label, NULL, TRUE, rst);
+            }
+        } else if (!strcmp(k, "KeyKey.UI.FloatingBar")) {
+            update_leaf_property(engine, p,
+                                 engine_t(&appearance, "顯示浮動語言列", "显示浮动语言栏", "Show Floating Language Bar"),
+                                 NULL, TRUE,
+                                 appearance.show_floating_bar ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED);
+        } else if (!strcmp(k, "KeyKey.Action.Preferences")) {
+            update_leaf_property(engine, p,
+                                 engine_t(&appearance, "偏好設定...", "偏好设置...", "Preferences..."),
+                                 NULL, TRUE, PROP_STATE_UNCHECKED);
+        }
+    }
+
+    if (force_register) {
+        ibus_engine_register_properties(IBUS_ENGINE(engine), engine->prop_list);
+    }
+    kk_linux_reverse_lookups_free(rev_opts);
+    kk_linux_ims_free(all_ims);
+    free(primary);
+    free(active_rev);
 }
 
 static void ensure_ui(KeyKeyEngine *engine) {
@@ -1143,12 +1347,23 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
         snap.beep || snap.open_symbol_window || snap.open_punctuation_keyboard) {
         apply_snapshot(engine, &snap);
     }
-    if (engine->sess.alphanumeric != prev_alpha ||
+    int gen_changed = strcmp(engine->sess.reload_gen, prev_gen) != 0;
+    int im_changed = 0;
+    if (snap.state_changed) {
+        char *cur_im = kk_bytes_to_cstr(kk_runtime_primary_im(engine->sess.runtime));
+        im_changed = !cur_im || strcmp(cur_im, engine->prop_primary_im) != 0;
+        free(cur_im);
+        if (im_changed) {
+            kk_linux_signal_config_reload(engine->sess.user_dir);
+        }
+    }
+    if (im_changed ||
+        engine->sess.alphanumeric != prev_alpha ||
         engine->sess.full_width != prev_fw ||
         kk_linux_is_sc(&engine->sess) != prev_sc ||
-        strcmp(engine->sess.reload_gen, prev_gen) != 0 ||
+        gen_changed ||
         (snap.status_toast && snap.status_toast[0])) {
-        register_engine_properties(engine);
+        sync_engine_properties(engine, 0);
     }
     int handled = snap.handled;
     kk_snapshot_free(&snap);
@@ -1164,7 +1379,7 @@ static void keykey_engine_enable(IBusEngine *ibus) {
             kk_ui_refresh_appearance(engine->ui);
             kk_ui_set_im_active(engine->ui, 1);
         }
-        register_engine_properties(engine);
+        sync_engine_properties(engine, 1);
     }
 }
 
@@ -1212,7 +1427,7 @@ static void keykey_engine_focus_in(IBusEngine *ibus) {
             kk_ui_set_im_active(engine->ui, 1);
             kk_ui_set_focused(engine->ui, client_im_window_onscreen());
         }
-        register_engine_properties(engine);
+        sync_engine_properties(engine, 1);
         if (engine->sess.session &&
             (kk_session_is_composing(engine->sess.session) ||
              kk_session_is_candidate_visible(engine->sess.session))) {
@@ -1367,13 +1582,17 @@ static void on_reload_marker(GFileMonitor *monitor, GFile *file, GFile *other,
         apply_snapshot(engine, &snap);
         kk_snapshot_free(&snap);
     }
-    register_engine_properties(engine);
+    sync_engine_properties(engine, 0);
 }
 
 static void keykey_engine_init(KeyKeyEngine *engine) {
     engine->ready = kk_linux_session_open(&engine->sess, NULL, NULL) == 0;
     engine->ui = NULL;
     engine->reload_monitor = NULL;
+    engine->prop_list = NULL;
+    engine->prop_ui_lang[0] = 0;
+    engine->prop_primary_im[0] = 0;
+    engine->prop_custom_sig = NULL;
     if (engine->ready) {
         char path[4200];
         snprintf(path, sizeof(path), "%s/.keykey_reload_gen", engine->sess.user_dir);
@@ -1388,6 +1607,12 @@ static void keykey_engine_init(KeyKeyEngine *engine) {
 
 static void keykey_engine_finalize(GObject *object) {
     KeyKeyEngine *engine = (KeyKeyEngine *)object;
+    if (engine->prop_list) {
+        g_object_unref(engine->prop_list);
+        engine->prop_list = NULL;
+    }
+    free(engine->prop_custom_sig);
+    engine->prop_custom_sig = NULL;
     if (engine->ui) {
         kk_ui_destroy(engine->ui);
         engine->ui = NULL;
@@ -1455,7 +1680,7 @@ static void keykey_engine_property_activate(IBusEngine *ibus, const gchar *prop_
         }
         kk_linux_set_reverse_lookup(&engine->sess, rev_id);
         kk_linux_signal_config_reload(engine->sess.user_dir);
-        register_engine_properties(engine);
+        sync_engine_properties(engine, 0);
         return;
     }
     if (!strcmp(prop_name, "KeyKey.Mode.Alpha")) {
@@ -1464,7 +1689,7 @@ static void keykey_engine_property_activate(IBusEngine *ibus, const gchar *prop_
             ensure_ui(engine);
             ui_alpha(engine);
         } else {
-            register_engine_properties(engine);
+            sync_engine_properties(engine, 0);
         }
         return;
     }
@@ -1474,7 +1699,7 @@ static void keykey_engine_property_activate(IBusEngine *ibus, const gchar *prop_
             ensure_ui(engine);
             ui_width(engine);
         } else {
-            register_engine_properties(engine);
+            sync_engine_properties(engine, 0);
         }
         return;
     }
@@ -1484,7 +1709,7 @@ static void keykey_engine_property_activate(IBusEngine *ibus, const gchar *prop_
             ensure_ui(engine);
             ui_simp(engine);
         } else {
-            register_engine_properties(engine);
+            sync_engine_properties(engine, 0);
         }
         return;
     }
@@ -1503,7 +1728,7 @@ static void keykey_engine_property_activate(IBusEngine *ibus, const gchar *prop_
             kk_ui_set_focused(engine->ui, g_active == engine ? client_im_window_onscreen() : kk_ui_is_focused(engine->ui));
             kk_ui_set_bar_visible(engine->ui, show);
         }
-        register_engine_properties(engine);
+        sync_engine_properties(engine, 0);
         return;
     }
     if (!strcmp(prop_name, "KeyKey.Tool.Symbols")) {

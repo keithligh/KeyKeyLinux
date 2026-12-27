@@ -1653,8 +1653,8 @@ typedef struct {
     int max_observed_key;
 } CinSeedInfo;
 
-static int is_builtin_generic_module(const char *module_id) {
-    const char *ids[] = {
+int kk_linux_is_builtin_generic_module(const char *module_id) {
+    static const char *const ids[] = {
         "Generic-Relaxhk-cin", "Generic-NewYale-cin", "Generic-simplex-cin",
         "Generic-cj-cin", "Generic-simplex5-hk-cin", "Generic-cj5-hk-cin",
         "Generic-stroke5-cin", NULL
@@ -1785,7 +1785,7 @@ int kk_linux_custom_cin_localized_name(KkLinuxSession *sess, const char *identif
     if (!out || out_len == 0) return 0;
     out[0] = 0;
     if (!sess || !identifier || strncmp(identifier, "Generic-", 8) != 0) return 0;
-    if (is_builtin_generic_module(identifier)) return 0;
+    if (kk_linux_is_builtin_generic_module(identifier)) return 0;
     if (!find_generic_cin_path(sess, identifier, path, sizeof(path), file, sizeof(file))) return 0;
     {
         FILE *in = fopen(path, "rb");
@@ -1940,7 +1940,7 @@ void kk_linux_seed_generic_doc(KkLinuxSession *sess, KkPlist *doc, const char *m
     CinSeedInfo info;
     memset(&info, 0, sizeof(info));
     char *owned = NULL;
-    if (!is_builtin_generic_module(module_id)) {
+    if (!kk_linux_is_builtin_generic_module(module_id)) {
         owned = read_generic_cin_text(sess, module_id);
         if (owned) cin_seed_info_from_text(owned, &info);
     }
@@ -2173,18 +2173,11 @@ int kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err,
         snprintf(err, err_len, "%s", pick_ui_lang(appearance.ui_language, "只能移除自訂 .cin 碼表", "只能移除自定义 .cin 码表", "Only custom .cin tables can be removed"));
         return -1;
     }
-    const char *built_in[] = {
-        "Generic-Relaxhk-cin", "Generic-NewYale-cin", "Generic-simplex-cin",
-        "Generic-cj-cin", "Generic-simplex5-hk-cin", "Generic-cj5-hk-cin",
-        "Generic-stroke5-cin", NULL
-    };
-    for (int i = 0; built_in[i]; i++) {
-        if (!strcmp(identifier, built_in[i])) {
-            KkAppearance appearance;
-            kk_linux_get_appearance(sess, &appearance);
-            snprintf(err, err_len, "%s", pick_ui_lang(appearance.ui_language, "內建碼表不能移除", "内置码表不能移除", "Built-in tables cannot be removed"));
-            return -1;
-        }
+    if (kk_linux_is_builtin_generic_module(identifier)) {
+        KkAppearance appearance;
+        kk_linux_get_appearance(sess, &appearance);
+        snprintf(err, err_len, "%s", pick_ui_lang(appearance.ui_language, "內建碼表不能移除", "内置码表不能移除", "Built-in tables cannot be removed"));
+        return -1;
     }
     char path[4400];
     /* Match KeyKey: resolve the installed filename instead of reversing dashes. */
@@ -2912,7 +2905,7 @@ int kk_linux_list_reverse_lookups(KkLinuxSession *sess, const char *ui_lang,
         int im_n = kk_linux_list_ims_all(sess, 1, &ims);
         for (int i = 0; i < im_n; i++) {
             const char *id = ims[i].identifier;
-            if (strncmp(id, "Generic-", 8) != 0 || is_builtin_generic_module(id)) {
+            if (strncmp(id, "Generic-", 8) != 0 || kk_linux_is_builtin_generic_module(id)) {
                 continue;
             }
             if (custom_n >= custom_cap) {
