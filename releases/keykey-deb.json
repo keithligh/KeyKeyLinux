@@ -1,8 +1,8 @@
 {
   "service": "keykey",
-  "version": "1.0.78",
+  "version": "1.1.0",
   "package": "deb",
   "arch": "amd64",
-  "filename": "keykey_1.0.78_amd64.deb",
+  "filename": "keykey_1.1.0_amd64.deb",
   "install_journey": "double-click deb, then Start KeyKey"
 }

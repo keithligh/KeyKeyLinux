@@ -24,7 +24,7 @@ KeyKey for Ubuntu 是原生 Linux 輸入法：與 [KeyKeyWin](https://github.com
 
 最簡單的方法是安裝 `.deb`，不必開終端機，也不必自己編譯。同時提供 **amd64 (x86_64)** 與 **arm64 (ARM64)** 套件（Ubuntu 24.04+）。
 
-1. 前往 [GitHub Releases 最新版本](https://github.com/keithligh/KeyKeyLinux/releases/latest) 下載 `keykey_1.0.78_amd64.deb`（ARM64 裝置請下載 `keykey_1.0.78_arm64.deb`；可選擇對照同頁的 `SHA256SUMS.txt` 驗證雜湊）。
+1. 前往 [GitHub Releases 最新版本](https://github.com/keithligh/KeyKeyLinux/releases/latest) 下載 `keykey_1.1.0_amd64.deb`（ARM64 裝置請下載 `keykey_1.1.0_arm64.deb`；可選擇對照同頁的 `SHA256SUMS.txt` 驗證雜湊）。
 2. 在檔案管理員雙擊這個檔案。
 3. Ubuntu 會開啟軟件安裝畫面。按 **安裝**，然後輸入密碼。
 4. 安裝完成後，會自動開啟 **開始使用 KeyKey**。如果沒有出現，到應用程式列表開啟它。
@@ -49,7 +49,7 @@ sudo apt-get install -y build-essential pkg-config cargo \
 ```bash
 ./Tools/build-linux.sh
 ./Packaging/ubuntu/build-deb.sh
-sudo apt install ./dist/keykey_1.0.78_amd64.deb
+sudo apt install ./dist/keykey_1.1.0_amd64.deb
 ```
 
 ## 試打

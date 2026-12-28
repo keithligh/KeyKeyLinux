@@ -16,7 +16,7 @@ Typing shows a floating status bar, a vertical or horizontal candidate window, a
 
 The simplest path is a `.deb` (Ubuntu 24.04+, both **amd64** and **arm64**). No terminal and no compiler.
 
-1. Download `keykey_1.0.78_amd64.deb` (or `keykey_1.0.78_arm64.deb` on ARM64) from [GitHub Releases](https://github.com/keithligh/KeyKeyLinux/releases/latest) (optional: verify against `SHA256SUMS.txt`).
+1. Download `keykey_1.1.0_amd64.deb` (or `keykey_1.1.0_arm64.deb` on ARM64) from [GitHub Releases](https://github.com/keithligh/KeyKeyLinux/releases/latest) (optional: verify against `SHA256SUMS.txt`).
 2. Double-click it in Files.
 3. Ubuntu opens the software installer. Choose **Install** and enter your password.
 4. **Start KeyKey** opens when installation finishes. If it does not, launch it from the app grid.
@@ -41,7 +41,7 @@ sudo apt-get install -y build-essential pkg-config cargo \
 ```bash
 ./Tools/build-linux.sh
 ./Packaging/ubuntu/build-deb.sh
-sudo apt install ./dist/keykey_1.0.78_amd64.deb
+sudo apt install ./dist/keykey_1.1.0_amd64.deb
 ```
 
 ## Try it

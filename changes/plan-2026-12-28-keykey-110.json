@@ -1,0 +1,25 @@
+{
+  "plan_id": "KKU-2026-12-28-V110",
+  "service": "keykey",
+  "created_date": "2026-12-28",
+  "package": {
+    "kind": "deb",
+    "arch": "amd64",
+    "filename": "keykey_1.1.0_amd64.deb"
+  },
+  "ux": {
+    "ssot": "KeyKey",
+    "preferences_tabs": 9,
+    "floating_bar": true,
+    "candidate_panel": true,
+    "symbol_panel": true,
+    "punctuation_keyboard": true,
+    "atomic_port": true
+  },
+  "verification": {
+    "smoke_required": true,
+    "human_release_approval_required": true
+  },
+  "results_summary": "Aligned KeyKeyLinux to unified cross-platform milestone 1.1.0 with the Ubuntu GNOME Top-Bar / IBus Property Menu (cached IBusPropList + ibus_engine_update_property for GNOME Shell 46 + property_activate handler with radio deselection guard and Floating Bar restore) in Linux/src/ibus_engine.c, unified ReverseLookup-* submenu SSOT in kk_linux_list_reverse_lookups across keykey_prefs.c, keykey_ui.c, and ibus_engine.c, and passed Rust unit tests plus expanded Ubuntu desktop/Wayland+IBus GNOME Shell 46 update-property smoke checks for 1.1.0.",
+  "decision": "Awaiting explicit human approval before a user-facing GitHub Release."
+}
