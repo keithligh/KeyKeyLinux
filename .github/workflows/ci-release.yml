@@ -84,6 +84,21 @@ jobs:
           test "$PREFS_VER" = "$IBUS_VER"
           test "$PREFS_VER" = "$CARGO_VER"
           test "$PREFS_VER" = "$SPEC_VER"
+          UPSTREAM_TAGS="$(git ls-remote --tags --refs https://github.com/keithligh/KeyKeyWin.git 'v*')" || {
+            echo "ERROR: Failed to query upstream KeyKeyWin tags from https://github.com/keithligh/KeyKeyWin.git." >&2
+            exit 1
+          }
+          UPSTREAM_VER="$(printf '%s\n' "$UPSTREAM_TAGS" | awk -F/ '{print $NF}' | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          if [ -z "$UPSTREAM_VER" ]; then
+            echo "ERROR: Unable to resolve any semver vX.Y.Z tag from upstream KeyKeyWin." >&2
+            exit 1
+          fi
+          echo "Upstream KeyKeyWin latest tag: v$UPSTREAM_VER"
+          HIGHEST_VER="$(printf '%s\n%s\n' "$UPSTREAM_VER" "$PREFS_VER" | sort -V | tail -n 1)"
+          if [ "$HIGHEST_VER" != "$UPSTREAM_VER" ]; then
+            echo "ERROR: KeyKeyLinux version $PREFS_VER exceeds upstream KeyKeyWin latest tag v$UPSTREAM_VER (KeyKeyWin always leads)." >&2
+            exit 1
+          fi
           if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
             TAG_VER="${GITHUB_REF_NAME#v}"
             if [ "$TAG_VER" != "$PREFS_VER" ]; then

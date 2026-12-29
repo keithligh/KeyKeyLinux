@@ -1,0 +1,7 @@
+# System Impact — Roll Back Unauthorized `v1.1.2` to Upstream-Aligned `v1.1.1` (`CallbackV112AlignUpstreamV111`)
+
+- **Remote GitHub Surface:** Deletes unauthorized GitHub Release `v1.1.2` (`id=502548377`) and tag `v1.1.2`; updates existing tag/release `v1.1.1` so `v1.1.1` hosts both Ubuntu `.deb` (`amd64`/`arm64`) and Fedora Workstation `.rpm` (`x86_64`/`aarch64`) packages plus unified `SHA256SUMS.txt`.
+- **Native Code & Packaging Metadata:** Restores `1.1.1` across `Linux/src/keykey_prefs.c`, `Packaging/ubuntu/debian/control`, `Linux/data/keykey.xml.in`, `EngineRust/Cargo.{toml,lock}`, and `Packaging/fedora/keykey.spec`; retains GLib NFC and Fedora `.rpm` functionality intact.
+- **CI Release Guard:** Adds upstream `KeyKeyWin` tag ceiling check in `.github/workflows/ci-release.yml` so future downstream builds fail fast if `KeyKeyLinux` version ever exceeds `KeyKeyWin`.
+- **Manifests, Receipts & Docs:** Retires `1.1.2` plan/receipt files, updates `asga.policy.json`, `releases.json`, `releases/keykey-deb.json`, `Tools/asga-deb-gate.sh`, `receipts/keykey-1.1.1.{benchmark,assurance}.json`, `README.md`, `README.en.md`, `CHANGELOG.md`, `RUN_NOTES.md`, `docs/upstream-parity-plan.md`, `docs/assets/badge-release.svg`, `docs/SYSTEM_KNOWLEDGE.md`, and `docs/governance/LEARNINGS.md`.
+- **Protected Assets Untouched:** `DataTables/Relaxhk.cin`, `Databases/KeyKeyLexicon.klm`, `include/keykey_engine_ffi.h`.

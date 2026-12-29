@@ -20,6 +20,6 @@
     "smoke_required": true,
     "human_release_approval_required": true
   },
-  "results_summary": "Synced KeyKeyWin v1.1.1 (970009f) EngineRust (OVIMGeneric prefix-gap continuity, dead-key beep preservation, BlendedMixed TC2SC/passthrough bigram & digit resets, user_db coalescing & immutable URI reads, atomic_io SSOT, kk_session_activate reload deferral), hardened native Linux IBus password-purpose lifecycle, tracked-session reload deferral, multi-monitor/origin-zero caret anchoring, and C atomic persistence SSOT (kk_linux_write_atomic), pre-bumped to 1.1.1, and verified via cargo test, Ubuntu .deb smoke/e2e, CodeRabbit, and asga-poet.",
+  "results_summary": "Synced KeyKeyWin v1.1.1 (970009f) EngineRust, hardened native Linux IBus password-purpose/reload-deferral/caret/atomic writes, replaced libicu NFC with ABI-stable GLib g_utf8_normalize, added native Fedora Workstation (GNOME + IBus) .rpm packaging and /etc/os-release updater detection, added fail-closed upstream KeyKeyWin version-ceiling CI guard, aligned strictly to upstream 1.1.1, and verified on both Ubuntu 24.04 and Fedora 41.",
   "decision": "Awaiting explicit human approval before a user-facing GitHub Release."
 }

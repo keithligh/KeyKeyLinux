@@ -33,3 +33,8 @@ Non-obvious Linux/Ubuntu platform invariants proven empirically in this reposito
 
 - **Truth:** `libicu` embeds its major release number into both shared library SONAMEs (`libicuuc.so.74` on Ubuntu 24.04 / Fedora 40–41 vs `libicuuc.so.76` on Fedora 42+ and future Ubuntu LTS) and C symbol suffixes, breaking binary `.deb`/`.rpm` portability on every distro release. Because `EngineRust/src/linux_text.c` only needs Unicode NFC normalization (CP950/Big5-HKSCS uses `glibc` `iconv`), linking `libglib-2.0.so.0` (`g_utf8_normalize(..., G_NORMALIZE_NFC)` — already required by GTK 3 and IBus with a stable ABI across all distros) and copying the result into `libc` `malloc()` before calling `g_free()` keeps `kk_linux_free()` allocator-safe and eliminates `libicu` linkage from all 5 Linux binaries.
 - **Reader:** `Tools/smoke-linux.sh`
+
+## 7. Upstream `KeyKeyWin` Version Ceiling Invariant — Downstream Never Leads
+
+- **Truth:** `KeyKeyWin` is the sole version leader across the 3-OS KeyKey family (`KeyKeyWin`, `KeyKeyMac`, `KeyKeyLinux`). Downstream repositories (`KeyKeyMac`, `KeyKeyLinux`) must never increment their version number above upstream `https://github.com/keithligh/KeyKeyWin`'s latest `v*` release tag (`v1.1.1`); Linux-only packaging or bugfix updates stay at the current upstream-aligned version.
+- **Reader:** `.github/workflows/ci-release.yml`
