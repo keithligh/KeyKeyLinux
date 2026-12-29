@@ -150,16 +150,45 @@ int main(int argc, char **argv) {
             kk_linux_session_close(&sess);
             return 1;
         }
-        /* v1.1.2: ToggleFullWidthWithShiftSpace defaults to false. */
+        /* v1.1.2: Verify ToggleFullWidthWithShiftSpace defaults to false in an isolated fresh profile. */
         {
+            char fresh_dir[] = "/tmp/keykey-v112-def-XXXXXX";
+            if (!mkdtemp(fresh_dir)) {
+                fprintf(stderr, "parity-selftest: cannot create isolated temp user dir for default check\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            KkLinuxSession def_sess;
             KkAppearance def_app;
-            if (kk_linux_get_appearance(&sess, &def_app) != 0 || def_app.toggle_full_width_with_shift_space) {
+            int open_rc = kk_linux_session_open(&def_sess, data_dir, fresh_dir);
+            int app_rc = (open_rc == 0) ? kk_linux_get_appearance(&def_sess, &def_app) : -1;
+            if (open_rc == 0) kk_linux_session_close(&def_sess);
+            {
+                char plist_f[256];
+                snprintf(plist_f, sizeof(plist_f), "%s/com.keykeywin.KeyKey.plist", fresh_dir);
+                unlink(plist_f);
+                rmdir(fresh_dir);
+            }
+            if (open_rc != 0 || app_rc != 0 || def_app.toggle_full_width_with_shift_space) {
                 fprintf(stderr, "parity-selftest: ToggleFullWidthWithShiftSpace should default to false\n");
                 kk_snapshot_free(&snap);
                 kk_linux_session_close(&sess);
                 return 1;
             }
         }
+        /* Save any pre-existing ToggleFullWidthWithShiftSpace in --user-dir and test default-off cleanly. */
+        int had_shift_space_pref = 0;
+        int prev_shift_space_pref = 0;
+        g = kk_linux_plist_open(&sess, NULL);
+        had_shift_space_pref = kk_linux_plist_has(g, "ToggleFullWidthWithShiftSpace");
+        if (had_shift_space_pref) {
+            prev_shift_space_pref = kk_linux_plist_get_bool(g, "ToggleFullWidthWithShiftSpace", 0);
+        }
+        kk_linux_plist_set_bool(g, "ToggleFullWidthWithShiftSpace", 0);
+        kk_linux_plist_write(g);
+        kk_linux_plist_close(g);
+        kk_linux_reload(&sess);
         kk_session_clear(sess.session);
         sess.full_width = 0;
         kk_linux_handle_key(&sess, ' ', 1, 0, &snap);
@@ -317,6 +346,16 @@ int main(int argc, char **argv) {
             kk_linux_session_close(&sess);
             return 1;
         }
+        /* Restore ToggleFullWidthWithShiftSpace so repeated --user-dir runs stay idempotent. */
+        g = kk_linux_plist_open(&sess, NULL);
+        if (had_shift_space_pref) {
+            kk_linux_plist_set_bool(g, "ToggleFullWidthWithShiftSpace", prev_shift_space_pref);
+        } else {
+            kk_linux_plist_remove(g, "ToggleFullWidthWithShiftSpace");
+        }
+        kk_linux_plist_write(g);
+        kk_linux_plist_close(g);
+        kk_linux_reload(&sess);
         kk_session_clear(sess.session);
         kk_linux_handle_key(&sess, 'm', 0, 0, &snap);
         if (!snap.composing_text || !snap.composing_text[0]) {

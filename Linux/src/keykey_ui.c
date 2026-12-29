@@ -602,6 +602,8 @@ static void window_pixel_size(GtkWidget *win, int *ww, int *wh) {
     }
 }
 
+static void bar_monitor_geo(KkUiHost *ui, int x, int y, GdkRectangle *geo);
+
 static void place_near_caret(KkUiHost *ui, GtkWidget *win, int gap) {
     int ww = 280, wh = 180;
     window_pixel_size(win, &ww, &wh);
@@ -616,6 +618,7 @@ static void place_near_caret(KkUiHost *ui, GtkWidget *win, int gap) {
         if (win == ui->tooltip && ui->bar && gtk_widget_get_visible(ui->bar)) {
             int bx = 0, by = 0, bw = 240, bh = 32;
             gtk_window_get_position(GTK_WINDOW(ui->bar), &bx, &by);
+            bar_monitor_geo(ui, bx, by, &geo);
             window_pixel_size(ui->bar, &bw, &bh);
             x = bx;
             y = by - wh - gap;

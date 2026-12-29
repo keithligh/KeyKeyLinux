@@ -675,7 +675,9 @@ def step6b():
     # v1.1.2: Verify default-off ToggleFullWidthWithShiftSpace omits (Shift+Space) and ignores Shift+Space.
     if gnome_state["props"] and "KeyKey.Mode.FullWidth" in gnome_state["props"]:
         gnome_state["fw_label_default"] = gnome_state["props"]["KeyKey.Mode.FullWidth"]["label"]
-    ctx.process_key_event(ord(" "), 0, IBus.ModifierType.SHIFT_MASK)
+    ctx.process_key_event(0xffe1, 50, 0)
+    ctx.process_key_event(ord(" "), 65, IBus.ModifierType.SHIFT_MASK)
+    ctx.process_key_event(0xffe1, 50, IBus.ModifierType.SHIFT_MASK | IBus.ModifierType.RELEASE_MASK)
     GLib.timeout_add(200, step6b2)
     return False
 
@@ -697,7 +699,9 @@ def step6b3():
         gnome_state["fw_label_opted_in"] = gnome_state["props"]["KeyKey.Mode.FullWidth"]["label"]
     # Toggle Full-Width ON via opted-in Shift+Space keyboard shortcut, verify GNOME Shell 46
     # receives update-property CHECKED, then disable it via top-bar switch UNCHECKED.
-    ctx.process_key_event(ord(" "), 0, IBus.ModifierType.SHIFT_MASK)
+    ctx.process_key_event(0xffe1, 50, 0)
+    ctx.process_key_event(ord(" "), 65, IBus.ModifierType.SHIFT_MASK)
+    ctx.process_key_event(0xffe1, 50, IBus.ModifierType.SHIFT_MASK | IBus.ModifierType.RELEASE_MASK)
     GLib.timeout_add(200, step6c)
     return False
 
