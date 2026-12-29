@@ -1,50 +1,235 @@
-# KeyKey for Ubuntu
+<div align="center">
+  <img src="docs/assets/keykey-logo.svg" alt="KeyKey for Ubuntu Logo" width="108" height="108" />
+  <h1>KeyKey for Ubuntu</h1>
+  <p>
+    <strong>The classic KeyKey typing soul, reborn natively for Ubuntu Linux.</strong><br />
+    A Cantonese-first <strong>Traditional Chinese IME suite</strong>, combining continuous <strong>Smart Cantonese</strong> with <strong>Mixed (Cangjie + Cantonese + EN)</strong>, <strong>Quick &amp; Cangjie (3代 &amp; 5代)</strong>, <strong>5-Stroke</strong>, <strong>Orthodox Hanyu Pinyin (HK Traditional)</strong>, <strong>Phonetic (注音)</strong>, 1-click <strong><code>.cin</code> import</strong>, and an instant, 100% offline <strong>pure-Rust</strong> engine.<br />
+    <sub>經典 KeyKey 打字手感，為 Ubuntu Linux 原生重鑄（amd64 + arm64）。粵語優先，齊備混合輸入、速成、倉頡、五筆畫、正統漢語拼音、注音與自訂 <code>.cin</code> 全套繁體中文輸入法。</sub>
+  </p>
 
-Native Ubuntu KeyKey (**amd64 + arm64**). This is a Cantonese-first Traditional Chinese IME: continuous Smart Cantonese, **Mixed (Cangjie + Cantonese + EN)**, Quick / Cangjie (5th and 3rd generation), Five-Stroke, Hanyu Pinyin, Smart / Traditional Phonetic, offline English-to-Chinese lookup, and custom `.cin` tables.
+  <table>
+    <tr>
+      <td align="center">
+        🖥️🍎 <strong>Available Across Windows 11, macOS &amp; Ubuntu Linux!</strong> Need Windows or Mac? Get <strong><a href="https://github.com/keithligh/KeyKeyWin">KeyKey for Windows 11 (<code>KeyKeyWin</code>) →</a></strong> &nbsp;|&nbsp; <strong><a href="https://github.com/keithligh/KeyKeyMac">KeyKey for macOS (<code>KeyKeyMac</code>) →</a></strong><br />
+        <sub>Same pure-Rust engine, 12 input methods, <code>.plist</code> settings &amp; SQLite user phrase database across all three platforms &nbsp;·&nbsp; Powered by <a href="https://github.com/keithligh/NewYale"><strong>NewYale (新耶魯)</strong></a></sub>
+      </td>
+    </tr>
+  </table>
 
-[Download Latest `.deb`](https://github.com/keithligh/KeyKeyLinux/releases/latest) · [繁體中文](README.md)
+  <p>
+    <sub>KeyKey for Ubuntu (<code>KeyKeyLinux</code>) created by <strong>Keith Li</strong>, follow me on <a href="https://www.linkedin.com/in/keithlihk/">LinkedIn</a> or <a href="https://keithli.com">keithli.com</a></sub>
+  </p>
 
-## What this is
+  <p>
+    <a href="README.md"><strong>繁體中文</strong></a> &nbsp;|&nbsp; <strong>English</strong>
+  </p>
 
-KeyKey for Ubuntu is a native Linux input method. It shares the same pure-Rust linguistic engine and `KeyKeyLexicon.klm` lexicon as [KeyKeyWin](https://github.com/keithligh/KeyKeyWin) and [KeyKeyMac](https://github.com/keithligh/KeyKeyMac), paired with an Ubuntu frontend on **IBus + GTK 3** (supporting both X11 and Wayland). Typing stays fully offline.
+  <p>
+    <a href="https://github.com/keithligh/KeyKeyLinux/releases/latest"><img src="docs/assets/badge-release.svg" alt="Release v1.1.1" height="24" /></a>
+    <a href="https://github.com/keithligh/KeyKeyLinux"><img src="docs/assets/badge-star-en.svg" alt="GitHub: Star This Project" height="24" /></a>
+    <a href="#download-and-install"><img src="docs/assets/badge-platform.svg" alt="Ubuntu 24.04+: amd64 and arm64 (.deb)" height="24" /></a>
+    <a href="#input-methods-and-everyday-shortcuts"><img src="docs/assets/badge-hk.svg" alt="Input Methods: Cantonese, Mixed, Quick, Cangjie, 5-Stroke, Hanyu Pinyin, Phonetic, .cin" height="24" /></a>
+    <a href="#under-the-hood-systems-architecture"><img src="docs/assets/badge-rust.svg" alt="Core Engine: Pure Rust, 0 Crates" height="24" /></a>
+    <a href="#privacy-and-clean-room-mit-licensing"><img src="docs/assets/badge-privacy.svg" alt="Privacy: Offline IME, 0 Telemetry" height="24" /></a>
+    <a href="LICENSE.txt"><img src="docs/assets/badge-license.svg" alt="License: MIT" height="24" /></a>
+    <a href="README.md"><img src="docs/assets/badge-lang-zh.svg" alt="README: 繁體中文" height="24" /></a>
+  </p>
 
-The default method is **Smart Cantonese (New Yale)**. You can switch to **Mixed (Cangjie + Cantonese + EN)**, RelaxHK Cantonese, the New Yale character table, Quick/Cangjie, Five-Stroke, Hanyu Pinyin, and Phonetic, and optionally enable global **offline English translation** in Preferences (type English words like `but` to get Chinese candidates inline).
+  <p>
+    <a href="#download-and-install"><strong>Download &amp; Install</strong></a> &nbsp;·&nbsp;
+    <a href="#orthodox-hanyu-pinyin-aligned-with-hong-kong-education-standards"><strong>Hanyu Pinyin (HK Education)</strong></a> &nbsp;·&nbsp;
+    <a href="#windows-macos-editions-and-newyale-ecosystem"><strong>Windows, macOS &amp; NewYale</strong></a> &nbsp;·&nbsp;
+    <a href="#our-story">Our Story</a> &nbsp;·&nbsp;
+    <a href="#visual-tour">Visual Tour</a> &nbsp;·&nbsp;
+    <a href="#input-methods-and-everyday-shortcuts">Input Methods</a> &nbsp;·&nbsp;
+    <a href="#why-keykey-for-ubuntu-stands-apart">Why KeyKey</a> &nbsp;·&nbsp;
+    <a href="#under-the-hood-systems-architecture">Architecture</a> &nbsp;·&nbsp;
+    <a href="#privacy-and-clean-room-mit-licensing">Licensing</a> &nbsp;·&nbsp;
+    <a href="#building-and-testing-from-source">Build</a> &nbsp;·&nbsp;
+    <a href="#support-keykey-for-ubuntu">Support</a> &nbsp;·&nbsp;
+    <a href="#author">Author</a>
+  </p>
 
-Typing shows a floating status bar, a vertical or horizontal candidate window, a symbol table, and a punctuation keyboard. Preferences have nine tabs: General, Cantonese, Pinyin / Phonetic, Cangjie/Quick, Generic, Appearance, Phrases, Snippets, and About. Shortcuts follow the Linux keyboard, including `Super+Space` for input sources and `Ctrl+Alt` for the symbol table and punctuation keyboard.
+  <br />
+  <img src="docs/assets/hero-showcase.png" alt="KeyKey for Ubuntu Native IBus + GTK 3 + Cairo UI Showcase: Multi-Theme Floating Status Bars, Light Smart Cantonese, Classic KeyKey Purple Mixed Mode, Dark Offline English Translation, 18-Category Symbol Picker, and NewYale Reverse Lookup" width="100%" />
+</div>
 
-## Install on Ubuntu Desktop
+<br />
 
-The simplest path is a `.deb` (Ubuntu 24.04+, both **amd64** and **arm64**). No terminal and no compiler.
+## Our Story
 
-1. Download `keykey_1.1.1_amd64.deb` (or `keykey_1.1.1_arm64.deb` on ARM64) from [GitHub Releases](https://github.com/keithligh/KeyKeyLinux/releases/latest) (optional: verify against `SHA256SUMS.txt`).
-2. Double-click it in Files.
-3. Ubuntu opens the software installer. Choose **Install** and enter your password.
-4. **Start KeyKey** opens when installation finishes. If it does not, launch it from the app grid.
-5. Choose **開始使用** or **只試打**, type `mgoi`, then Space, and confirm you get **唔該**.
-6. To type in any window, add KeyKey to input sources if needed, then switch with **Super+Space**.
+**KeyKey for Ubuntu (`KeyKeyLinux`) is built out of love — bringing the sister edition of [`KeyKeyWin`](https://github.com/keithligh/KeyKeyWin) and [`KeyKeyMac`](https://github.com/keithligh/KeyKeyMac) natively to Ubuntu Linux (`amd64` & `arm64`).** For nearly two decades, countless people loved classic KeyKey, not for gimmicks or bloat, but because it stayed out of your way: instant response, a clean floating bar, thoughtful candidate ordering, and effortless `.cin` tables that felt like second nature.
 
-If KeyKey does not appear yet, log out and back in, reopen **Start KeyKey**, and choose **再檢查一次**.
+It is also built to **preserve the living art of 「我手寫我口」 (*writing directly as we speak*)** for Cantonese speakers. Expressing everyday spoken Cantonese naturally (`唔該晒`, `喺邊度`, `屋企`, `傾偈`) is a cherished part of Hong Kong and Cantonese culture. While remaining a complete Traditional Chinese IME suite (Mixed, Quick, Cangjie, 5-Stroke, Hanyu Pinyin, Phonetic, and custom `.cin`), KeyKey for Ubuntu puts natural continuous Cantonese first so Cantonese speakers can write in their own voice effortlessly on the Linux desktop.
 
-To remove KeyKey, use Ubuntu Software / App Center. Your dictionary stays in `~/.local/share/KeyKey` unless you delete that folder yourself.
+**Built clean-room from the ground up, not a fork, for the next 20+ years.** KeyKey for Ubuntu shares the zero-dependency pure-Rust linguistic engine (`EngineRust/`) and `"KKLM2026"` zero-copy memory-mapped lexicon with `KeyKeyWin` and `KeyKeyMac`, paired with Ubuntu's native **IBus (`libibus-1.0`)**, **GTK 3 + Cairo/Pango** non-activating popup overlays, GNOME Top-Bar `IBusPropList` radio/toggle integration, a 9-tab GTK 3 Preferences app (`keykey-preferences`), guided setup (`keykey-setup`), and system `libsqlite3` WAL storage with POSIX atomic persistence (`fsync` + atomic `rename` + parent-directory `fsync`).
 
-## Build from source
+<p align="center">
+  <a href="https://github.com/keithligh/KeyKeyLinux"><img src="docs/assets/star-banner-en.svg" alt="Star KeyKeyLinux on GitHub to help more Cantonese and Traditional Chinese users discover it" width="100%" /></a>
+</p>
 
-Ubuntu 24.04 or compatible, plus:
+---
 
-```bash
-sudo apt-get install -y build-essential pkg-config cargo \
-  libgtk-3-dev libibus-1.0-dev ibus libsqlite3-dev libicu-dev \
-  libx11-dev libxi-dev \
-  fonts-noto-cjk dpkg-dev gettext
-```
+## Fast, Familiar, Cantonese-First Traditional Chinese Suite
 
-```bash
-./Tools/build-linux.sh
-./Packaging/ubuntu/build-deb.sh
-sudo apt install ./dist/keykey_1.1.1_amd64.deb
-```
+- **Type Cantonese the way Hong Kong actually speaks:** Write full multi-syllable phrases naturally in **Smart Cantonese** (**NewYale** multi-habit default, **Yale**, **Sidney Lau (`劉錫祥`)**, **EduHK (`教院拼音`)**, and **LSHK Jyutping** always last), switch to Keith Li's bundled personal **RelaxHK Cantonese (`鬆馳耶魯`)** `.cin` (`11,671` entries), or use the bundled multi-habit **NewYale Cantonese (`新耶魯`)** single-character `.cin` (from [`keithligh/NewYale`](https://github.com/keithligh/NewYale), `179,651` entries).
+- **Every Hong Kong & classic KeyKey mode ready out of the box:** Switch instantly between classic **Quick 3 (`速成三代`)**, **Cangjie 3 (`倉頡三代`)**, **Quick 5 (HK)**, **Cangjie 5 (HK)**, **Mixed (`BlendedMixed`, badge `混`: Cangjie + Cantonese + English translation)**, **5-Stroke (`五筆畫`)** (simultaneous `hspnz` + `wsadz` + `jklui`, plus opt-in G6/T5 `uiojkl` and G6 one-handed Numpad modes), **Orthodox Hanyu Pinyin (`漢語拼音`)**, **Smart Phonetic (`好打注音`)**, and **Traditional Phonetic**, with an opt-in global **offline English-to-Cantonese/Traditional translation** toggle (`but → 但係`, `forget → 唔記得`, `lift → 𨋢`, plus custom `CustomEnglishTranslation.txt` import) in **Preferences → General**, preserving authentic Hong Kong Traditional glyphs (`裏`, `着`, `羣`, `啓`, `峯`, `污`, `衞`, `綫`, `邨`, `滙`, `恒`, `麪`, `菓`, `鈎`) and HKSCS Plane-2 characters (`𨋢`) with zero Private Use Area "tofu" boxes.
+- **1-Click `.cin` custom tables:** Import UTF-8, UTF-16, or Big5/CP950 `.cin` tables in **Preferences → Generic** (or double-click `.cin` files directly in Files via registered MIME association) with atomic persistence and live dynamic candidate ordering.
+- **Native Ubuntu Desktop (`amd64` + `arm64`, X11 & Wayland), 100% offline IME engine:** Crisp GTK 3 + Cairo rendering in *Ubuntu System Auto*, *Light*, *Dark*, or *Classic KeyKey Purple Dark*; full GNOME Top-Bar IBus property menu (switch sub-IMs, toggle modes, change reverse lookup, or restore the Floating Bar even when hidden); automatic password-field scrubbing (`IBUS_INPUT_PURPOSE_PASSWORD`); smooth across Firefox, Chrome, LibreOffice, VS Code, JetBrains IDEs, and Terminal, with **zero cloud typing calls, zero telemetry, zero ads, and 100% Windows ↔ macOS ↔ Ubuntu `.plist` & SQLite compatibility**.
 
-## Try it
+---
+
+## Orthodox Hanyu Pinyin Aligned with Hong Kong Education Standards
+
+While KeyKey for Ubuntu remains Cantonese-first with **Smart Cantonese (`NewYale`)** untouched as its default, it also bundles a standalone, first-class Traditional Chinese **Hanyu Pinyin (`漢語拼音`, badge `拼`)** input method. Offered humbly as a clean-room open-source contribution, it aims to give Hong Kong students, teachers, schools, and everyday Ubuntu Linux users a calm, accurate, fully offline way to type Hong Kong Traditional Chinese using orthodox Putonghua Hanyu Pinyin.
+
+- **Faithful to the *Scheme of Hanyu Pinyin* (`《漢語拼音方案》`):** Full-syllable (`全拼`) input for single characters and standard 2-to-4-syllable vocabulary, with segmented Pinyin preedit and progressive prefix commit. Enforces strict `v` for `ü` (`nv → 女`, `lv → 綠`, `nve → 虐`, `lve → 略`, distinct from `nu`/`lu`, while `j/q/x/y` follow standard `ju/qu/xu/yu`), supports the `'` syllable divider (`xi'an → 西安`, `qi'e → 企鵝`), pairs `1–9` direct selection with `Tab` live tone cycling by default, and includes an opt-in **Numeric Tone Keys (`1–5`)** drill mode in **Preferences → Pinyin / Phonetic** (covering textbook `一`/`不` tone sandhi). Initial-only shortcuts and fuzzy-accent crutches are intentionally omitted so typing steadily reinforces standard initials, finals, tones, and Traditional character recognition.
+- **Hong Kong Education Putonghua Readings & Traditional Glyph Standards:** Built exclusively from SHA-256-verified permissive open-source datasets (Unicode 16.0.0 `Unihan.zip` and `OpenCC` `HKVariants`), following Putonghua standard pronunciation (`kTGHZ2013` / *Putonghua Pronunciation Table for Variant-Reading Words*, e.g. `laji → 垃圾`, `xingqi → 星期`, `qi'e → 企鵝`, `weifeng → 微風`, `woniu → 蝸牛`, `baokuo → 包括`, `yeti → 液體`) and Hong Kong Education Bureau reference Traditional forms (`kHKGlyph` / *List of Graphemes of Commonly-Used Chinese Characters* and *Hong Kong Chinese Lexical Lists for Primary Learning*, e.g. `衞生`, `麪包`, `裏面`, `温暖`, `路線`, reading-split `着` vs `著`, plus everyday Hong Kong vocabulary such as `邨`, `埗`, `鰂`, `八達通`, and `課室`) alongside Hong Kong corner quotation marks (`「 」` / `『 』`).
+- **Ready Out of the Box Across Ubuntu:** Integrated across the GNOME Top-Bar IBus menu, Floating Status Bar, `Ctrl + \` switching, **Preferences → Pinyin / Phonetic**, **Reverse Lookup: Hanyu Pinyin** (displaying complete Tones 1–4 and neutral-tone diacritics), One-Key `` `p<pinyin> `` lookup, and the **User Phrase Editor** (`Hanyu Pinyin` mode), 100% offline with zero telemetry or ads, suitable for both home and classroom Linux desktops.
+
+---
+
+## Download and Install
+
+> [!TIP]
+> **Also using Windows 11 or macOS?** Native sister editions are available for all three desktop OSes: **[Get KeyKey for Windows 11 (`keithligh/KeyKeyWin`) →](https://github.com/keithligh/KeyKeyWin)** &nbsp;|&nbsp; **[Get KeyKey for macOS (`keithligh/KeyKeyMac`) →](https://github.com/keithligh/KeyKeyMac)** (100% compatible `.plist` settings & SQLite user phrase database).
+
+**Ubuntu 24.04 LTS or later (Native `amd64` & `arm64` `.deb` packages — no terminal or compiler required):**
+
+| Package | Description | Size |
+| :--- | :--- | ---: |
+| **[`keykey_1.1.1_amd64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.1/keykey_1.1.1_amd64.deb)** | **Recommended:** Native 64-bit Intel / AMD Ubuntu desktop `.deb` package | `~20.0 MiB` |
+| **[`keykey_1.1.1_arm64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.1/keykey_1.1.1_arm64.deb)** | Native ARM64 `.deb` for ARM laptops/workstations, Raspberry Pi 5, and Apple Silicon Ubuntu VMs | `~19.9 MiB` |
+| [All Releases (`v1.1.1`)](https://github.com/keithligh/KeyKeyLinux/releases/latest) | Release notes & [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.1/SHA256SUMS.txt) (SHA-256 verification digests) | - |
+
+### 3-Step Ubuntu Desktop Setup
+
+1. **Download & double-click the `.deb`:** Grab `keykey_1.1.1_amd64.deb` (or `keykey_1.1.1_arm64.deb` on ARM64) from [GitHub Releases](https://github.com/keithligh/KeyKeyLinux/releases/latest), double-click it in Files, and click **Install** in Ubuntu App Center.
+2. **Follow **Start KeyKey (`keykey-setup`)**:** The guided onboarding assistant opens automatically when installation finishes (or launch **Start KeyKey** from the app grid). Click **Try Typing** to type `mgoi` + Space -> **唔該**, then click **Start Using** to register KeyKey in Ubuntu Input Sources.
+3. **Switch with `Super + Space`:** KeyKey is ready across any desktop window. If KeyKey does not appear in the top-bar input list immediately, log out and back in once, then reopen **Start KeyKey** and click **Check Again**.
+
+### How to Update & Clean Uninstall
+
+- **In-App Update Check:** Click `⚙` on the Floating Status Bar (or the GNOME Top-Bar IBus menu) → **Check for Updates…**, or open **Preferences → About → Check for Updates**. `keykey-preferences` queries GitHub Releases over HTTPS only when clicked, strictly verifies `SHA256SUMS.txt` before staging the `.deb`, and preserves 100% of `~/.local/share/KeyKey`.
+- **Clean Uninstall:** Remove **KeyKey** anytime via Ubuntu App Center. Your personal dictionary and custom `.cin` tables stay safely in `~/.local/share/KeyKey` unless you explicitly remove them.
+
+<details>
+<summary><strong>Terminal <code>apt</code> installation, checksum verification &amp; clean uninstall commands</strong></summary>
+
+<br />
+
+- **Verify SHA-256 & install via `apt` (`amd64`):**
+  ```bash
+  sha256sum -c SHA256SUMS.txt --ignore-missing
+  sudo apt install ./keykey_1.1.1_amd64.deb
+  ```
+- **Uninstall via `apt` or source uninstall script:**
+  ```bash
+  sudo apt remove keykey
+  # Or if installed from source:
+  ./Packaging/ubuntu/uninstall.sh
+  # To also purge ~/.local/share/KeyKey user data:
+  ./Packaging/ubuntu/uninstall.sh --purge-user-data
+  ```
+
+</details>
+
+---
+
+## Windows, macOS Editions and NewYale Ecosystem
+
+| Companion Repository | Platform / Role | Why It Pairs with KeyKey for Ubuntu |
+| :--- | :--- | :--- |
+| **[`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin)** | **Windows 11 Native Edition** (`x64` &amp; `WOW64 x86` TSF + Direct2D, upstream) | Also use a Windows PC, or sharing KeyKey with friends and teammates on Windows? **[KeyKeyWin](https://github.com/keithligh/KeyKeyWin)** shares the exact same zero-crate pure-Rust engine, `"KKLM2026"` zero-copy lexicon, 12 built-in input methods, `.plist` preferences, and `SmartMandarinUserData.db` SQLite WAL user phrases (`%APPDATA%\KeyKey` ↔ `~/.local/share/KeyKey`). |
+| **[`keithligh/KeyKeyMac`](https://github.com/keithligh/KeyKeyMac)** | **macOS Universal Native Edition** (Apple Silicon `arm64` &amp; Intel `x86_64` `InputMethodKit` + AppKit) | Also use a Mac? **[KeyKeyMac](https://github.com/keithligh/KeyKeyMac)** (macOS 13 Ventura+) keeps 100% parity across typing rules, themes, and user phrase storage (`~/Library/Application Support/KeyKey` ↔ `~/.local/share/KeyKey`). |
+| **[`keithligh/NewYale`](https://github.com/keithligh/NewYale)** | **新耶魯 (`NewYale`) Cantonese Romanization &amp; `.cin`** (`27,050` characters + HKSCS) | **[NewYale](https://github.com/keithligh/NewYale)** was clean-room designed **specifically to power the KeyKey family (`KeyKeyWin`, `KeyKeyMac`, and `KeyKeyLinux`)** — driving both continuous **Smart Cantonese** (as its default scheme) and the bundled **`NewYale.cin`** single-character mode with offline dynamic frequency learning. Type Cantonese naturally without tone digits `1–6` — uniting **Cantonese Yale**, **HK ID-card &amp; street-sign English** (`gwaan` / `kwan` / `guan` → `關`), **Sidney Lau**, **EduHK**, **Guangdong**, and 1-hop spoken **`懶音`**. |
+
+---
+
+## Visual Tour
+
+Every screenshot below is captured directly from KeyKey for Ubuntu `v1.1.1`'s production **GTK 3 + Cairo / Pango** `IBus` typing overlays and 9-tab `keykey-preferences` application.
+
+### Native On-Screen Tools, Horizontal Candidate Bar & Multi-Theme Floating Bars
+
+<p align="center">
+  <img src="docs/assets/ibus-tools-showcase.png" alt="KeyKey for Ubuntu 46-Key QWERTY Punctuation Keypad, 18-Category Symbol Picker, Classic Purple Horizontal Candidate Bar, and Light/Classic/Dark Floating Status Bars" width="100%" />
+</p>
+
+<p align="center">
+  <sub><strong>Top:</strong> 46-key QWERTY Screen Punctuation Keypad (<code>Ctrl + Alt + ,</code>) &amp; 18-category Symbol &amp; Snippet Picker (<code>Ctrl + Alt + .</code>) · <strong>Middle:</strong> Classic KeyKey Purple Horizontal 10-key Candidate Bar · <strong>Bottom:</strong> Light, Classic Purple, and Dark Floating Status Bars (synced live with the GNOME Top-Bar IBus menu).</sub>
+</p>
+
+### Preferences & Customization (`keykey-preferences` — 9 Native Tabs)
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/prefs-cantonese.png" alt="KeyKey for Ubuntu Smart Cantonese Settings Tab" width="100%" /><br />
+      <sub><strong>Smart Cantonese (<code>智慧粵語</code>):</strong> NewYale (default) / Yale / Sidney Lau / EduHK / Jyutping, Hong Kong lazy-sound fuzzy mergers, initial abbreviations &amp; configurable <code>Space</code> key.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/prefs-cangjie.png" alt="KeyKey for Ubuntu Cangjie and Quick 3 and 5 Settings Tab" width="100%" /><br />
+      <sub><strong>Cangjie &amp; Quick (<code>3代 / 5代</code>):</strong> Independent Classic Gen 3 and Hong Kong Gen 5 settings, paired <code>*</code> / <code>?</code> wildcards, punctuation width &amp; <code>BIG5-HKSCS</code> filtering.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/prefs-generic-cin.png" alt="KeyKey for Ubuntu Unified Generic and Custom .cin Tab" width="100%" /><br />
+      <sub><strong>Generic Shape &amp; Custom <code>.cin</code> Manager:</strong> Built-in RelaxHK, NewYale &amp; HK shape modules alongside 1-click <code>.cin</code> import, auto-compose fidelity &amp; dynamic MRU frequency ranking.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/prefs-appearance.png" alt="KeyKey for Ubuntu Appearance and Live Candidate Preview Tab" width="100%" /><br />
+      <sub><strong>Appearance &amp; Live Preview:</strong> Switch between Ubuntu System Auto, Light, Dark, and Classic KeyKey Purple themes, vertical/horizontal candidates, custom colors &amp; live Cairo preview.</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Input Methods and Everyday Shortcuts
+
+### 12 Built-In Input Methods + Unlimited Custom `.cin` Tables
+
+| Input Method | Badge | Highlights & Key Capabilities |
+| :--- | :---: | :--- |
+| **Smart Cantonese (`智慧粵語`)** | `粵` | Continuous multi-syllable Viterbi engine supporting **NewYale** multi-habit (default), **Yale**, **Sidney Lau**, **EduHK**, and **LSHK Jyutping** (always last); built-in 1-hop spoken lazy-sound tolerance in NewYale; live `1–9, 0` selection; progressive phrase selection; 10-second reverse lookup tooltip. |
+| **RelaxHK Cantonese (`鬆馳耶魯`)** | `鬆` | Keith Li's personal Yale-derived Cantonese `.cin` table (`DataTables/Relaxhk.cin`, `11,671` entries) bundled verbatim with relaxed `懶音` tolerance, prefix-gap continuity (`cheu`/`cheun` → `cheung`), Space paging, and MRU ordering. |
+| **NewYale Cantonese (`新耶魯`)** | `耶` | Bundled multi-habit Hong Kong Cantonese single-character `.cin` (`DataTables/NewYale.cin` from [`keithligh/NewYale`](https://github.com/keithligh/NewYale), `179,651` entries) preserving exact-key homophone buckets up to `4,096`. |
+| **Quick 3 (`速成三代`)** | `速` | Classic KeyKey Quick 3 (`BIG5-HKSCS` default filter), curated-base NFC deduplication, zero PUA tofu glyphs, and independent `3代` preferences. |
+| **Cangjie 3 (`倉頡三代`)** | `倉` | Classic KeyKey Cangjie 3 (`BIG5-HKSCS` default filter) matching traditional leading-candidate order with zero PUA tofu glyphs. |
+| **Quick 5 HK (`速成五代（香港）`)** | `速` | Authentic Hong Kong 5th-gen Quick with recent-frequency ranking, classic `z*` punctuation priority, HK standard glyphs, and HKSCS coverage. |
+| **Cangjie 5 HK (`倉頡五代（香港）`)** | `倉` | Hong Kong Cangjie 5 preserving HK glyph shapes (`裏`, `着`, `羣`, `啓`, `邨`, `滙`, `恒`, `麪`) and paired `<head>*<tail>` wildcards. |
+| **Mixed (`BlendedMixed`)** | `混` | Simultaneous CJ3 + HK CJ5 dual-code Cangjie (configurable priority with `(+radical)` hints), continuous Cantonese (following your Smart Cantonese scheme), offline English-to-Cantonese/Traditional translation (`igp`/`iogp → 應`, `tlw → 苖 / 銅鑼灣`, `but → 但係`, `forget → 唔記得`, `lift → 𨋢`), and seamless URL/email/number typing with source tags (`倉` / `粵` / `英譯` / `EN`) and raw-English commit on `Enter`; global English translation and custom `CustomEnglishTranslation.txt` can also be enabled across all Latin-key IMEs in **Preferences → General**. |
+| **5-Stroke (`五筆畫`)** | `筆` | Supports standard `hspnz`, HK Cantonese `wsadz`, and right-hand `jklui` (`o` = `*` wildcard) simultaneously, plus opt-in G6/T5 **`uiojkl`** (`l` = `*`) and **G6 one-handed Numpad mode** (`78945 = 一丨丿丶乛`, `6 = *`, `.` delete/unlock, `0` lock for `1–9`, `+ / -` page) in **Preferences → Generic → 5-Stroke**. |
+| **Hanyu Pinyin (`漢語拼音`)** | `拼` | Orthodox Traditional Chinese Putonghua Hanyu Pinyin aligned with Hong Kong education standards (`全拼` single characters and 2–4 syllable vocabulary, strict `ü → v`, `'` divider, `kTGHZ2013` Putonghua readings + `kHKGlyph` HK forms, `Tab` tone cycling, opt-in `1–5` numeric tone-drill mode, Reverse Lookup, and User Phrase Editor support). |
+| **Smart Phonetic (`好打注音`)** | `注` | Continuous Traditional Chinese Bopomofo Viterbi engine backed by 2026 McBopomofo + OpenFormosa corpus, with `BopomofoCorrection`. |
+| **Traditional Phonetic (`傳統注音`)** | `注` | Classic character-by-character Bopomofo with 5 keyboard layouts and optional Big5 filter. |
+| **Custom `.cin` Tables (`自訂碼表`)** | `泛` | Import UTF-8, UTF-16, or Big5/CP950 `.cin` tables in **Preferences → Generic** (or double-click `.cin` files) with live auto-compose, HKSCS Plane-2 (`𨋢`), and dynamic frequency ordering. |
+
+### Everyday Ubuntu Linux Keyboard Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Super + Space` | Switch Ubuntu / GNOME input source to **KeyKey** |
+| `Shift` *(tap, opt-in)* or `Caps Lock` *(opt-in)* | Toggle Chinese / English mode *(disabled by default so `Shift` never interferes with IDEs such as JetBrains Double-Shift; enable in Preferences → General)* |
+| `Ctrl + \` | Cycle enabled KeyKey input methods |
+| `1–9, 0` | Select candidate directly on every keystroke |
+| `Space` | Send first / highlighted candidate *(default)* or page to next candidates *(configurable in Preferences → Cantonese)* |
+| `Shift + Space` | Toggle full-width / half-width mode |
+| `Ctrl + 2..6` or `Shift + ←/→` + `Enter` | Save an inline custom Cantonese phrase on the fly |
+| `Tab` | Split syllables manually (`斷詞`) in Smart Cantonese; cycle tones in Hanyu Pinyin |
+| `Ctrl + Alt + .` | Open the 18-category **Symbol & Snippet Picker** |
+| `Ctrl + Alt + ,` | Open the 46-key **Screen Punctuation Keypad** |
+| `Ctrl + Alt + S` *(opt-in)* | Optional shortcut to toggle Traditional / Simplified Chinese (`OpenCC` TC→SC; disabled by default; Floating Bar `[繁]`/`[簡]` and GNOME top-bar menu always available) |
+| `Ctrl + Alt + G` *(opt-in)* | Optional shortcut to repeat last committed text *(disabled by default)* |
+| `Ctrl + 9` | Open inline **Evaluator** calculator (`=expr`) |
+| `` ` `` *(opt-in)* | Optional **One-Key** menu *(disabled by default so backtick never interferes with coding or Markdown)* |
+
+<details>
+<summary><strong>Quick Try-It Examples (test in <code>Start KeyKey</code> or <code>keykey-pad</code>)</strong></summary>
+
+<br />
 
 | Type | Result |
 | :--- | :--- |
@@ -62,29 +247,141 @@ sudo apt install ./dist/keykey_1.1.1_amd64.deb
 | Smart Phonetic `su3` + Space | 你 |
 | Traditional Phonetic `su3` + `Enter` | 你 |
 
-Useful shortcuts: `Ctrl+\` cycles methods, `1–9, 0` selects candidates, Space commits the first Smart Cantonese candidate, `Shift+Space` toggles full-width, and `Tab` cycles Hanyu Pinyin tones.
+</details>
 
-User data lives in `~/.local/share/KeyKey`.
+---
 
-## KeyKey Family
+## Why KeyKey for Ubuntu Stands Apart
 
-All desktop editions share the same `com.keykeywin.KeyKey.plist` preference schema and `SmartMandarinUserData.db` user dictionary, so your personal phrases and settings are portable across operating systems:
+| Dimension | Traditional Linux Table IMEs | KeyKey for Ubuntu (`v1.1.1`, 2026) |
+| :--- | :--- | :--- |
+| **Architecture** | Fragmented schemas, external plugins, or X11-only overlays | **Native `amd64` + `arm64` `.deb`**, Ubuntu **IBus + GTK 3 + Cairo** (**X11 & Wayland**) + zero-crate pure-Rust engine |
+| **Lexicon Memory** | Per-keystroke SQLite lookups or heavy startup loads | **`KKLM2026` (`KeyKeyLexicon.klm`, `45.34 MiB`)** zero-copy POSIX `mmap(PROT_READ, MAP_SHARED)` with FNV-1a verification and `< 1 ms` cold start |
+| **User Storage & Durability** | Direct overwrites vulnerable to torn files | System **`libsqlite3` (WAL + immutable read-only fast path)** + full **POSIX atomic persistence** (`0600` mode preservation, `fsync`, atomic `rename`, parent-dir `fsync`) |
+| **Cantonese & HK Suite** | Jyutping-only tables or missing HK glyph standards | **Continuous Smart Cantonese Viterbi** (*NewYale* default, *Yale*, *Sidney Lau*, *EduHK*, *Jyutping* last) + **RelaxHK** + **NewYale** + HK **Quick/Cangjie `3代` & `5代`** + **Mixed (Cangjie + Cantonese + EN)** + **5-Stroke G6** + Orthodox **Hanyu Pinyin (`漢語拼音`)** |
+| **Desktop Polish & Security** | Hard to switch modes if bar is hidden; password field leaks | **Full GNOME Top-Bar `IBusPropList` menu** + **automatic `IBUS_INPUT_PURPOSE_PASSWORD` scrubbing** + 9-tab GTK 3 Preferences + **100% offline IME engine** |
+| **Cross-Platform Parity** | Linux-only configs incompatible with Windows/macOS | **100% `.plist` & SQLite WAL schema compatibility** with [`KeyKeyWin`](https://github.com/keithligh/KeyKeyWin) & [`KeyKeyMac`](https://github.com/keithligh/KeyKeyMac) for effortless Windows ↔ macOS ↔ Ubuntu migration |
+| **IP & Reproducibility** | Mixed Copyleft / non-commercial corpora | **MIT License**; **27 SHA-256-pinned permissive upstream datasets (11 sources)** + inline WHATWG HKSCS-2016 (`CC0-1.0`) + Keith Li's `Relaxhk.cin` (`MIT`) & `NewYale.cin` (`MIT` / `CC-BY-4.0`) |
 
-- [KeyKeyWin](https://github.com/keithligh/KeyKeyWin) — Windows native edition (TSF, upstream)
-- [KeyKeyMac](https://github.com/keithligh/KeyKeyMac) — macOS native edition (IMKit)
-- [NewYale](https://github.com/keithligh/NewYale) — New Yale Cantonese romanization standard and lexicon
+---
 
-## Uninstall
+## Under the Hood: Systems Architecture
 
-Desktop users can remove KeyKey from Ubuntu Software. Developers who installed from source can run:
+<p align="center">
+  <img src="docs/assets/architecture-overview.svg" alt="KeyKey for Ubuntu Systems Architecture: Reproducible 27-Dataset Lexicon Pipeline and Native Ubuntu IBus + GTK 3 + Pure-Rust Runtime" width="100%" />
+</p>
+
+1. **Zero-Crate Pure-Rust Linguistic Core (`EngineRust/`):** Memory-safe pure-Rust static library (`libkeykey_engine.a`, `0` external Cargo crates in [`EngineRust/Cargo.toml`](EngineRust/Cargo.toml)) compiled natively for `amd64` and `arm64`, using `linux_ffi.rs` backed exclusively by system `libsqlite3`, POSIX `mmap`, and ICU / `iconv` (NFC normalization & CP950/Big5-HKSCS), with unified POSIX atomic persistence in `atomic_io.rs`.
+2. **Zero-Copy `KeyKeyLexicon.klm` (`"KKLM2026"` v2, `45.34 MiB`):** Read-only POSIX `mmap` of `/usr/share/keykey/Databases/KeyKeyLexicon.klm` with bounds-checked slice reads, FNV-1a integrity verification, shared page cache, and sub-millisecond cold start.
+3. **System `libsqlite3` WAL + POSIX Atomic Persistence:** Personal phrases (`~/.local/share/KeyKey/SmartMandarinUserData.db`) use WAL mode, lock-free `data_version` cross-process sync, and `file://...?immutable=1` read-only opens when no `-wal`/`-journal` exists; all `.plist`, imported `.cin`, custom dictionaries, and snippets write atomically via `atomic_io.rs` and `kk_linux_write_atomic` (preserving existing file modes, `fsync`, `rename`, and parent-directory `fsync`).
+4. **Strict Offline `ibus-engine-keykey` & Wayland/X11 Hardening:** `/usr/libexec/ibus-engine-keykey` contains zero networking code; sibling-session reload deferral prevents focus changes from disrupting active composition; password fields (`IBUS_INPUT_PURPOSE_PASSWORD` / `PIN`) scrub cleanly without leaking commits across single-context, re-focus, and cross-client transitions; manual HTTPS update checks with mandatory `SHA256SUMS.txt` verification live exclusively inside `keykey-preferences`.
+
+---
+
+## Privacy and Clean-Room MIT Licensing
+
+### Privacy Commitment
+- **100% Offline IME Process:** `ibus-engine-keykey` contains zero networking code and opens zero sockets. Your keystrokes and personal phrases never leave your Ubuntu machine.
+- **User-Initiated Update Checks Only:** `keykey-preferences` makes zero startup or background network requests; it checks GitHub Releases strictly when you click **Check for Updates**, verifying `SHA256SUMS.txt` before staging the `.deb`.
+- **Zero Telemetry, Transparent Local Storage:** No analytics, no ads, and no cloud sync daemons; user preferences and phrases live in plain XML `.plist` and local SQLite WAL files under `~/.local/share/KeyKey`.
+
+### Reproducible 27-Artifact Permissive Corpus Pipeline (`Tools/BuildDatabase.py`)
+Every lexicon build verifies **27 upstream plain-text datasets from 11 permissive open-source repositories** pinned by exact Commit SHA and SHA-256 (plus inline WHATWG HKSCS-2016 `CC0-1.0` and bundled `Relaxhk.cin` / `NewYale.cin`, with air-gapped `--from-source-only` support):
+
+| Upstream Source | Files | License | Role in `KeyKeyLexicon.klm` |
+| :--- | :---: | :---: | :--- |
+| `openvanilla/OpenVanilla` | 6 | `MIT` | Classic Cangjie 3, Quick 3, Phonetic & punctuation `.cin` tables |
+| `rime/rime-cantonese` (CanCLID) | 2 | `CC-BY-4.0` | Modern Hong Kong Cantonese characters and multi-character phrases |
+| `yuetyam/jyutping` | 2 | `CC0-1.0` | Cantonese character frequency statistics and 5-Stroke table |
+| `Jackchows/Cangjie5` | 1 | `MIT` | Hong Kong Cangjie 5 table (`Cangjie5_HK.txt`) |
+| `openvanilla/McBopomofo` | 4 | `MIT` | 2026 Traditional Chinese Phonetic lexicon, phrases & frequency data |
+| `chiakich/ChiaKey-Lexicon` (OpenFormosa CV25) | 1 | `CC0-1.0` / `CC-BY-4.0` | Traditional Chinese bigram language model |
+| `BYVoid/OpenCC` | 5 | `Apache-2.0` | TC→SC conversion & Hong Kong standard variant tables (`HKVariants*.txt`) |
+| `fcbond/hkcancor` | 1 | `CC-BY-4.0` | Hong Kong Cantonese Corpus (spoken frequencies & associated phrases) |
+| `CTCPC` (via `pycantonese`) | 1 | `CC0-1.0` | Modern spoken Hong Kong Cantonese dialogue corpus |
+| `CanCLID/expressions` | 3 | `CC0-1.0` | Everyday Hong Kong Cantonese idioms & abbreviations |
+| `Unicode 16.0.0 Unihan` | 1 | `Unicode-3.0` | Orthodox Hanyu Pinyin readings (`kTGHZ2013`/`kMandarin`/`kHanyuPinlu`) & HK glyph standard (`kHKGlyph`) |
+| Keith Li (`DataTables/Relaxhk.cin`) | 1 | `MIT` | Bundled RelaxHK Cantonese `.cin` table |
+| Keith Li ([`keithligh/NewYale`](https://github.com/keithligh/NewYale), `DataTables/NewYale.cin`) | 1 | `MIT` / `CC-BY-4.0` | Bundled multi-habit NewYale Cantonese `.cin` table |
+
+Copyleft (`GPL`/`LGPL`), `ODbL-1.0`, `CC-BY-SA`, Non-Commercial (`NC`), and legacy `BSD-3-Clause` sources are strictly excluded. Full upstream attributions and SHA-256 commit pins ship in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and inside **Preferences → About → View Notices…**.
+
+---
+
+## Building and Testing from Source
+
+### Prerequisites
+Ubuntu 24.04 LTS or compatible, Rust (`1.85+`), and standard Ubuntu GTK 3 / IBus development packages:
 
 ```bash
-./Packaging/ubuntu/uninstall.sh
-./Packaging/ubuntu/uninstall.sh --purge-user-data
+# 0. Install build, GTK 3, IBus, and headless Wayland/IBus test dependencies
+sudo apt-get update && sudo apt-get install -y \
+  build-essential pkg-config cargo \
+  libgtk-3-dev libibus-1.0-dev ibus libsqlite3-dev libicu-dev \
+  libx11-dev libxi-dev fonts-noto-cjk dpkg-dev gettext \
+  python3 xvfb dbus-x11 weston xwayland x11-utils python3-gi gir1.2-ibus-1.0
+
+# 1. Run pure-Rust linguistic core unit tests (112 tests)
+cargo test --manifest-path EngineRust/Cargo.toml --lib
+
+# 2. Build native Linux binaries (ibus-engine-keykey, keykey-preferences, keykey-setup, keykey-pad, keykey-cli)
+./Tools/build-linux.sh
+
+# 3. Package Ubuntu .deb and bare-filename SHA256SUMS.txt
+./Packaging/ubuntu/build-deb.sh
+
+# 4. Run full Linux smoke & integration suite (RelaxHK, zero raw fopen("w") audit, Weston + IBus e2e)
+./Tools/smoke-linux.sh
+
+# 5. Install locally for testing
+sudo apt install ./dist/keykey_1.1.1_$(dpkg --print-architecture).deb
 ```
+
+<details>
+<summary><strong>Repository Layout (<code>KeyKeyLinux/</code>)</strong></summary>
+
+```text
+KeyKeyLinux/
+├── DataTables/        # Bundled Relaxhk.cin (MIT) & NewYale.cin (MIT / CC-BY-4.0)
+├── Databases/         # Zero-copy memory-mapped KeyKeyLexicon.klm ("KKLM2026" v2)
+├── EngineRust/        # Zero-crate pure-Rust core (atomic_io.rs, linux_ffi.rs, KeyKeyDbCooker)
+├── include/           # Shared C FFI header (keykey_engine_ffi.h)
+├── Linux/
+│   ├── src/           # ibus_engine.c, kk_core.c, keykey_ui.c, keykey_prefs.c, keykey_setup.c, keykey_pad.c, keykey_cli.c
+│   ├── include/       # keykey_linux.h, keykey_ui.h
+│   ├── data/          # IBus component XML, .desktop launchers, MIME association, keykey.svg icon
+│   └── po/            # zh_HK / zh_TW / zh_CN gettext translations
+├── Packaging/ubuntu/  # .deb packaging script, DEBIAN control/maintainer scripts & uninstaller
+├── Tools/             # build-linux.sh, smoke-linux.sh, asga-deb-gate.sh, BuildDatabase.py
+└── docs/assets/       # Native Ubuntu screenshots, vector badges & systems architecture diagram
+```
+
+</details>
+
+---
+
+## Support KeyKey for Ubuntu
+
+<p align="center">
+  <a href="https://github.com/keithligh/KeyKeyLinux"><img src="docs/assets/badge-star-en.svg" alt="GitHub: Star This Project" height="24" /></a>&nbsp;
+  <a href="https://github.com/keithligh/KeyKeyLinux/releases"><img src="docs/assets/badge-watch-en.svg" alt="Updates: Watch Releases" height="24" /></a>&nbsp;
+  <a href="#our-story"><img src="docs/assets/badge-community-en.svg" alt="Heritage: Keep 我手寫我口 Alive" height="24" /></a>
+</p>
+
+If KeyKey for Ubuntu brings back the crisp typing flow you loved in classic KeyKey, or helps you write natural Cantonese on Linux, please click **Star** at the top-right of this GitHub repository! Also check out the Windows 11 edition at [`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin), the macOS edition at [`keithligh/KeyKeyMac`](https://github.com/keithligh/KeyKeyMac), and [`keithligh/NewYale`](https://github.com/keithligh/NewYale) — the multi-habit Hong Kong Cantonese romanization scheme purpose-built for the KeyKey family.
+
+---
+
+## Author
+
+KeyKey for Ubuntu (`KeyKeyLinux`) created by **Keith Li**, follow me on [LinkedIn](https://www.linkedin.com/in/keithlihk/) or [keithli.com](https://keithli.com).
+
+KeyKey for Ubuntu is shared openly under the MIT License in the hope that it serves users and fellow developers for the next 20+ years. You are warmly welcome to study, build upon, or fork this project. If you do, retaining the creator credit above alongside the MIT notice in [`LICENSE.txt`](LICENSE.txt) is very much appreciated.
+
+---
 
 ## License
 
-MIT. Lexicon and table notices are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+**MIT License** (see [`LICENSE.txt`](LICENSE.txt)). All KeyKey for Ubuntu source code is MIT-licensed, and all cooked lexicon inputs use strictly permissive datasets (`MIT`, `CC0-1.0`, `CC-BY-4.0`, `Apache-2.0`, `Unicode-3.0`; zero `BSD-3-Clause`); see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for complete upstream attributions and SHA-256 commit pins.
 
-KeyKey for Ubuntu was created by Keith Li and is not affiliated with Yahoo.
+<sub>KeyKey for Ubuntu is an independent clean-room community open-source project and is not affiliated with, endorsed by, or sponsored by the Education Bureau (EDB) of the Hong Kong SAR Government, Canonical / Ubuntu, or Yahoo.</sub>
