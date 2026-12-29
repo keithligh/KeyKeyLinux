@@ -18,7 +18,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.1.1"
+#define KEYKEY_APP_VERSION "1.1.2"
 
 typedef struct {
     char name[128];
@@ -66,6 +66,7 @@ typedef struct {
     GtkWidget *shift_toggle;
     GtkWidget *commit_raw_ascii;
     GtkWidget *caps_lock;
+    GtkWidget *shift_space_full_width;
     GtkWidget *ctrl_backslash;
     GtkWidget *simp_key;
     GtkWidget *repeat_key;
@@ -1235,7 +1236,7 @@ typedef struct {
     int *mod_on;
     char primary[128];
     char initial_mode[32];
-    int simplified, assoc, enable_english, bpmf, shift_toggle, commit_raw_ascii, caps_lock, ctrl_backslash;
+    int simplified, assoc, enable_english, bpmf, shift_toggle, commit_raw_ascii, caps_lock, shift_space_full_width, ctrl_backslash;
     char assoc_mode[32], blended_cj_gen[8], reverse[160], simp_key[8], repeat_key[8], one_key[8];
     char canto_scheme[32], canto_space[8], canto_sel[64], canto_punct[64];
     int canto_fuzzy, canto_init, canto_mixed, canto_tones, canto_buf, canto_dyn, canto_esc, canto_shift, canto_cursor;
@@ -1275,6 +1276,7 @@ static void stash_live_prefs(PrefsApp *app, LivePrefs *live) {
     live->shift_toggle = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->shift_toggle));
     live->commit_raw_ascii = app->commit_raw_ascii && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->commit_raw_ascii));
     live->caps_lock = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->caps_lock));
+    live->shift_space_full_width = app->shift_space_full_width && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->shift_space_full_width));
     live->ctrl_backslash = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->ctrl_backslash));
     snprintf(live->assoc_mode, sizeof(live->assoc_mode), "%s", combo_id(app->assoc_mode));
     snprintf(live->blended_cj_gen, sizeof(live->blended_cj_gen), "%s",
@@ -1375,6 +1377,7 @@ static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->shift_toggle), live->shift_toggle);
     if (app->commit_raw_ascii) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->commit_raw_ascii), live->commit_raw_ascii);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->caps_lock), live->caps_lock);
+    if (app->shift_space_full_width) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->shift_space_full_width), live->shift_space_full_width);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->ctrl_backslash), live->ctrl_backslash);
     combo_set(app->assoc_mode, live->assoc_mode);
     if (app->sx_assoc_mode) combo_set(app->sx_assoc_mode, live->assoc_mode);
@@ -2045,6 +2048,10 @@ static void load_all(PrefsApp *app) {
         }
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->caps_lock), caps);
     }
+    if (app->shift_space_full_width) {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->shift_space_full_width),
+                                     kk_linux_plist_get_bool(g, "ToggleFullWidthWithShiftSpace", 0));
+    }
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->ctrl_backslash),
                                  kk_linux_plist_get_bool(g, "ToggleInputMethodWithControlBackslash", 1));
     char *sk = kk_linux_plist_get(g, "ChineseConverterToggleKey", "");
@@ -2230,6 +2237,8 @@ static int save_all(PrefsApp *app) {
         kk_linux_plist_set_bool(g, "CommitRawAsciiOnShiftToggle", raw_on);
         kk_linux_plist_set_bool(g, "EnablesCapsLockAsAlphanumericModeToggle", caps);
     }
+    kk_linux_plist_set_bool(g, "ToggleFullWidthWithShiftSpace",
+                            app->shift_space_full_width && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->shift_space_full_width)));
     kk_linux_plist_set_bool(g, "ToggleInputMethodWithControlBackslash", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->ctrl_backslash)));
     kk_linux_plist_set(g, "OneKeyTriggerKey", combo_id(app->one_key));
     kk_linux_plist_set(g, "ChineseConverterToggleKey", combo_id(app->simp_key));
@@ -4216,6 +4225,7 @@ static GtkWidget *build_general(PrefsApp *app) {
     app->commit_raw_ascii = check(prefs_t(app, "組字時按 Shift 送出已輸入英文字母", "组字时按 Shift 送出已输入英文字母", "Shift while composing outputs typed English"), app);
     gtk_widget_set_margin_start(app->commit_raw_ascii, 20);
     app->caps_lock = check(prefs_t(app, "使用 Caps Lock 切換中／英文（亮燈為英文模式）", "使用 Caps Lock 切换中／英文（亮灯为英文模式）", "Caps Lock toggles Chinese / English (LED on = English)"), app);
+    app->shift_space_full_width = check(prefs_t(app, "使用 Shift + 空白鍵切換全形／半形", "使用 Shift + 空格键切换全角／半角", "Shift + Space toggles Full / Half Width"), app);
     app->ctrl_backslash = check(prefs_t(app, "使用 Ctrl+\\ 循環切換輸入法", "使用 Ctrl+\\ 循环切换输入法", "Cycle Input Methods with Ctrl+\\"), app);
     g_signal_connect(app->shift_toggle, "toggled", G_CALLBACK(on_shift_toggle), app);
     g_signal_connect(app->commit_raw_ascii, "toggled", G_CALLBACK(on_commit_raw_ascii), app);
@@ -4223,6 +4233,7 @@ static GtkWidget *build_general(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(shortcuts), app->shift_toggle, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(shortcuts), app->commit_raw_ascii, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(shortcuts), app->caps_lock, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(shortcuts), app->shift_space_full_width, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(shortcuts), app->ctrl_backslash, FALSE, FALSE, 0);
     GtkWidget *short_grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(short_grid), 8);
@@ -6262,6 +6273,28 @@ static int run_prefs_sync_selftest(PrefsApp *app) {
     }
     kk_linux_reload(&app->sess);
     load_all(app);
+    {
+        KkAppearance a;
+        if (!app->shift_space_full_width ||
+            gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->shift_space_full_width)) ||
+            kk_linux_get_appearance(&app->sess, &a) != 0 ||
+            a.toggle_full_width_with_shift_space != 0) {
+            fprintf(stderr, "prefs-sync-selftest: ToggleFullWidthWithShiftSpace did not default to false\n");
+            return 1;
+        }
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->shift_space_full_width), TRUE);
+        if (!save_all(app) || kk_linux_get_appearance(&app->sess, &a) != 0 ||
+            a.toggle_full_width_with_shift_space != 1) {
+            fprintf(stderr, "prefs-sync-selftest: ToggleFullWidthWithShiftSpace=true did not persist/reload\n");
+            return 1;
+        }
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->shift_space_full_width), FALSE);
+        if (!save_all(app) || kk_linux_get_appearance(&app->sess, &a) != 0 ||
+            a.toggle_full_width_with_shift_space != 0) {
+            fprintf(stderr, "prefs-sync-selftest: ToggleFullWidthWithShiftSpace=false did not persist/reload\n");
+            return 1;
+        }
+    }
     remember_plist_mtime(app);
     g_timeout_add(200, prefs_sync_selftest_reload_write, app);
     gtk_main();

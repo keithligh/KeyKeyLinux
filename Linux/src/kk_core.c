@@ -627,6 +627,7 @@ int kk_linux_session_open(KkLinuxSession *sess, const char *data_dir, const char
         sess->alphanumeric = 1;
     }
     kk_linux_adopt_shared_input_mode(sess);
+    kk_linux_reset_shift_hold(sess);
     register_session(sess);
     return 0;
 }
@@ -759,7 +760,7 @@ static int keyval_is_usable_ascii(uint32_t keyval);
 static int is_function_key(uint32_t keyval);
 static int is_navigation_or_edit_key(uint32_t keyval);
 static int keyval_keeps_identity(uint32_t keyval);
-static int should_pass_through_when_idle(uint32_t keyval, int ctrl, int alt, int shift, int full_width);
+static int should_pass_through_when_idle(uint32_t keyval, int ctrl, int alt, int shift_space_claims, int full_width);
 static void flush_residue_and_clear(KkLinuxSession *sess, KkSnapshot *out);
 static void flush_shift_toggle_and_clear(KkLinuxSession *sess, KkSnapshot *out, const KkAppearance *appearance);
 static int dismiss_associated_into(KkLinuxSession *sess, KkSnapshot *out);
@@ -820,16 +821,36 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
 
     if (keyval == XK_SHIFT_L || keyval == XK_SHIFT_R) {
         note_modifier_keycode(keyval, keycode);
+        sess->caps_lock_on = (state & ST_LOCK) != 0;
         struct timeval tv;
         gettimeofday(&tv, NULL);
         int64_t now_us = (int64_t)tv.tv_sec * 1000000 + tv.tv_usec;
+        int is_left = (keyval == XK_SHIFT_L);
+        int used_during_hold = sess->shift_used_during_hold;
+        int sibling_held = is_left ? sess->rshift_held : sess->lshift_held;
+        int any_shift_still_held = 0;
+        if (!is_release) {
+            if (is_left) sess->lshift_held = 1;
+            else sess->rshift_held = 1;
+            any_shift_still_held = 1;
+            if (!sibling_held) {
+                sess->shift_used_during_hold = 0;
+            }
+        } else {
+            if (is_left) sess->lshift_held = 0;
+            else sess->rshift_held = 0;
+            any_shift_still_held = sess->lshift_held || sess->rshift_held;
+            if (!any_shift_still_held) {
+                sess->shift_used_during_hold = 0;
+            }
+        }
         if (appearance.ignore_shift_toggle || appearance.caps_lock_alphanumeric) {
             sess->shift_down = 0;
             sess->shift_used = 1;
             return;
         }
         if (!is_release) {
-            if (!ctrl && !alt && !super) {
+            if (!ctrl && !alt && !super && !sibling_held && !used_during_hold) {
                 if (!sess->shift_down) {
                     sess->shift_down = 1;
                     sess->shift_used = 0;
@@ -839,8 +860,15 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
                 sess->shift_down = 0;
                 sess->shift_used = 1;
             }
-        } else if (sess->shift_down && !sess->shift_used && !ctrl && !alt && !super &&
+        } else if (sess->shift_down && !sess->shift_used && !used_during_hold &&
+                   !any_shift_still_held && !ctrl && !alt && !super &&
                    (now_us - sess->shift_down_us) < 300000) {
+            if ((state & ST_LOCK) && !sess->alphanumeric) {
+                /* Eliminate the Caps Lock + Shift 2x2 trap: never latch alphanumeric
+                 * false -> true underneath hardware Caps Lock (true -> false stays allowed). */
+                sess->shift_down = 0;
+                return;
+            }
             flush_shift_toggle_and_clear(sess, out, &appearance);
             sess->alphanumeric = !sess->alphanumeric;
             out->handled = 1;
@@ -857,14 +885,30 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
         note_modifier_keycode(keyval, keycode);
         sess->shift_down = 0;
         sess->shift_used = 1;
+        if (sess->lshift_held || sess->rshift_held) {
+            sess->shift_used_during_hold = 1;
+        }
+        sess->caps_lock_on = is_release ? ((state & ST_LOCK) != 0) : ((state & ST_LOCK) ? 0 : 1);
         if (!is_release && appearance.caps_lock_alphanumeric) {
             flush_residue_and_clear(sess, out);
             sess->alphanumeric = (state & ST_LOCK) ? 1 : 0;
+            out->state_changed = 1;
+        } else if (!appearance.caps_lock_alphanumeric) {
+            if (kk_session_is_composing(sess->session) || kk_session_is_candidate_visible(sess->session)) {
+                kk_linux_snapshot(sess, 0, out);
+            }
+            out->handled = 0;
             out->state_changed = 1;
         }
         return;
     }
 
+    sess->caps_lock_on = (state & ST_LOCK) != 0;
+    if (!shift && !is_release) {
+        sess->lshift_held = 0;
+        sess->rshift_held = 0;
+        sess->shift_used_during_hold = 0;
+    }
     if (sess->shift_down) {
         sess->shift_used = 1;
     }
@@ -874,11 +918,17 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
         }
         if (keyval != XK_SHIFT_L && keyval != XK_SHIFT_R) {
             sess->shift_down = 0;
+            if (!is_release && (shift || sess->lshift_held || sess->rshift_held)) {
+                sess->shift_used_during_hold = 1;
+            }
         }
         return;
     }
 
     if (super) {
+        if (shift || sess->lshift_held || sess->rshift_held) {
+            sess->shift_used_during_hold = 1;
+        }
         kk_session_note_passthrough_key(sess->session, KK_KEY_ESC, 0);
         dismiss_associated_into(sess, out);
         return;
@@ -907,7 +957,22 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
     int composing_text = kk_session_is_composing(sess->session);
     int composing = composing_text || kk_session_is_candidate_visible(sess->session);
 
-    if (keyval == ' ' && shift && !ctrl && !alt) {
+    if (!composing) {
+        kk_linux_check_config_reload(sess, 0);
+        kk_linux_get_appearance(sess, &appearance);
+        if (appearance.caps_lock_alphanumeric) {
+            sess->alphanumeric = (state & ST_LOCK) ? 1 : 0;
+        }
+    }
+
+    int eligible_shift_space = (keyval == ' ' && shift && !ctrl && !alt && !super &&
+                                appearance.toggle_full_width_with_shift_space &&
+                                !sess->shift_used_during_hold);
+    if ((sess->lshift_held || sess->rshift_held) && !eligible_shift_space) {
+        sess->shift_used_during_hold = 1;
+    }
+
+    if (eligible_shift_space) {
         if (composing_text) {
             /* KeyKey consumes Shift+Space mid-composition and keeps the live snapshot. */
             kk_linux_snapshot(sess, 1, out);
@@ -920,14 +985,6 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
         out->state_changed = 1;
         toast_width(sess, out);
         return;
-    }
-
-    if (!composing) {
-        kk_linux_check_config_reload(sess, 0);
-        kk_linux_get_appearance(sess, &appearance);
-        if (appearance.caps_lock_alphanumeric) {
-            sess->alphanumeric = (state & ST_LOCK) ? 1 : 0;
-        }
     }
 
     if ((keyval == '\\' || keyval == '|') && ctrl && !alt) {
@@ -1034,7 +1091,7 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
         return;
     }
 
-    if (!composing && should_pass_through_when_idle(keyval, ctrl, alt, shift, sess->full_width)) {
+    if (!composing && should_pass_through_when_idle(keyval, ctrl, alt, eligible_shift_space, sess->full_width)) {
         kk_session_note_passthrough_key(sess->session, KK_KEY_ESC, 0);
         return;
     }
@@ -1269,11 +1326,11 @@ static int keyval_keeps_identity(uint32_t keyval) {
     return is_function_key(keyval) || is_navigation_or_edit_key(keyval) || is_modifier_key(keyval);
 }
 
-static int should_pass_through_when_idle(uint32_t keyval, int ctrl, int alt, int shift, int full_width) {
+static int should_pass_through_when_idle(uint32_t keyval, int ctrl, int alt, int shift_space_claims, int full_width) {
     if (is_function_key(keyval) || is_navigation_or_edit_key(keyval)) return 1;
     if (ctrl && !alt && keyval == ' ') return 1;
     if (alt && !ctrl) return 1;
-    if (!ctrl && !alt && !shift && keyval == ' ' && !full_width) return 1;
+    if (!ctrl && !alt && !shift_space_claims && keyval == ' ' && !full_width) return 1;
     return 0;
 }
 
@@ -2441,6 +2498,7 @@ int kk_linux_get_appearance(KkLinuxSession *sess, KkAppearance *out) {
     snprintf(out->ui_language, sizeof(out->ui_language), "zh_HK");
     out->ignore_shift_toggle = 1;
     out->commit_raw_ascii_on_shift_toggle = 0;
+    out->toggle_full_width_with_shift_space = 0;
     out->toggle_im_with_ctrl_backslash = 1;
     out->show_floating_bar = 1;
     out->keyboard_follow_cursor = 1;
@@ -2483,6 +2541,7 @@ int kk_linux_get_appearance(KkLinuxSession *sess, KkAppearance *out) {
     appearance_str(&w, out->text_color, sizeof(out->text_color));
     appearance_i32(&w, &out->last_symbol_table_page);
     appearance_u8(&w, &out->commit_raw_ascii_on_shift_toggle);
+    appearance_u8(&w, &out->toggle_full_width_with_shift_space);
     kk_bytes_free(bytes);
     return 0;
 }
@@ -2593,6 +2652,63 @@ int kk_linux_toggle_sc(KkLinuxSession *sess) {
 
 int kk_linux_is_sc(KkLinuxSession *sess) {
     return kk_runtime_is_sc_enabled(sess->runtime);
+}
+
+void kk_linux_reset_shift_hold(KkLinuxSession *sess) {
+    if (!sess) return;
+    sess->shift_down = 0;
+    sess->shift_used = 1;
+    sess->lshift_held = 0;
+    sess->rshift_held = 0;
+    sess->shift_used_during_hold = 0;
+}
+
+int kk_linux_is_caps_lock_upper(const KkLinuxSession *sess, const KkAppearance *appearance) {
+    return sess && appearance && !appearance->caps_lock_alphanumeric &&
+           !sess->alphanumeric && sess->caps_lock_on;
+}
+
+void kk_linux_click_alpha_indicator(KkLinuxSession *sess, int hw_caps_on, KkSnapshot *out) {
+    if (out) {
+        kk_snapshot_free(out);
+        kk_snapshot_init(out);
+    }
+    if (!sess || !sess->runtime) return;
+    KkAppearance appearance;
+    kk_linux_get_appearance(sess, &appearance);
+    sess->caps_lock_on = hw_caps_on ? 1 : 0;
+    if (appearance.caps_lock_alphanumeric) {
+        return;
+    }
+    if (hw_caps_on) {
+        cancel_shift_tap(sess);
+        if (sess->alphanumeric) {
+            if (out) {
+                if (kk_session_is_composing(sess->session)) {
+                    flush_residue_and_clear(sess, out);
+                } else if (kk_session_is_candidate_visible(sess->session)) {
+                    kk_session_clear(sess->session);
+                }
+            }
+            sess->alphanumeric = 0;
+            kk_linux_share_input_mode(sess);
+        } else if (out && sess->session &&
+                   (kk_session_is_composing(sess->session) || kk_session_is_candidate_visible(sess->session))) {
+            kk_linux_snapshot(sess, 1, out);
+        }
+        if (out) {
+            out->handled = 1;
+            out->state_changed = 1;
+            free(out->tool_tip_text);
+            out->tool_tip_text = strdup(pick_ui_lang(
+                appearance.ui_language,
+                "Caps Lock 已開啟，請按鍵盤 Caps Lock 鍵恢復中文輸入",
+                "Caps Lock 已开启，请按键盘 Caps Lock 键恢复中文输入",
+                "Caps Lock is ON - press Caps Lock on your keyboard to resume Chinese input"));
+        }
+        return;
+    }
+    kk_linux_toggle_alphanumeric(sess, out);
 }
 
 void kk_linux_toggle_alphanumeric(KkLinuxSession *sess, KkSnapshot *out) {
@@ -3272,8 +3388,7 @@ void kk_linux_on_global_click(KkLinuxSession *sess, KkSnapshot *out) {
         kk_snapshot_init(out);
     }
     if (!sess) return;
-    sess->shift_down = 0;
-    sess->shift_used = 1;
+    kk_linux_reset_shift_hold(sess);
     if (!sess->session) return;
     kk_session_note_passthrough_key(sess->session, KK_KEY_ESC, 0);
     if (!kk_session_is_composing(sess->session) && kk_session_is_candidate_visible(sess->session)) {
@@ -3291,8 +3406,7 @@ void kk_linux_focus_out(KkLinuxSession *sess, KkSnapshot *out) {
         kk_snapshot_init(out);
     }
     if (!sess || !sess->session || !sess->runtime) return;
-    sess->shift_down = 0;
-    sess->shift_used = 1;
+    kk_linux_reset_shift_hold(sess);
     kk_session_note_passthrough_key(sess->session, KK_KEY_ESC, 0);
     if (kk_session_is_composing(sess->session)) {
         flush_residue_and_clear(sess, out);
@@ -3338,6 +3452,7 @@ void kk_linux_commit_composition(KkLinuxSession *sess, KkSnapshot *out) {
         kk_snapshot_init(out);
     }
     if (!sess || !sess->session || !sess->runtime) return;
+    kk_linux_reset_shift_hold(sess);
     kk_session_note_passthrough_key(sess->session, KK_KEY_ESC, 0);
     if (kk_session_is_composing(sess->session)) {
         flush_residue_and_clear(sess, out);

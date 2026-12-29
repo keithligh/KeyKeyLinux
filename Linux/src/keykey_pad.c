@@ -191,9 +191,9 @@ static void apply_snap(PadApp *app, KkSnapshot *snap) {
     char status[512];
     snprintf(status, sizeof(status),
              pad_t(app,
-                   "目前輸入法：%s    Ctrl+\\ 切換    Ctrl+Alt+. 符號表    Ctrl+Alt+, 標點鍵盤    1–9,0 選字",
-                   "当前输入法：%s    Ctrl+\\ 切换    Ctrl+Alt+. 符号表    Ctrl+Alt+, 标点键盘    1–9,0 选字",
-                   "Current input method: %s    Ctrl+\\ cycle    Ctrl+Alt+. symbols    Ctrl+Alt+, punctuation    1–9,0 select"),
+                   "目前輸入法：%s    點按 [半/全] 切換全半形    Ctrl+\\ 切換    Ctrl+Alt+. 符號表    Ctrl+Alt+, 標點鍵盤    1–9,0 選字",
+                   "当前输入法：%s    点按 [半/全] 切换全半角    Ctrl+\\ 切换    Ctrl+Alt+. 符号表    Ctrl+Alt+, 标点键盘    1–9,0 选字",
+                   "Current input method: %s    Click [半/全] Full/Half-width    Ctrl+\\ cycle    Ctrl+Alt+. symbols    Ctrl+Alt+, punctuation    1–9,0 select"),
              im && im[0] ? im : "KeyKey");
     gtk_label_set_text(GTK_LABEL(app->status), status);
     free(im);
@@ -217,9 +217,13 @@ static void ui_select_im(void *user, const char *identifier) {
 }
 static void ui_alpha(void *user) {
     PadApp *app = (PadApp *)user;
+    if (app->ui) {
+        kk_ui_dismiss_tooltip(app->ui);
+    }
+    int hw_caps = app->ui ? (kk_ui_hw_caps_lock_on() || app->sess.caps_lock_on) : app->sess.caps_lock_on;
     KkSnapshot snap;
     kk_snapshot_init(&snap);
-    kk_linux_toggle_alphanumeric(&app->sess, &snap);
+    kk_linux_click_alpha_indicator(&app->sess, hw_caps, &snap);
     apply_snap(app, &snap);
     kk_snapshot_free(&snap);
 }
@@ -289,7 +293,8 @@ static gboolean on_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
                                               event->keyval == GDK_KEY_x || event->keyval == GDK_KEY_a ||
                                               event->keyval == GDK_KEY_z)) {
         if (event->type == GDK_KEY_PRESS && app->sess.session) {
-            kk_session_note_passthrough_key(app->sess.session, KK_KEY_ESC, 0);
+            kk_linux_reset_shift_hold(&app->sess);
+    kk_session_note_passthrough_key(app->sess.session, KK_KEY_ESC, 0);
         }
         return FALSE;
     }
@@ -310,7 +315,7 @@ static gboolean on_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
                    event->keyval == GDK_KEY_Alt_L || event->keyval == GDK_KEY_Alt_R ||
                    event->keyval == GDK_KEY_Super_L || event->keyval == GDK_KEY_Super_R ||
                    event->keyval == GDK_KEY_Caps_Lock;
-    if (pure_mod && snap.handled && app->ui) {
+    if (pure_mod && (snap.handled || (event->type == GDK_KEY_PRESS && event->keyval == GDK_KEY_Caps_Lock)) && app->ui) {
         kk_ui_dismiss_tooltip(app->ui);
     }
     if (snap.handled || snap.state_changed ||
@@ -357,6 +362,7 @@ static void on_clear(GtkButton *button, gpointer data) {
         gtk_text_buffer_get_start_iter(buf, &start);
         gtk_text_buffer_move_mark(buf, app->preedit_mark, &start);
     }
+    kk_linux_reset_shift_hold(&app->sess);
     kk_session_note_passthrough_key(app->sess.session, KK_KEY_ESC, 0);
     kk_session_clear(app->sess.session);
     if (app->ui) {
@@ -380,6 +386,7 @@ static gboolean on_pad_focus(GtkWidget *widget, GdkEventFocus *event, gpointer d
     PadApp *app = (PadApp *)data;
     if (!app->ui) return FALSE;
     if (event->in) {
+        app->sess.caps_lock_on = kk_ui_hw_caps_lock_on();
         if (app->reload_deferred && !kk_linux_any_session_busy()) {
             app->reload_deferred = 0;
             kk_linux_check_config_reload(&app->sess, 1);

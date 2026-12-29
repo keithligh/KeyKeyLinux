@@ -1,0 +1,25 @@
+{
+  "plan_id": "KKU-2026-12-30-V112",
+  "service": "keykey",
+  "created_date": "2026-12-30",
+  "package": {
+    "kind": "deb",
+    "arch": "amd64",
+    "filename": "keykey_1.1.2_amd64.deb"
+  },
+  "ux": {
+    "ssot": "KeyKey",
+    "preferences_tabs": 9,
+    "floating_bar": true,
+    "candidate_panel": true,
+    "symbol_panel": true,
+    "punctuation_keyboard": true,
+    "atomic_port": true
+  },
+  "verification": {
+    "smoke_required": true,
+    "human_release_approval_required": true
+  },
+  "results_summary": "Synced KeyKeyWin v1.1.2 (6dfd8ce) EngineRust and Tools/BuildDatabase.py, added opt-in ToggleFullWidthWithShiftSpace (default false) with General Preferences checkbox, dynamic (Shift+Space) menu labels, and combined LShift/RShift rollover suppression, added honest neutral [ A ] Caps Lock indicator + localized tooltip + click recovery across Floating Bar and GNOME Top-Bar, eliminated the Caps Lock + Shift 2x2 trap, updated Quick Start/UI text to [半/全], and verified across Ubuntu 24.04 and Fedora 41.",
+  "decision": "Awaiting explicit human approval before tagging, pushing, or publishing a GitHub Release."
+}

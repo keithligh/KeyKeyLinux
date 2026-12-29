@@ -467,6 +467,7 @@ def flatten_props(prop_list):
             "type": int(p.get_prop_type()),
             "state": int(p.get_state()),
             "label": p.get_label().get_text() if p.get_label() else "",
+            "symbol": p.get_symbol().get_text() if p.get_symbol() else "",
             "sub": sub,
         }
         idx += 1
@@ -477,7 +478,18 @@ panel.connect("register-properties", lambda _p, pl: registered_snapshots.append(
 # Model GNOME Shell 46 IBusManager + keyboard.js: disconnect register-properties
 # after the first non-empty IBusPropList and apply all later changes exclusively
 # via update-property (recursive across PROP_TYPE_MENU sub_props).
-gnome_state = {"props": None, "reg_id": 0, "updated_keys": [], "fw_after_shift_space": None}
+gnome_state = {
+    "props": None,
+    "reg_id": 0,
+    "updated_keys": [],
+    "fw_label_default": None,
+    "fw_after_default_shift_space": None,
+    "fw_label_opted_in": None,
+    "fw_after_shift_space": None,
+    "caps_sym": None,
+    "alpha_after_caps_click": None,
+    "sym_after_caps_off": None,
+}
 
 def on_gnome_register(_p, pl):
     flat = flatten_props(pl)
@@ -498,6 +510,8 @@ def apply_gnome_update(props_map, prop):
             entry["state"] = int(prop.get_state())
             if prop.get_label():
                 entry["label"] = prop.get_label().get_text()
+            if prop.get_symbol():
+                entry["symbol"] = prop.get_symbol().get_text()
             return True
         if entry["type"] == int(IBus.PropType.MENU) and apply_gnome_update(entry["sub"], prop):
             return True
@@ -658,7 +672,30 @@ def step6():
     return False
 
 def step6b():
-    # Toggle Full-Width ON via Shift+Space keyboard shortcut, verify GNOME Shell 46
+    # v1.1.2: Verify default-off ToggleFullWidthWithShiftSpace omits (Shift+Space) and ignores Shift+Space.
+    if gnome_state["props"] and "KeyKey.Mode.FullWidth" in gnome_state["props"]:
+        gnome_state["fw_label_default"] = gnome_state["props"]["KeyKey.Mode.FullWidth"]["label"]
+    ctx.process_key_event(ord(" "), 0, IBus.ModifierType.SHIFT_MASK)
+    GLib.timeout_add(200, step6b2)
+    return False
+
+def step6b2():
+    if gnome_state["props"] and "KeyKey.Mode.FullWidth" in gnome_state["props"]:
+        gnome_state["fw_after_default_shift_space"] = gnome_state["props"]["KeyKey.Mode.FullWidth"]["state"]
+    # Opt into ToggleFullWidthWithShiftSpace=true and signal reload so GNOME label updates dynamically.
+    d = plistlib.loads(open(plist_path, "rb").read())
+    d["ToggleFullWidthWithShiftSpace"] = "true"
+    with open(plist_path, "wb") as fh:
+        plistlib.dump(d, fh)
+    with open(os.path.join(os.path.dirname(plist_path), ".keykey_reload_gen"), "w", encoding="utf-8") as fh:
+        fh.write("v112-optin-1\n")
+    GLib.timeout_add(250, step6b3)
+    return False
+
+def step6b3():
+    if gnome_state["props"] and "KeyKey.Mode.FullWidth" in gnome_state["props"]:
+        gnome_state["fw_label_opted_in"] = gnome_state["props"]["KeyKey.Mode.FullWidth"]["label"]
+    # Toggle Full-Width ON via opted-in Shift+Space keyboard shortcut, verify GNOME Shell 46
     # receives update-property CHECKED, then disable it via top-bar switch UNCHECKED.
     ctx.process_key_event(ord(" "), 0, IBus.ModifierType.SHIFT_MASK)
     GLib.timeout_add(200, step6c)
@@ -668,7 +705,35 @@ def step6c():
     if gnome_state["props"] and "KeyKey.Mode.FullWidth" in gnome_state["props"]:
         gnome_state["fw_after_shift_space"] = gnome_state["props"]["KeyKey.Mode.FullWidth"]["state"]
     ctx.property_activate("KeyKey.Mode.FullWidth", IBus.PropState.UNCHECKED)
-    GLib.timeout_add(200, step7)
+    GLib.timeout_add(200, step6d)
+    return False
+
+def step6d():
+    # v1.1.2: Hardware Caps Lock in Chinese mode commits uppercase "A" and projects neutral "A" symbol.
+    ctx.process_key_event(ord("A"), 38, IBus.ModifierType.LOCK_MASK)
+    GLib.timeout_add(200, step6e)
+    return False
+
+def step6e():
+    if gnome_state["props"] and "KeyKey.IM.Generic-cj5-hk-cin" in gnome_state["props"]:
+        gnome_state["caps_sym"] = gnome_state["props"]["KeyKey.IM.Generic-cj5-hk-cin"]["symbol"]
+    # Attempting to check KeyKey.Mode.Alpha while Caps Lock is ON must not latch alphanumeric 0 -> 1.
+    ctx.property_activate("KeyKey.Mode.Alpha", IBus.PropState.CHECKED)
+    GLib.timeout_add(200, step6f)
+    return False
+
+def step6f():
+    if gnome_state["props"] and "KeyKey.Mode.Alpha" in gnome_state["props"]:
+        gnome_state["alpha_after_caps_click"] = gnome_state["props"]["KeyKey.Mode.Alpha"]["state"]
+    # Clear Caps Lock (key release without LOCK_MASK) and verify symbol returns to 倉.
+    ctx.process_key_event(ord("a"), 38, IBus.ModifierType.RELEASE_MASK)
+    GLib.timeout_add(200, step6g)
+    return False
+
+def step6g():
+    if gnome_state["props"] and "KeyKey.IM.Generic-cj5-hk-cin" in gnome_state["props"]:
+        gnome_state["sym_after_caps_off"] = gnome_state["props"]["KeyKey.IM.Generic-cj5-hk-cin"]["symbol"]
+    GLib.timeout_add(100, step7)
     return False
 
 def step7():
@@ -757,7 +822,13 @@ for want_u in [
     "KeyKey.Mode.FullWidth",
 ]:
     assert want_u in ukeys, f"Missing update-property signal for {want_u}: {ukeys}"
-assert gnome_state["fw_after_shift_space"] == int(IBus.PropState.CHECKED), f"Shift+Space did not update GNOME FullWidth prop to CHECKED: {gnome_state}"
+assert gnome_state["fw_label_default"] == "全形模式", f"Default FullWidth label should omit (Shift+Space): {gnome_state}"
+assert gnome_state["fw_after_default_shift_space"] == int(IBus.PropState.UNCHECKED), f"Default-off Shift+Space unexpectedly toggled FullWidth: {gnome_state}"
+assert gnome_state["fw_label_opted_in"] == "全形模式 (Shift+Space)", f"Opted-in FullWidth label should include (Shift+Space): {gnome_state}"
+assert gnome_state["fw_after_shift_space"] == int(IBus.PropState.CHECKED), f"Opted-in Shift+Space did not update GNOME FullWidth prop to CHECKED: {gnome_state}"
+assert gnome_state["caps_sym"] == "A", f"Hardware Caps Lock did not project symbol A to GNOME top bar: {gnome_state}"
+assert gnome_state["alpha_after_caps_click"] == int(IBus.PropState.UNCHECKED), f"KeyKey.Mode.Alpha latched CHECKED underneath Caps Lock: {gnome_state}"
+assert gnome_state["sym_after_caps_off"] == "倉", f"Clearing Caps Lock did not restore symbol 倉: {gnome_state}"
 assert gprops["KeyKey.Mode.FullWidth"]["state"] == int(IBus.PropState.UNCHECKED), f"Top-bar FullWidth UNCHECKED did not update GNOME state: {gprops}"
 assert gprops["KeyKey.UI.FloatingBar"]["state"] == int(IBus.PropState.CHECKED), f"GNOME FloatingBar state not updated via update-property: {gprops}"
 assert f"KeyKey.IM.{final_im}" in ukeys, f"Ctrl+\\ did not emit update-property for {final_im} when ShouldUseNotifyWindow=false: {ukeys}"
@@ -770,7 +841,7 @@ assert gprops["KeyKey.Menu.ReverseLookup"]["sub"]["KeyKey.Rev.Off"]["state"] == 
 assert pw_states.get("pw_key_handled") is False, f"Keystroke in PASSWORD purpose was unexpectedly handled: {pw_states}"
 assert pw_states.get("same_ctx_refocus_handled") is False, f"Same-context PASSWORD focus_out->focus_in lost secure state: {pw_states}"
 assert pw_states.get("committed_during_pw") == ["唔該", "你好"], f"Entering PASSWORD purpose leaked preedit commit: {pw_states}"
-assert committed == ["唔該", "你好", "唔該", "係", "日"], f"Unexpected commits: {committed}"
+assert committed == ["唔該", "你好", "唔該", "係", "A", "日"], f"Unexpected commits: {committed}"
 m = None
 for g in cand_geom:
     m = re.search(r"\+(\d+)\+(\d+)", g)

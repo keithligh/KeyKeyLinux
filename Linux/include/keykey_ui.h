@@ -35,6 +35,7 @@ void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap);
 void kk_ui_set_caret(KkUiHost *ui, int x, int y, int w, int h);
 void kk_ui_set_focused(KkUiHost *ui, int focused);
 int  kk_ui_is_focused(const KkUiHost *ui);
+int  kk_ui_hw_caps_lock_on(void);
 void kk_ui_set_im_active(KkUiHost *ui, int active);
 void kk_ui_set_bar_visible(KkUiHost *ui, int visible);
 void kk_ui_hide_transient(KkUiHost *ui);

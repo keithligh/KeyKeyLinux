@@ -152,9 +152,13 @@ static void ui_select_im(void *user, const char *identifier) {
 }
 static void ui_alpha(void *user) {
     KeyKeyEngine *engine = (KeyKeyEngine *)user;
+    if (engine->ui) {
+        kk_ui_dismiss_tooltip(engine->ui);
+    }
+    int hw_caps = engine->ui ? (kk_ui_hw_caps_lock_on() || engine->sess.caps_lock_on) : engine->sess.caps_lock_on;
     KkSnapshot snap;
     kk_snapshot_init(&snap);
-    kk_linux_toggle_alphanumeric(&engine->sess, &snap);
+    kk_linux_click_alpha_indicator(&engine->sess, hw_caps, &snap);
     apply_snapshot(engine, &snap);
     kk_snapshot_free(&snap);
     sync_engine_properties(engine, 0);
@@ -993,6 +997,13 @@ static const char *alpha_prop_label(const KkAppearance *appearance) {
         : engine_t(appearance, "中/英 · 英數模式 (Shift)", "中/英 · 英数模式 (Shift)", "中/英 · English Mode (Shift)");
 }
 
+static const char *full_width_prop_label(const KkAppearance *appearance) {
+    if (appearance->toggle_full_width_with_shift_space) {
+        return engine_t(appearance, "全形模式 (Shift+Space)", "全角模式 (Shift+Space)", "Full-Width Mode (Shift+Space)");
+    }
+    return engine_t(appearance, "全形模式", "全角模式", "Full-Width Mode");
+}
+
 static void update_leaf_property(KeyKeyEngine *engine, IBusProperty *p,
                                  const char *want_label, const char *want_sym,
                                  gboolean want_vis, IBusPropState want_state) {
@@ -1057,7 +1068,9 @@ static IBusPropList *build_engine_prop_list(KeyKeyEngine *engine,
         IBusProperty *p = ibus_property_new(
             key, PROP_TYPE_RADIO, ibus_text_new_from_string(label),
             NULL, NULL, TRUE, vis, st, NULL);
-        const char *sym = engine->sess.alphanumeric ? "英" : (badge[0] ? badge : "粵");
+        const char *sym = engine->sess.alphanumeric
+            ? "英"
+            : (kk_linux_is_caps_lock_upper(&engine->sess, appearance) ? "A" : (badge[0] ? badge : "粵"));
         ibus_property_set_symbol(p, ibus_text_new_from_string(sym));
         ibus_prop_list_append(props, p);
     }
@@ -1074,7 +1087,7 @@ static IBusPropList *build_engine_prop_list(KeyKeyEngine *engine,
 
     ibus_prop_list_append(props, ibus_property_new(
         "KeyKey.Mode.FullWidth", PROP_TYPE_TOGGLE,
-        ibus_text_new_from_string(engine_t(appearance, "全形模式 (Shift+Space)", "全角模式 (Shift+Space)", "Full-Width Mode (Shift+Space)")),
+        ibus_text_new_from_string(full_width_prop_label(appearance)),
         NULL, NULL, TRUE, TRUE,
         engine->sess.full_width ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED, NULL));
 
@@ -1209,7 +1222,9 @@ static void sync_engine_properties(KeyKeyEngine *engine, int force_register) {
             IBusPropState st = (vis && primary && !strcmp(found->identifier, primary))
                 ? PROP_STATE_CHECKED
                 : PROP_STATE_UNCHECKED;
-            const char *sym = engine->sess.alphanumeric ? "英" : (badge[0] ? badge : "粵");
+            const char *sym = engine->sess.alphanumeric
+                ? "英"
+                : (kk_linux_is_caps_lock_upper(&engine->sess, &appearance) ? "A" : (badge[0] ? badge : "粵"));
             update_leaf_property(engine, p, label, sym, vis, st);
         } else if (!strcmp(k, "KeyKey.Mode.Alpha")) {
             update_leaf_property(engine, p, alpha_prop_label(&appearance), NULL,
@@ -1217,7 +1232,7 @@ static void sync_engine_properties(KeyKeyEngine *engine, int force_register) {
                                  engine->sess.alphanumeric ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED);
         } else if (!strcmp(k, "KeyKey.Mode.FullWidth")) {
             update_leaf_property(engine, p,
-                                 engine_t(&appearance, "全形模式 (Shift+Space)", "全角模式 (Shift+Space)", "Full-Width Mode (Shift+Space)"),
+                                 full_width_prop_label(&appearance),
                                  NULL, TRUE,
                                  engine->sess.full_width ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED);
         } else if (!strcmp(k, "KeyKey.Mode.Simplified")) {
@@ -1335,10 +1350,11 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
     int prev_alpha = engine->sess.alphanumeric;
     int prev_fw = engine->sess.full_width;
     int prev_sc = kk_linux_is_sc(&engine->sess);
+    int prev_caps = engine->sess.caps_lock_on;
     char prev_gen[160];
     snprintf(prev_gen, sizeof(prev_gen), "%s", engine->sess.reload_gen);
     kk_linux_handle_key_ex(&engine->sess, keyval, keycode, state, is_release, &snap);
-    if (pure_mod && snap.handled && engine->ui) {
+    if (pure_mod && (snap.handled || (!is_release && keyval == IBUS_KEY_Caps_Lock)) && engine->ui) {
         kk_ui_dismiss_tooltip(engine->ui);
     }
     if (snap.handled || snap.state_changed ||
@@ -1369,6 +1385,7 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
     if (im_changed ||
         engine->sess.alphanumeric != prev_alpha ||
         engine->sess.full_width != prev_fw ||
+        engine->sess.caps_lock_on != prev_caps ||
         kk_linux_is_sc(&engine->sess) != prev_sc ||
         gen_changed ||
         (snap.status_toast && snap.status_toast[0])) {
@@ -1388,6 +1405,7 @@ static int ibus_purpose_is_secure(IBusEngine *ibus) {
 }
 
 static void scrub_secure_session(KeyKeyEngine *engine, IBusEngine *ibus) {
+    kk_linux_reset_shift_hold(&engine->sess);
     if (engine->sess.session) {
         kk_session_note_passthrough_key(engine->sess.session, KK_KEY_ESC, 0);
         kk_session_clear(engine->sess.session);
@@ -1411,6 +1429,7 @@ static void keykey_engine_enable(IBusEngine *ibus) {
         kk_linux_check_config_reload(&engine->sess, 0);
         ensure_ui(engine);
         if (engine->ui) {
+            engine->sess.caps_lock_on = kk_ui_hw_caps_lock_on();
             kk_ui_refresh_appearance(engine->ui);
             kk_ui_set_im_active(engine->ui, 1);
         }
@@ -1483,6 +1502,7 @@ static void keykey_engine_focus_in(IBusEngine *ibus) {
             }
         }
         if (engine->ui) {
+            engine->sess.caps_lock_on = kk_ui_hw_caps_lock_on();
             kk_ui_refresh_appearance(engine->ui);
             kk_ui_set_im_active(engine->ui, 1);
             kk_ui_set_focused(engine->ui, engine->secure ? 0 : client_im_window_onscreen());
@@ -1776,7 +1796,25 @@ static void keykey_engine_property_activate(IBusEngine *ibus, const gchar *prop_
     }
     if (!strcmp(prop_name, "KeyKey.Mode.Alpha")) {
         int want = (prop_state == PROP_STATE_CHECKED) ? 1 : 0;
-        if (engine->sess.alphanumeric != want) {
+        KkAppearance appearance;
+        kk_linux_get_appearance(&engine->sess, &appearance);
+        int hw_caps = engine->ui ? (kk_ui_hw_caps_lock_on() || engine->sess.caps_lock_on) : engine->sess.caps_lock_on;
+        if (!appearance.caps_lock_alphanumeric && hw_caps) {
+            ensure_ui(engine);
+            ui_alpha(engine);
+            if (engine->prop_list) {
+                for (guint idx = 0; ; idx++) {
+                    IBusProperty *p = ibus_prop_list_get(engine->prop_list, idx);
+                    if (!p) break;
+                    const gchar *k = ibus_property_get_key(p);
+                    if (k && !strcmp(k, "KeyKey.Mode.Alpha")) {
+                        ibus_property_set_state(p, engine->sess.alphanumeric ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED);
+                        ibus_engine_update_property(IBUS_ENGINE(engine), p);
+                        break;
+                    }
+                }
+            }
+        } else if (engine->sess.alphanumeric != want) {
             ensure_ui(engine);
             ui_alpha(engine);
         } else {

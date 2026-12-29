@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           keykey
-Version:        %{?_kk_version}%{!?_kk_version:1.1.1}
+Version:        %{?_kk_version}%{!?_kk_version:1.1.2}
 Release:        1
 Summary:        KeyKey Cantonese-first Traditional Chinese IME (Fedora Workstation GNOME / IBus)
 License:        MIT AND CC0-1.0 AND CC-BY-4.0 AND Apache-2.0 AND Unicode-3.0
@@ -122,5 +122,8 @@ fi
 %{_datadir}/ibus/component/keykey.xml
 
 %changelog
+* Wed Dec 30 2026 Keith Li <keith@keithli.com> - 1.1.2-1
+- Sync upstream KeyKeyWin v1.1.2: opt-in Shift+Space full-width toggle with held-Shift rollover guard, neutral [A] Caps Lock indicator + tooltip, and Caps Lock + Shift 2x2 trap elimination
+
 * Tue Dec 29 2026 Keith Li <keith@keithli.com> - 1.1.1-1
 - Add native Fedora Workstation (GNOME + IBus) .rpm packaging and replace libicu NFC with ABI-stable GLib g_utf8_normalize

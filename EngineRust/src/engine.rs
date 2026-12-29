@@ -63,6 +63,7 @@ pub struct AppearanceSettings {
     pub show_notify_window: bool,
     pub ignore_shift_toggle: bool,
     pub commit_raw_ascii_on_shift_toggle: bool,
+    pub toggle_full_width_with_shift_space: bool,
     pub caps_lock_alphanumeric: bool,
     pub initial_input_mode: String,
     pub chinese_converter_toggle_key: String,
@@ -93,6 +94,7 @@ impl Default for AppearanceSettings {
             show_notify_window: false,
             ignore_shift_toggle: true,
             commit_raw_ascii_on_shift_toggle: false,
+            toggle_full_width_with_shift_space: false,
             caps_lock_alphanumeric: false,
             initial_input_mode: "Chinese".to_string(),
             chinese_converter_toggle_key: String::new(),
@@ -2302,6 +2304,8 @@ impl EngineRuntime {
         app.ignore_shift_toggle = root.get_bool("IgnoreShiftAsAlphanumericModeToggleKey", true);
         app.commit_raw_ascii_on_shift_toggle =
             root.get_bool("CommitRawAsciiOnShiftToggle", false);
+        app.toggle_full_width_with_shift_space =
+            root.get_bool("ToggleFullWidthWithShiftSpace", false);
         app.caps_lock_alphanumeric =
             root.get_bool("EnablesCapsLockAsAlphanumericModeToggle", false);
         if let Some(mode) = root.get_str("InitialInputMode") {
@@ -20013,6 +20017,76 @@ abc 乙
         );
 
         sess.deactivate(&mut rt);
+        drop(rt);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_v112_toggle_full_width_with_shift_space_default_and_reload() {
+        let root = std::env::temp_dir().join(format!(
+            "kk_test_v112_shift_space_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let data_dir = root.join("data");
+        let db_dir = data_dir.join("Databases");
+        let user_dir = root.join("user");
+        fs::create_dir_all(&db_dir).unwrap();
+        fs::create_dir_all(&user_dir).unwrap();
+        let klm_bytes = crate::klm::build_klm_bytes(&crate::klm::KlmBuildInput {
+            version: "1.1.2-test".to_string(),
+            unigrams: BTreeMap::new(),
+            bigrams: Vec::new(),
+            bpmf_fwd: BTreeMap::new(),
+            bpmf_rev: BTreeMap::new(),
+            assoc: BTreeMap::new(),
+            tc2sc_stage0: BTreeMap::new(),
+            tc2sc_stage1: BTreeMap::new(),
+            system_cins: Vec::new(),
+            canned_messages_xml: String::new(),
+        })
+        .unwrap();
+        fs::write(db_dir.join("KeyKeyLexicon.klm"), klm_bytes).unwrap();
+
+        let mut rt = EngineRuntime::initialize(data_dir, user_dir.clone(), "zh_HK".to_string()).unwrap();
+        assert!(
+            !AppearanceSettings::default().toggle_full_width_with_shift_space,
+            "AppearanceSettings::default must disable Shift+Space full-width toggle"
+        );
+        assert!(
+            !rt.appearance_settings().toggle_full_width_with_shift_space,
+            "fresh runtime must default ToggleFullWidthWithShiftSpace to false"
+        );
+
+        let plist_path = user_dir.join("com.keykeywin.KeyKey.plist");
+        fs::write(
+            &plist_path,
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <plist version=\"1.0\"><dict>\n\
+               <key>ToggleFullWidthWithShiftSpace</key><string>true</string>\n\
+             </dict></plist>\n",
+        )
+        .unwrap();
+        assert!(rt.check_and_reload_config_if_needed(true, true));
+        assert!(
+            rt.appearance_settings().toggle_full_width_with_shift_space,
+            "explicit ToggleFullWidthWithShiftSpace=true must load cleanly"
+        );
+
+        fs::write(
+            &plist_path,
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <plist version=\"1.0\"><dict>\n\
+               <key>ToggleFullWidthWithShiftSpace</key><string>false</string>\n\
+             </dict></plist>\n",
+        )
+        .unwrap();
+        assert!(rt.check_and_reload_config_if_needed(true, true));
+        assert!(
+            !rt.appearance_settings().toggle_full_width_with_shift_space,
+            "explicit ToggleFullWidthWithShiftSpace=false must reload cleanly"
+        );
+
         drop(rt);
         let _ = fs::remove_dir_all(&root);
     }

@@ -354,7 +354,10 @@ int main(int argc, char **argv) {
     g_signal_connect(later, "clicked", G_CALLBACK(on_later), &app);
     gtk_box_pack_end(GTK_BOX(buttons), later, FALSE, FALSE, 0);
 
-    app.hint = gtk_label_new(setup_t(&app, "完成之後，日常用法係：撳 Super+Space 切換到 KeyKey，然後直接打字。", "完成之后，日常用法是：按 Super+Space 切换到 KeyKey，然后直接打字。", "After setup, press Super+Space to switch to KeyKey and start typing."));
+    app.hint = gtk_label_new(setup_t(&app,
+        "完成之後，日常用法係：撳 Super+Space 切換到 KeyKey，點按浮動列 [中/英] 或 [半/全] 切換模式，然後直接打字。",
+        "完成之后，日常用法是：按 Super+Space 切换到 KeyKey，点按浮动栏 [中/英] 或 [半/全] 切换模式，然后直接打字。",
+        "After setup, press Super+Space to switch to KeyKey, click [中/英] or [半/全] on the floating bar to switch modes, and start typing."));
     gtk_label_set_line_wrap(GTK_LABEL(app.hint), TRUE);
     gtk_widget_set_halign(app.hint, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(root), app.hint, FALSE, FALSE, 0);

@@ -61,6 +61,7 @@ typedef struct {
     int show_notify_window;
     int ignore_shift_toggle;
     int commit_raw_ascii_on_shift_toggle;
+    int toggle_full_width_with_shift_space;
     int caps_lock_alphanumeric;
     char initial_input_mode[32];
     char chinese_converter_toggle_key[8];
@@ -100,6 +101,10 @@ typedef struct {
     int shift_down;
     int shift_used;
     int64_t shift_down_us;
+    int lshift_held;
+    int rshift_held;
+    int shift_used_during_hold;
+    int caps_lock_on;
     char runtime_error[512];
     char reload_gen[160];
 } KkLinuxSession;
@@ -167,6 +172,9 @@ void kk_linux_repeat_last(KkLinuxSession *sess, KkSnapshot *out);
 int  kk_linux_toggle_sc(KkLinuxSession *sess);
 void kk_linux_toggle_sc_toast(KkLinuxSession *sess, KkSnapshot *out);
 int  kk_linux_is_sc(KkLinuxSession *sess);
+void kk_linux_reset_shift_hold(KkLinuxSession *sess);
+int  kk_linux_is_caps_lock_upper(const KkLinuxSession *sess, const KkAppearance *appearance);
+void kk_linux_click_alpha_indicator(KkLinuxSession *sess, int hw_caps_on, KkSnapshot *out);
 void kk_linux_toggle_alphanumeric(KkLinuxSession *sess, KkSnapshot *out);
 void kk_linux_toggle_full_width(KkLinuxSession *sess);
 void kk_linux_toggle_full_width_toast(KkLinuxSession *sess, KkSnapshot *out);

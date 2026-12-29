@@ -150,12 +150,151 @@ int main(int argc, char **argv) {
             kk_linux_session_close(&sess);
             return 1;
         }
+        /* v1.1.2: ToggleFullWidthWithShiftSpace defaults to false. */
+        {
+            KkAppearance def_app;
+            if (kk_linux_get_appearance(&sess, &def_app) != 0 || def_app.toggle_full_width_with_shift_space) {
+                fprintf(stderr, "parity-selftest: ToggleFullWidthWithShiftSpace should default to false\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+        }
+        kk_session_clear(sess.session);
+        sess.full_width = 0;
         kk_linux_handle_key(&sess, ' ', 1, 0, &snap);
-        if (snap.candidate_visible || !sess.full_width) {
-            fprintf(stderr, "parity-selftest: Shift+Space did not dismiss associated phrases and toggle full width\n");
+        if (snap.handled || sess.full_width) {
+            fprintf(stderr, "parity-selftest: default-off Shift+Space unexpectedly toggled full width\n");
             kk_snapshot_free(&snap);
             kk_linux_session_close(&sess);
             return 1;
+        }
+        /* Default-off Shift+Space while already full-width commits full-width space. */
+        sess.full_width = 1;
+        kk_linux_handle_key(&sess, ' ', 1, 0, &snap);
+        if (!snap.handled || !sess.full_width || !snap.committed_text || strcmp(snap.committed_text, "\xE3\x80\x80") != 0) {
+            fprintf(stderr, "parity-selftest: default-off Shift+Space in full-width mode did not commit ideographic space\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        sess.full_width = 0;
+
+        /* Opt into ToggleFullWidthWithShiftSpace=true and verify standalone toggle + rollover guard. */
+        g = kk_linux_plist_open(&sess, NULL);
+        kk_linux_plist_set_bool(g, "ToggleFullWidthWithShiftSpace", 1);
+        kk_linux_plist_write(g);
+        kk_linux_plist_close(g);
+        kk_linux_reload(&sess);
+        kk_session_clear(sess.session);
+        for (const char *p = commit_keys; *p; p++) {
+            kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+        }
+        if (!snap.candidate_visible) {
+            fprintf(stderr, "parity-selftest: associated candidates did not reopen before opt-in Shift+Space\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_handle_key(&sess, ' ', 1, 0, &snap);
+        if (snap.candidate_visible || !sess.full_width) {
+            fprintf(stderr, "parity-selftest: opted-in Shift+Space did not dismiss associated phrases and toggle full width\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        /* Held-Shift rollover ("Shift + I" then "Space" while Shift stays held) must NOT toggle full width. */
+        sess.full_width = 0;
+        sess.alphanumeric = 0;
+        kk_session_clear(sess.session);
+        kk_linux_handle_key_ex(&sess, 0xffe1, 50, 0, 0, &snap); /* LShift down */
+        kk_linux_handle_key_ex(&sess, 'I', 31, 1, 0, &snap);   /* Shift + I */
+        kk_linux_handle_key_ex(&sess, ' ', 65, 1, 0, &snap);   /* Space while Shift still held */
+        if (snap.handled || sess.full_width) {
+            fprintf(stderr, "parity-selftest: held-Shift rollover (Shift+I then Space) toggled full width\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        /* Full-width rollover Shift+Space still commits ideographic space without toggling off. */
+        sess.full_width = 1;
+        kk_linux_handle_key_ex(&sess, ' ', 65, 1, 0, &snap);
+        if (!snap.handled || !sess.full_width || !snap.committed_text || strcmp(snap.committed_text, "\xE3\x80\x80") != 0) {
+            fprintf(stderr, "parity-selftest: full-width held-Shift rollover did not commit ideographic space\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        /* Overlapping LShift + RShift hold preserves shift_used_during_hold and blocks toggle + Shift tap. */
+        sess.full_width = 0;
+        kk_linux_handle_key_ex(&sess, 0xffe2, 62, 1, 0, &snap); /* RShift down while LShift held */
+        kk_linux_handle_key_ex(&sess, 0xffe1, 50, 1, 1, &snap); /* LShift up while RShift still held */
+        kk_linux_handle_key_ex(&sess, ' ', 65, 1, 0, &snap);    /* Space under overlapping RShift */
+        if (snap.handled || sess.full_width) {
+            fprintf(stderr, "parity-selftest: overlapping LShift+RShift rollover toggled full width\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_linux_handle_key_ex(&sess, 0xffe2, 62, 0, 1, &snap); /* RShift up */
+        if (sess.alphanumeric) {
+            fprintf(stderr, "parity-selftest: overlapping LShift+RShift release triggered bare Shift tap\n");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        /* Caps Lock uppercase preservation, [ A ] indicator predicate, Shift 2x2 guard, and [ A ] click. */
+        {
+            KkAppearance cur_app;
+            kk_linux_get_appearance(&sess, &cur_app);
+            sess.alphanumeric = 0;
+            sess.full_width = 0;
+            kk_session_clear(sess.session);
+            kk_linux_handle_key_ex(&sess, 'A', 38, 1u << 1, 0, &snap); /* ST_LOCK */
+            if (!snap.handled || !snap.committed_text || strcmp(snap.committed_text, "A") != 0 ||
+                sess.alphanumeric != 0 || !kk_linux_is_caps_lock_upper(&sess, &cur_app)) {
+                fprintf(stderr, "parity-selftest: Caps Lock did not commit uppercase A with honest [ A ] state\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            /* Bare Shift tap underneath Caps Lock must NOT flip alphanumeric 0 -> 1. */
+            kk_linux_handle_key_ex(&sess, 0xffe1, 50, (1u << 1) | 1u, 0, &snap);
+            kk_linux_handle_key_ex(&sess, 0xffe1, 50, (1u << 1), 1, &snap);
+            if (sess.alphanumeric != 0) {
+                fprintf(stderr, "parity-selftest: bare Shift tap latched alphanumeric 0 -> 1 under Caps Lock\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            /* Bare Shift tap underneath Caps Lock MUST still allow clearing alphanumeric 1 -> 0. */
+            sess.alphanumeric = 1;
+            kk_linux_handle_key_ex(&sess, 0xffe1, 50, (1u << 1) | 1u, 0, &snap);
+            kk_linux_handle_key_ex(&sess, 0xffe1, 50, (1u << 1), 1, &snap);
+            if (!snap.handled || sess.alphanumeric != 0) {
+                fprintf(stderr, "parity-selftest: bare Shift tap failed to clear alphanumeric 1 -> 0 under Caps Lock\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            /* Clicking [ A ] clears underlying English latch 1 -> 0 without status toast, never flips 0 -> 1, and shows Caps Lock hint. */
+            sess.alphanumeric = 1;
+            kk_linux_click_alpha_indicator(&sess, 1, &snap);
+            if (sess.alphanumeric != 0 || (snap.status_toast && snap.status_toast[0]) ||
+                !snap.tool_tip_text || !strstr(snap.tool_tip_text, "Caps Lock")) {
+                fprintf(stderr, "parity-selftest: [ A ] click did not clear English latch cleanly with Caps Lock tooltip\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_click_alpha_indicator(&sess, 1, &snap);
+            if (sess.alphanumeric != 0 || !snap.tool_tip_text || !strstr(snap.tool_tip_text, "Caps Lock")) {
+                fprintf(stderr, "parity-selftest: [ A ] click flipped alphanumeric 0 -> 1 under Caps Lock\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            sess.caps_lock_on = 0;
         }
         sess.full_width = 0;
         sess.alphanumeric = 0;

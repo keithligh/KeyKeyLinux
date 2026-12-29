@@ -25,7 +25,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/keithligh/KeyKeyLinux/releases/latest"><img src="docs/assets/badge-release.svg" alt="Release v1.1.1" height="24" /></a>
+    <a href="https://github.com/keithligh/KeyKeyLinux/releases/latest"><img src="docs/assets/badge-release.svg" alt="Release v1.1.2" height="24" /></a>
     <a href="https://github.com/keithligh/KeyKeyLinux"><img src="docs/assets/badge-star-en.svg" alt="GitHub: Star This Project" height="24" /></a>
     <a href="#download-and-install"><img src="docs/assets/badge-platform.svg" alt="Linux (.deb and .rpm): Ubuntu 24.04+ and Fedora Workstation 41+" height="24" /></a>
     <a href="#input-methods-and-everyday-shortcuts"><img src="docs/assets/badge-hk.svg" alt="Input Methods: Cantonese, Mixed, Quick, Cangjie, 5-Stroke, Hanyu Pinyin, Phonetic, .cin" height="24" /></a>
@@ -98,11 +98,11 @@ While KeyKey for Ubuntu remains Cantonese-first with **Smart Cantonese (`NewYale
 
 | Package | Description | Size |
 | :--- | :--- | ---: |
-| **[`keykey_1.1.1_amd64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.1/keykey_1.1.1_amd64.deb)** | **Ubuntu Recommended:** Native 64-bit Intel / AMD Ubuntu desktop `.deb` package | `~29.4 MiB` |
-| **[`keykey_1.1.1_arm64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.1/keykey_1.1.1_arm64.deb)** | **Ubuntu ARM64:** Native ARM64 `.deb` for ARM laptops/workstations, Raspberry Pi 5, and Apple Silicon Ubuntu VMs | `~29.3 MiB` |
-| **[`keykey-1.1.1-1.x86_64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.1/keykey-1.1.1-1.x86_64.rpm)** | **Fedora Workstation (GNOME + IBus):** Native 64-bit Intel / AMD `.rpm` package | `~14.6 MiB` |
-| **[`keykey-1.1.1-1.aarch64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.1/keykey-1.1.1-1.aarch64.rpm)** | **Fedora Workstation ARM64 (GNOME + IBus):** Native `aarch64` `.rpm` package | `~14.5 MiB` |
-| [All Releases (`v1.1.1`)](https://github.com/keithligh/KeyKeyLinux/releases/latest) | Release notes & [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.1/SHA256SUMS.txt) (`.deb` + `.rpm` SHA-256 verification digests) | - |
+| **[`keykey_1.1.2_amd64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.2/keykey_1.1.2_amd64.deb)** | **Ubuntu Recommended:** Native 64-bit Intel / AMD Ubuntu desktop `.deb` package | `~29.4 MiB` |
+| **[`keykey_1.1.2_arm64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.2/keykey_1.1.2_arm64.deb)** | **Ubuntu ARM64:** Native ARM64 `.deb` for ARM laptops/workstations, Raspberry Pi 5, and Apple Silicon Ubuntu VMs | `~29.3 MiB` |
+| **[`keykey-1.1.2-1.x86_64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.2/keykey-1.1.2-1.x86_64.rpm)** | **Fedora Workstation (GNOME + IBus):** Native 64-bit Intel / AMD `.rpm` package | `~14.6 MiB` |
+| **[`keykey-1.1.2-1.aarch64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.2/keykey-1.1.2-1.aarch64.rpm)** | **Fedora Workstation ARM64 (GNOME + IBus):** Native `aarch64` `.rpm` package | `~14.5 MiB` |
+| [All Releases (`v1.1.2`)](https://github.com/keithligh/KeyKeyLinux/releases/latest) | Release notes & [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.2/SHA256SUMS.txt) (`.deb` + `.rpm` SHA-256 verification digests) | - |
 
 > [!NOTE]
 > **Fedora support scope:** `.rpm` packages target standard **Fedora Workstation (GNOME + IBus)**, sharing the same GNOME + IBus + GTK 3 runtime stack as Ubuntu LTS. Non-GNOME spins (KDE Plasma / Fcitx5, Sway, or immutable `rpm-ostree` variants) are out of scope. Ubuntu LTS (`.deb`) remains the Tier-1 release gate.
@@ -110,8 +110,8 @@ While KeyKey for Ubuntu remains Cantonese-first with **Smart Cantonese (`NewYale
 ### 3-Step Ubuntu / Fedora Desktop Setup
 
 1. **Download & double-click the package:**
-   - **Ubuntu:** Grab `keykey_1.1.1_amd64.deb` (or `keykey_1.1.1_arm64.deb` on ARM64) from [GitHub Releases](https://github.com/keithligh/KeyKeyLinux/releases/latest), double-click it in Files, and click **Install** in Ubuntu App Center.
-   - **Fedora Workstation (GNOME):** Grab `keykey-1.1.1-1.x86_64.rpm` (or `keykey-1.1.1-1.aarch64.rpm`), double-click to install via GNOME Software, or run `sudo dnf install ./keykey-1.1.1-1.x86_64.rpm`.
+   - **Ubuntu:** Grab `keykey_1.1.2_amd64.deb` (or `keykey_1.1.2_arm64.deb` on ARM64) from [GitHub Releases](https://github.com/keithligh/KeyKeyLinux/releases/latest), double-click it in Files, and click **Install** in Ubuntu App Center.
+   - **Fedora Workstation (GNOME):** Grab `keykey-1.1.2-1.x86_64.rpm` (or `keykey-1.1.2-1.aarch64.rpm`), double-click to install via GNOME Software, or run `sudo dnf install ./keykey-1.1.2-1.x86_64.rpm`.
 2. **Follow Start KeyKey (`keykey-setup`):** Open **Start KeyKey** from the app grid (it opens automatically after Ubuntu desktop install). Click **Try Typing** to type `mgoi` + Space -> **唔該**, then click **Start Using** to register KeyKey in GNOME / Ubuntu Input Sources.
 3. **Switch with `Super + Space`:** KeyKey is ready across any desktop window. If KeyKey does not appear in the top-bar input list immediately, log out and back in once, then reopen **Start KeyKey** and click **Check Again**.
 
@@ -128,12 +128,12 @@ While KeyKey for Ubuntu remains Cantonese-first with **Smart Cantonese (`NewYale
 - **Ubuntu — verify SHA-256 & install via `apt` (`amd64`):**
   ```bash
   sha256sum -c SHA256SUMS.txt --ignore-missing
-  sudo apt install ./keykey_1.1.1_amd64.deb
+  sudo apt install ./keykey_1.1.2_amd64.deb
   ```
 - **Fedora Workstation — verify SHA-256 & install via `dnf` (`x86_64`):**
   ```bash
   sha256sum -c SHA256SUMS.txt --ignore-missing
-  sudo dnf install ./keykey-1.1.1-1.x86_64.rpm
+  sudo dnf install ./keykey-1.1.2-1.x86_64.rpm
   ```
 - **Uninstall (Ubuntu / Fedora) or source uninstall script:**
   ```bash
@@ -231,7 +231,7 @@ Every screenshot below is captured directly from KeyKey for Ubuntu's production 
 | `Ctrl + \` | Cycle enabled KeyKey input methods |
 | `1–9, 0` | Select candidate directly on every keystroke |
 | `Space` | Send first / highlighted candidate *(default)* or page to next candidates *(configurable in Preferences → Cantonese)* |
-| `Shift + Space` | Toggle full-width / half-width mode |
+| Floating Bar `[半/全]` or `Shift + Space` *(opt-in)* | Toggle full-width / half-width mode *(click `[半/全]` or GNOME top-bar menu by default; `Shift + Space` is disabled by default — enable in Preferences → General, with built-in held-Shift rollover protection)* |
 | `Ctrl + 2..6` or `Shift + ←/→` + `Enter` | Save an inline custom Cantonese phrase on the fly |
 | `Tab` | Split syllables manually (`斷詞`) in Smart Cantonese; cycle tones in Hanyu Pinyin |
 | `Ctrl + Alt + .` | Open the 18-category **Symbol & Snippet Picker** |
@@ -268,7 +268,7 @@ Every screenshot below is captured directly from KeyKey for Ubuntu's production 
 
 ## Why KeyKey for Ubuntu Stands Apart
 
-| Dimension | Traditional Linux Table IMEs | KeyKey for Ubuntu (`v1.1.1`, 2026) |
+| Dimension | Traditional Linux Table IMEs | KeyKey for Ubuntu (`v1.1.2`, 2026) |
 | :--- | :--- | :--- |
 | **Architecture** | Fragmented schemas, external plugins, or X11-only overlays | **Native `.deb` (Ubuntu `amd64`/`arm64`) + `.rpm` (Fedora Workstation `x86_64`/`aarch64`)**, **IBus + GTK 3 + Cairo** (**X11 & Wayland**) + zero-crate pure-Rust engine |
 | **Lexicon Memory** | Per-keystroke SQLite lookups or heavy startup loads | **`KKLM2026` (`KeyKeyLexicon.klm`, `45.34 MiB`)** zero-copy POSIX `mmap(PROT_READ, MAP_SHARED)` with FNV-1a verification and `< 1 ms` cold start |
@@ -336,7 +336,7 @@ sudo apt-get update && sudo apt-get install -y \
   libx11-dev libxi-dev fonts-noto-cjk dpkg-dev gettext \
   python3 xvfb dbus-x11 weston xwayland x11-utils python3-gi gir1.2-ibus-1.0
 
-# 1. Run pure-Rust linguistic core unit tests (113 tests)
+# 1. Run pure-Rust linguistic core unit tests (114 tests)
 cargo test --manifest-path EngineRust/Cargo.toml --lib
 
 # 2. Build native Linux binaries (ibus-engine-keykey, keykey-preferences, keykey-setup, keykey-pad, keykey-cli)
@@ -349,7 +349,7 @@ cargo test --manifest-path EngineRust/Cargo.toml --lib
 ./Tools/smoke-linux.sh
 
 # 5. Install locally for testing
-sudo apt install ./dist/keykey_1.1.1_$(dpkg --print-architecture).deb
+sudo apt install ./dist/keykey_1.1.2_$(dpkg --print-architecture).deb
 ```
 
 <details>
@@ -365,7 +365,7 @@ sudo dnf install -y \
 cargo test --manifest-path EngineRust/Cargo.toml --lib
 ./Tools/build-linux.sh
 ./Packaging/fedora/build-rpm.sh
-sudo dnf install ./dist/keykey-1.1.1-1.$(uname -m).rpm
+sudo dnf install ./dist/keykey-1.1.2-1.$(uname -m).rpm
 ```
 
 </details>

@@ -117,6 +117,8 @@ struct KkUiHost {
     int symbol_visible;
     int root_filter_installed;
     int gear_menu_open;
+    int tip_is_caps_lock;
+    gulong keymap_handler_id;
 };
 
 int kk_ui_handle_symbol_key(KkUiHost *ui, uint32_t keyval, uint32_t state);
@@ -611,8 +613,17 @@ static void place_near_caret(KkUiHost *ui, GtkWidget *win, int gap) {
     GdkRectangle geo = {0, 0, 1280, 800};
     if (mon) gdk_monitor_get_workarea(mon, &geo);
     if (!ui->focused) {
-        x = 320;
-        y = 260;
+        if (win == ui->tooltip && ui->bar && gtk_widget_get_visible(ui->bar)) {
+            int bx = 0, by = 0, bw = 240, bh = 32;
+            gtk_window_get_position(GTK_WINDOW(ui->bar), &bx, &by);
+            window_pixel_size(ui->bar, &bw, &bh);
+            x = bx;
+            y = by - wh - gap;
+            if (y < geo.y + 8) y = by + bh + gap;
+        } else {
+            x = 320;
+            y = 260;
+        }
         if (x + ww > geo.x + geo.width - 8) x = geo.x + geo.width - ww - 8;
         if (x < geo.x + 8) x = geo.x + 8;
         if (y + wh > geo.y + geo.height - 8) y = geo.y + geo.height - wh - 8;
@@ -959,10 +970,16 @@ static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_
         g_signal_connect(alpha, "activate", G_CALLBACK(on_alpha), ui);
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), alpha);
     }
-    GtkWidget *width = gtk_menu_item_new_with_label(
-        ui->sess->full_width
-            ? ui_t(ui, "切換至半形模式 (Shift+Space)", "切换至半角模式 (Shift+Space)", "Switch to Half-Width (Shift+Space)")
-            : ui_t(ui, "切換至全形模式 (Shift+Space)", "切换至全角模式 (Shift+Space)", "Switch to Full-Width (Shift+Space)"));
+    const char *width_base = ui->sess->full_width
+        ? ui_t(ui, "切換至半形模式", "切换至半角模式", "Switch to Half-Width")
+        : ui_t(ui, "切換至全形模式", "切换至全角模式", "Switch to Full-Width");
+    char width_label[96];
+    if (ui->appearance.toggle_full_width_with_shift_space) {
+        snprintf(width_label, sizeof(width_label), "%s (Shift+Space)", width_base);
+    } else {
+        snprintf(width_label, sizeof(width_label), "%s", width_base);
+    }
+    GtkWidget *width = gtk_menu_item_new_with_label(width_label);
     GtkWidget *sym = gtk_menu_item_new_with_label(ui_t(ui, "符號與罐頭訊息表 (Ctrl+Alt+.)", "符号与罐头讯息表 (Ctrl+Alt+.)", "Symbols & Snippets (Ctrl+Alt+.)"));
     GtkWidget *kbd = gtk_menu_item_new_with_label(ui_t(ui, "標點符號鍵盤 (Ctrl+Alt+,)", "标点符号键盘 (Ctrl+Alt+,)", "Punctuation Keyboard (Ctrl+Alt+,)"));
     g_signal_connect(width, "activate", G_CALLBACK(on_width), ui);
@@ -1080,7 +1097,12 @@ static gboolean on_bar_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     }
     free(im);
     free(im_id);
-    if (ui->bar_alpha.w) draw_pill(cr, ui->bar_alpha, ui->sess->alphanumeric ? "英" : "中", !ui->sess->alphanumeric, pal);
+    int caps_upper = kk_linux_is_caps_lock_upper(ui->sess, &ui->appearance);
+    if (ui->bar_alpha.w) {
+        draw_pill(cr, ui->bar_alpha,
+                  ui->sess->alphanumeric ? "英" : (caps_upper ? "A" : "中"),
+                  !ui->sess->alphanumeric && !caps_upper, pal);
+    }
     const char *width = !strncasecmp(ui->appearance.ui_language, "en", 2)
         ? (ui->sess->full_width ? "F" : "H")
         : (ui->sess->full_width ? "全" : "半");
@@ -1154,6 +1176,22 @@ static GdkFilterReturn on_root_button(GdkXEvent *xevent, GdkEvent *event, gpoint
         }
     }
     return GDK_FILTER_CONTINUE;
+}
+
+static gboolean on_bar_tooltip(GtkWidget *widget, gint x, gint y, gboolean keyboard, GtkTooltip *tooltip, gpointer data) {
+    (void)widget;
+    (void)keyboard;
+    KkUiHost *ui = (KkUiHost *)data;
+    if (!ui || !ui->sess) return FALSE;
+    if (ui->bar_alpha.w > 0 && hit(ui->bar_alpha, x, y) &&
+        kk_linux_is_caps_lock_upper(ui->sess, &ui->appearance)) {
+        gtk_tooltip_set_text(tooltip, ui_t(ui,
+            "大寫鎖定 (Caps Lock)",
+            "大写锁定 (Caps Lock)",
+            "Caps Lock (Uppercase)"));
+        return TRUE;
+    }
+    return FALSE;
 }
 
 static gboolean on_bar_press(GtkWidget *widget, GdkEventButton *event, gpointer data) {
@@ -1538,6 +1576,7 @@ static gboolean hide_toast(gpointer data) {
 static gboolean hide_tooltip(gpointer data) {
     KkUiHost *ui = (KkUiHost *)data;
     ui->tooltip_id = 0;
+    ui->tip_is_caps_lock = 0;
     gtk_widget_hide(ui->tooltip);
     return G_SOURCE_REMOVE;
 }
@@ -1550,6 +1589,7 @@ static gboolean on_tooltip_click(GtkWidget *widget, GdkEventButton *event, gpoin
         g_source_remove(ui->tooltip_id);
         ui->tooltip_id = 0;
     }
+    ui->tip_is_caps_lock = 0;
     gtk_widget_hide(ui->tooltip);
     return TRUE;
 }
@@ -1869,20 +1909,45 @@ static void reload_symbols(KkUiHost *ui) {
     layout_symbols(ui);
 }
 
+int kk_ui_hw_caps_lock_on(void) {
+    GdkDisplay *display = gdk_display_get_default();
+    if (!display) return 0;
+    GdkKeymap *km = gdk_keymap_get_for_display(display);
+    return km && gdk_keymap_get_caps_lock_state(km) ? 1 : 0;
+}
+
+static void on_keymap_state_changed(GdkKeymap *km, gpointer data) {
+    KkUiHost *ui = (KkUiHost *)data;
+    if (!ui || !ui->sess) return;
+    int now_caps = km && gdk_keymap_get_caps_lock_state(km) ? 1 : 0;
+    if (now_caps == ui->sess->caps_lock_on) return;
+    ui->sess->caps_lock_on = now_caps;
+    if (!now_caps && ui->tip_is_caps_lock) {
+        kk_ui_dismiss_tooltip(ui);
+    }
+    refresh_bar(ui);
+    if (ui->cb.state_changed) {
+        ui->cb.state_changed(ui->cb.user);
+    }
+}
+
 KkUiHost *kk_ui_create(KkLinuxSession *sess, const KkUiCallbacks *cb) {
     KkUiHost *ui = (KkUiHost *)calloc(1, sizeof(KkUiHost));
     ui->sess = sess;
     if (cb) ui->cb = *cb;
     kk_linux_get_appearance(sess, &ui->appearance);
+    if (sess) sess->caps_lock_on = kk_ui_hw_caps_lock_on();
     ui->css = gtk_css_provider_new();
 
     ui->bar = make_float_window("KeyKey");
     ui->bar_area = gtk_drawing_area_new();
     gtk_widget_add_events(ui->bar_area, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK);
+    gtk_widget_set_has_tooltip(ui->bar_area, TRUE);
     g_signal_connect(ui->bar_area, "draw", G_CALLBACK(on_bar_draw), ui);
     g_signal_connect(ui->bar_area, "button-press-event", G_CALLBACK(on_bar_press), ui);
     g_signal_connect(ui->bar_area, "motion-notify-event", G_CALLBACK(on_bar_motion), ui);
     g_signal_connect(ui->bar_area, "button-release-event", G_CALLBACK(on_bar_release), ui);
+    g_signal_connect(ui->bar_area, "query-tooltip", G_CALLBACK(on_bar_tooltip), ui);
     gtk_container_add(GTK_CONTAINER(ui->bar), ui->bar_area);
 
     ui->cand = make_float_window("KeyKey Candidates");
@@ -1921,6 +1986,13 @@ KkUiHost *kk_ui_create(KkLinuxSession *sess, const KkUiCallbacks *cb) {
         gdk_window_add_filter(root, on_root_button, ui);
         ui->root_filter_installed = 1;
     }
+    {
+        GdkDisplay *display = gdk_display_get_default();
+        GdkKeymap *km = display ? gdk_keymap_get_for_display(display) : NULL;
+        if (km) {
+            ui->keymap_handler_id = g_signal_connect(km, "state-changed", G_CALLBACK(on_keymap_state_changed), ui);
+        }
+    }
     if (ui->appearance.floating_bar_pos_x >= 0 && ui->appearance.floating_bar_pos_y >= 0) {
         int x = ui->appearance.floating_bar_pos_x;
         int y = mac_bar_y_to_gtk(ui, x, ui->appearance.floating_bar_pos_y);
@@ -1946,6 +2018,12 @@ KkUiHost *kk_ui_create(KkLinuxSession *sess, const KkUiCallbacks *cb) {
 
 void kk_ui_destroy(KkUiHost *ui) {
     if (!ui) return;
+    if (ui->keymap_handler_id) {
+        GdkDisplay *display = gdk_display_get_default();
+        GdkKeymap *km = display ? gdk_keymap_get_for_display(display) : NULL;
+        if (km) g_signal_handler_disconnect(km, ui->keymap_handler_id);
+        ui->keymap_handler_id = 0;
+    }
     if (ui->root_filter_installed) {
         GdkWindow *root = gdk_get_default_root_window();
         if (root) gdk_window_remove_filter(root, on_root_button, ui);
@@ -2161,6 +2239,7 @@ void kk_ui_apply_snapshot(KkUiHost *ui, const KkSnapshot *snap) {
                 ui->tip_text[--n] = 0;
             }
             if (ui->tip_text[0]) {
+                ui->tip_is_caps_lock = (strstr(ui->tip_text, "Caps Lock") != NULL);
                 size_bubble_ex(ui, ui->tooltip, ui->tooltip_area, ui->tip_text, 1);
                 place_near_caret(ui, ui->tooltip, 10);
                 gtk_widget_show_all(ui->tooltip);
@@ -2227,6 +2306,7 @@ void kk_ui_dismiss_tooltip(KkUiHost *ui) {
         g_source_remove(ui->tooltip_id);
         ui->tooltip_id = 0;
     }
+    ui->tip_is_caps_lock = 0;
     if (ui->tooltip) gtk_widget_hide(ui->tooltip);
 }
 

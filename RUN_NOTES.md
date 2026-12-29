@@ -1,5 +1,12 @@
 # Engineering Run Notes
 
+## KKU-2026-12-30-V112 — Sync KeyKeyWin v1.1.2 (`6dfd8ce`), neutral `[ A ]` Caps Lock indicator, `Caps Lock + Shift` 2x2 guard & opt-in `Shift + Space`
+
+- **Hypothesis:** Syncing `KeyKeyWin@v1.1.2` (`6dfd8ce`) `EngineRust/` (`ToggleFullWidthWithShiftSpace` default `false` + trailing `encode_appearance` byte) and `Tools/BuildDatabase.py`, implementing native Linux IBus / GTK 3 / Preferences parity (neutral `[ A ]` Floating Bar & GNOME Top-Bar indicator with localized `"Caps Lock"` tooltip and click recovery, `Caps Lock + Shift` 2x2 guard, opt-in `ToggleFullWidthWithShiftSpace` checkbox + dynamic `(Shift+Space)` menu labels + combined L/R `Shift` rollover guard, and `[半/全]` Quick Start copy), and bumping version metadata to `1.1.2` eliminates all three mode-switching traps while staying aligned with upstream `KeyKeyWin v1.1.2`.
+- **Smoke:** `cargo test --manifest-path EngineRust/Cargo.toml --lib --offline` (`114` passed, including `test_v112_toggle_full_width_with_shift_space_default_and_reload`), `./Tools/build-linux.sh`, `./Packaging/ubuntu/build-deb.sh`, `./Packaging/fedora/build-rpm.sh`, dual-distro install (`dpkg -i` on Ubuntu 24.04 + `dnf upgrade` on Fedora 41), `--parity-selftest` & `--prefs-sync-selftest` `v1.1.2` assertions, and `./Tools/smoke-linux.sh` (`SMOKE OK` on both Ubuntu 24.04 and Fedora 41).
+- **Assurance receipt:** Hash-bound `receipts/keykey-1.1.2.{benchmark,assurance}.json` (`advisory_only: true`, `await_human_release_approval`).
+- **Decision:** Staged locally on `main`; awaiting local user testing and explicit human approval before tagging or pushing.
+
 ## KKU-2026-12-29-V111 — Sync KeyKeyWin v1.1.1 (`970009f`), IBus/atomic hardening, GLib NFC & Fedora Workstation `.rpm`
 
 - **Hypothesis:** Syncing `KeyKeyWin@v1.1.1` (`970009f`) `EngineRust/`, hardening Linux IBus password-purpose/reload-deferral/caret/atomic writes, replacing the version-pinned `libicu` NFC helper with ABI-stable GLib `g_utf8_normalize` (`libglib-2.0.so.0`), adding native Fedora Workstation (GNOME + IBus) `.rpm` packaging (`Packaging/fedora/{keykey.spec,build-rpm.sh}`) + runtime `/etc/os-release` `.deb`/`.rpm` updater detection, and enforcing the upstream `KeyKeyWin` version-ceiling guard in `.github/workflows/ci-release.yml` delivers Ubuntu `.deb` (Tier-1) and Fedora Workstation `.rpm` under upstream-aligned `1.1.1`.

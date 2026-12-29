@@ -102,6 +102,7 @@ fn encode_appearance(a: &AppearanceSettings) -> Vec<u8> {
     push_str(&mut b, &a.text_color);
     push_i32(&mut b, a.last_symbol_table_page);
     push_u8(&mut b, a.commit_raw_ascii_on_shift_toggle as u8);
+    push_u8(&mut b, a.toggle_full_width_with_shift_space as u8);
     b
 }
 

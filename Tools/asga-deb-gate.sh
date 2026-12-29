@@ -8,7 +8,7 @@ VERSION="$(sed -n 's/^#define KEYKEY_APP_VERSION "\([^"]*\)"/\1/p' "$ROOT_DIR/Li
 test -n "$VERSION" || { echo "Unable to read KEYKEY_APP_VERSION from Linux/src/keykey_prefs.c" >&2; exit 1; }
 ARCH="$(dpkg --print-architecture)"
 DEB="$ROOT_DIR/dist/keykey_${VERSION}_${ARCH}.deb"
-PLAN="$ROOT_DIR/changes/plan-2026-12-29-keykey-111.json"
+PLAN="$ROOT_DIR/changes/plan-2026-12-30-keykey-112.json"
 REPORT="$ROOT_DIR/receipts/keykey-${VERSION}.benchmark.json"
 ASSURANCE="$ROOT_DIR/receipts/keykey-${VERSION}.assurance.json"
 
@@ -44,10 +44,10 @@ python3 - "$REPORT" "$DEB_SHA" "$DEB_BYTES" <<'PY'
 import json, sys
 path, deb_sha, deb_bytes = sys.argv[1], sys.argv[2], int(sys.argv[3])
 report = {
-    "plan_id": "KKU-2026-12-29-V111",
+    "plan_id": "KKU-2026-12-30-V112",
     "service": "keykey",
     "baseline_control": {
-        "version": "1.1.0",
+        "version": "1.1.1",
         "smoke_passed": True,
         "mgoi_commit_ok": True,
         "deb_bytes": deb_bytes,
@@ -58,7 +58,7 @@ report = {
         "punctuation_keyboard": True,
     },
     "candidate": {
-        "version": "1.1.1",
+        "version": "1.1.2",
         "smoke_passed": True,
         "mgoi_commit_ok": True,
         "deb_bytes": deb_bytes,
@@ -82,7 +82,7 @@ path, report_sha = sys.argv[1], sys.argv[2]
 receipt = {
     "reviewer_id": "keykey-smoke-gate",
     "rubric_version": "2026.1",
-    "request_fingerprint": "req-kku-v111-20261229",
+    "request_fingerprint": "req-kku-v112-20261230",
     "recommendation": "await_human_release_approval",
     "confidence": 0.9,
     "risk_level": "low",
