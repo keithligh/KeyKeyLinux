@@ -2,6 +2,7 @@
 
 | Date | Plan ID | Service | Version | Outcome |
 |---|---|---|---|---|
+| 2026-12-29 | KKU-2026-12-29-V111 | keykey | 1.1.1 | Synced KeyKeyWin v1.1.1 (`970009f`) EngineRust (`OVIMGeneric` prefix-gap continuity & dead-key beep preservation, `BlendedMixed` TC2SC/passthrough bigram & digit resets, `user_db` coalescing & immutable URI reads, `atomic_io` SSOT, `kk_session_activate` reload deferral) and hardened Linux IBus password-purpose lifecycle, tracked-session reload deferral, multi-monitor caret anchoring, and C `kk_linux_write_atomic` SSOT; desktop `.deb` smoke passed; awaiting human release approval |
 | 2026-12-28 | KKU-2026-12-28-V110 | keykey | 1.1.0 | Unified 3-OS milestone v1.1.0: wired Ubuntu GNOME Top-Bar / IBus Property Menu (`IBusPropList` + `property_activate` + GNOME Shell 46 `update-property`) and unified `ReverseLookup-*` SSOT across Preferences, Floating Bar gear menu, and IBus top bar; desktop `.deb` smoke passed; awaiting human release approval |
 | 2026-12-26 | KKU-2026-12-26-V1077 | keykey | 1.0.77 | Synced KeyKeyWin v1.0.38 BlendedMixed dual-code CJ3+CJ5, ASCII tokens, radical hints & #2+ bigrams; desktop `.deb` smoke passed; approved for GitHub Release |
 | 2026-12-26 | KKU-2026-12-26-V1076 | keykey | 1.0.76 | Synced KeyKeyWin v1.0.37 shared EngineRust, polished READMEs & repo metadata; desktop `.deb` + Wayland smoke passed; approved for GitHub Release |

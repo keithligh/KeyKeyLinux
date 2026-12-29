@@ -22,6 +22,7 @@ pub const SQLITE_DONE: c_int = 101;
 pub const SQLITE_OPEN_READONLY: c_int = 0x0000_0001;
 pub const SQLITE_OPEN_READWRITE: c_int = 0x0000_0002;
 pub const SQLITE_OPEN_CREATE: c_int = 0x0000_0004;
+pub const SQLITE_OPEN_URI: c_int = 0x0000_0040;
 pub const SQLITE_OPEN_FULLMUTEX: c_int = 0x0001_0000;
 
 const SQLITE_TRANSIENT: usize = usize::MAX; // ((sqlite3_destructor_type)-1)
@@ -109,6 +110,49 @@ unsafe impl Send for SqliteDb {}
 impl SqliteDb {
     pub fn open_readonly(path: &str) -> Result<Self, String> {
         Self::open_with_flags(path, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX)
+    }
+
+    /// Opens a checkpointed SQLite file (`!wal_exists && !journal_exists`) via SQLite URI
+    /// `?immutable=1` (`SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_FULLMUTEX`).
+    pub fn open_readonly_immutable(path: &Path) -> Result<Self, String> {
+        let abs = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map_err(|e| format!("current_dir failed: {e}"))?
+                .join(path)
+        };
+        let raw_str = abs
+            .to_str()
+            .ok_or_else(|| "non-UTF-8 SQLite path".to_string())?;
+        if raw_str.contains('\0') {
+            return Err("NUL byte in SQLite path".to_string());
+        }
+        let mut encoded = String::with_capacity(raw_str.len() + 16);
+        for ch in raw_str.chars() {
+            match ch {
+                '\\' => encoded.push_str("%5C"),
+                '%' => encoded.push_str("%25"),
+                '?' => encoded.push_str("%3F"),
+                '#' => encoded.push_str("%23"),
+                ' ' => encoded.push_str("%20"),
+                c if (c as u32) >= 0x01 && (c as u32) <= 0x1F => {
+                    encoded.push_str(&format!("%{:02X}", c as u32));
+                }
+                c => encoded.push(c),
+            }
+        }
+        let uri = if encoded.starts_with("//") {
+            format!("file:{encoded}?immutable=1")
+        } else if encoded.starts_with('/') {
+            format!("file://{encoded}?immutable=1")
+        } else {
+            format!("file:///{encoded}?immutable=1")
+        };
+        Self::open_with_flags(
+            &uri,
+            SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_FULLMUTEX,
+        )
     }
 
     pub fn open_readwrite_create(path: &str) -> Result<Self, String> {

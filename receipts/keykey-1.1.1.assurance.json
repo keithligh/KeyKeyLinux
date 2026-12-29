@@ -1,0 +1,11 @@
+{
+  "reviewer_id": "keykey-smoke-gate",
+  "rubric_version": "2026.1",
+  "request_fingerprint": "req-kku-v111-20261229",
+  "recommendation": "await_human_release_approval",
+  "confidence": 0.9,
+  "risk_level": "low",
+  "advisory_only": true,
+  "transport": "direct_api",
+  "report_sha256": "6a85a26f3e0152c835d7634f7c16f42eaa473d24208227b45f0f697bae6fd206"
+}

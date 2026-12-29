@@ -18,7 +18,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.1.0"
+#define KEYKEY_APP_VERSION "1.1.1"
 
 typedef struct {
     char name[128];
@@ -1891,31 +1891,31 @@ static void load_snips(PrefsApp *app) {
 static int save_snips(PrefsApp *app) {
     char path[4200];
     snprintf(path, sizeof(path), "%s/UserCannedMessages.plist", app->sess.user_dir);
-    FILE *f = fopen(path, "w");
-    if (!f) return -1;
-    fputs("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n  <key>CannedMessages</key>\n  <array>\n", f);
+    GString *xml = g_string_sized_new(1024);
+    g_string_append(xml, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n  <key>CannedMessages</key>\n  <array>\n");
     for (int i = 0; i < app->snip_count; i++) {
         if (app->snips[i].is_builtin) continue;
         char name[256];
         xml_escape(app->snips[i].name, name, sizeof(name));
-        fprintf(f, "    <dict>\n      <key>Name</key><string>%s</string>\n", name);
-        fprintf(f, "      <key>IsSymbolButtonList</key><string>%s</string>\n",
-                app->snips[i].is_button_list ? "true" : "false");
-        fputs("      <key>Messages</key>\n      <array>\n", f);
+        g_string_append_printf(xml, "    <dict>\n      <key>Name</key><string>%s</string>\n", name);
+        g_string_append_printf(xml, "      <key>IsSymbolButtonList</key><string>%s</string>\n",
+                               app->snips[i].is_button_list ? "true" : "false");
+        g_string_append(xml, "      <key>Messages</key>\n      <array>\n");
         for (int j = 0; j < app->snips[i].count; j++) {
             const char *raw = app->snips[i].items[j] ? app->snips[i].items[j] : "";
             size_t need = strlen(raw) * 6 + 1;
             char *item = (char *)malloc(need);
             if (!item) continue;
             xml_escape(raw, item, need);
-            fprintf(f, "        <string>%s</string>\n", item);
+            g_string_append_printf(xml, "        <string>%s</string>\n", item);
             free(item);
         }
-        fputs("      </array>\n    </dict>\n", f);
+        g_string_append(xml, "      </array>\n    </dict>\n");
     }
-    fputs("  </array>\n</dict>\n</plist>\n", f);
-    fclose(f);
-    return 0;
+    g_string_append(xml, "  </array>\n</dict>\n</plist>\n");
+    int ok = kk_linux_write_atomic(path, xml->str, xml->len, 1);
+    g_string_free(xml, TRUE);
+    return ok == 0 ? 0 : -1;
 }
 
 static void on_ui_lang_changed(GtkComboBox *box, gpointer data);
@@ -3446,19 +3446,12 @@ static int save_custom_assoc_if_dirty(PrefsApp *app) {
     snprintf(dest, sizeof(dest), "%s/CustomAssociatedPhrases.txt", app->sess.user_dir);
     if (!app->custom_assoc_text || !app->custom_assoc_text[0]) {
         if (unlink(dest) != 0 && errno != ENOENT) return 0;
+        (void)kk_linux_sync_parent_dir(dest);
         app->custom_assoc_has_file = 0;
         app->custom_assoc_dirty = 0;
         return 1;
     }
-    char tmp[4300];
-    snprintf(tmp, sizeof(tmp), "%s.%d.tmp", dest, (int)getpid());
-    FILE *out = fopen(tmp, "wb");
-    if (!out) return 0;
-    size_t n = strlen(app->custom_assoc_text);
-    int write_ok = fwrite(app->custom_assoc_text, 1, n, out) == n;
-    int close_ok = fclose(out) == 0;
-    if (!write_ok || !close_ok || rename(tmp, dest) != 0) {
-        unlink(tmp);
+    if (kk_linux_write_atomic(dest, app->custom_assoc_text, strlen(app->custom_assoc_text), 1) != 0) {
         return 0;
     }
     app->custom_assoc_has_file = 1;
@@ -3645,19 +3638,12 @@ static int save_custom_english_if_dirty(PrefsApp *app) {
     snprintf(dest, sizeof(dest), "%s/CustomEnglishTranslation.txt", app->sess.user_dir);
     if (!app->custom_en_text || !app->custom_en_text[0]) {
         if (unlink(dest) != 0 && errno != ENOENT) return 0;
+        (void)kk_linux_sync_parent_dir(dest);
         app->custom_en_has_file = 0;
         app->custom_en_dirty = 0;
         return 1;
     }
-    char tmp[4300];
-    snprintf(tmp, sizeof(tmp), "%s.%d.tmp", dest, (int)getpid());
-    FILE *out = fopen(tmp, "wb");
-    if (!out) return 0;
-    size_t n = strlen(app->custom_en_text);
-    int write_ok = fwrite(app->custom_en_text, 1, n, out) == n;
-    int close_ok = fclose(out) == 0;
-    if (!write_ok || !close_ok || rename(tmp, dest) != 0) {
-        unlink(tmp);
+    if (kk_linux_write_atomic(dest, app->custom_en_text, strlen(app->custom_en_text), 1) != 0) {
         return 0;
     }
     app->custom_en_has_file = 1;
@@ -5290,18 +5276,16 @@ static int copy_file_atomic_0644(const char *src_path, const char *dest_path) {
         unlink(part_path);
         return -1;
     }
-    if (chmod(dest_path, 0644) != 0) {
-        unlink(dest_path);
-        return -1;
-    }
+    (void)kk_linux_sync_parent_dir(dest_path);
     unlink(src_path);
     return 0;
 }
 
 static int stage_deb_atomic_0644(const char *src_path, const char *dest_path) {
     if (!src_path || !dest_path || !src_path[0] || !dest_path[0]) return -1;
-    if (rename(src_path, dest_path) == 0) {
-        return chmod(dest_path, 0644) == 0 ? 0 : -1;
+    if (chmod(src_path, 0644) == 0 && rename(src_path, dest_path) == 0) {
+        (void)kk_linux_sync_parent_dir(dest_path);
+        return 0;
     }
     return copy_file_atomic_0644(src_path, dest_path);
 }
@@ -6018,8 +6002,8 @@ static void reload_prefs_if_clean(PrefsApp *app) {
 static void on_plist_changed(GFileMonitor *monitor, GFile *file, GFile *other,
                              GFileMonitorEvent event, gpointer data) {
     char *name;
+    char *other_name;
     (void)monitor;
-    (void)other;
     if (event != G_FILE_MONITOR_EVENT_CHANGED && event != G_FILE_MONITOR_EVENT_CREATED &&
         event != G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT &&
         event != G_FILE_MONITOR_EVENT_ATTRIBUTE_CHANGED &&
@@ -6028,10 +6012,14 @@ static void on_plist_changed(GFileMonitor *monitor, GFile *file, GFile *other,
         return;
     }
     name = file ? g_file_get_basename(file) : NULL;
-    if (!name || !strcmp(name, "com.keykeywin.KeyKey.plist") || !strcmp(name, ".keykey_reload_gen")) {
+    other_name = other ? g_file_get_basename(other) : NULL;
+    if (!name ||
+        !strcmp(name, "com.keykeywin.KeyKey.plist") || !strcmp(name, ".keykey_reload_gen") ||
+        (other_name && (!strcmp(other_name, "com.keykeywin.KeyKey.plist") || !strcmp(other_name, ".keykey_reload_gen")))) {
         reload_prefs_if_clean((PrefsApp *)data);
     }
     g_free(name);
+    g_free(other_name);
 }
 
 static gboolean on_prefs_focus_in(GtkWidget *widget, GdkEventFocus *event, gpointer data) {
@@ -6487,13 +6475,13 @@ static int run_updater_selftest(void) {
     sscanf(sha_out, "%79s", digest);
     g_free(sha_out);
 
-    FILE *sf = fopen(sums_path, "wb");
-    if (!sf) {
+    char sums_line[384];
+    int sn = snprintf(sums_line, sizeof(sums_line), "%s  %s\n", digest, want_asset);
+    if (sn <= 0 || (size_t)sn >= sizeof(sums_line) ||
+        kk_linux_write_atomic(sums_path, sums_line, (size_t)sn, 1) != 0) {
         fprintf(stderr, "updater-selftest: could not write sums fixture\n");
         return 1;
     }
-    fprintf(sf, "%s  %s\n", digest, want_asset);
-    fclose(sf);
 
     char out_dest[1024] = {0};
     finish_verified_download_ex(&app, sums_path, deb_path, dl_dir, out_dest, sizeof(out_dest), 0);
@@ -6519,10 +6507,11 @@ static int run_updater_selftest(void) {
         (void)wn;
         close(dfd);
     }
-    sf = fopen(sums_path, "wb");
-    if (sf) {
-        fprintf(sf, "0000000000000000000000000000000000000000000000000000000000000000  %s\n", want_asset);
-        fclose(sf);
+    sn = snprintf(sums_line, sizeof(sums_line),
+                  "0000000000000000000000000000000000000000000000000000000000000000  %s\n",
+                  want_asset);
+    if (sn > 0 && (size_t)sn < sizeof(sums_line)) {
+        (void)kk_linux_write_atomic(sums_path, sums_line, (size_t)sn, 1);
     }
     out_dest[0] = 0;
     finish_verified_download_ex(&app, sums_path, deb_path, dl_dir, out_dest, sizeof(out_dest), 0);

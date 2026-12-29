@@ -6,13 +6,9 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::win_ffi;
-
-static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlistValue {
@@ -190,38 +186,12 @@ fn write_value_xml(out: &mut String, val: &PlistValue, depth: usize) {
     }
 }
 
-/// Atomically writes `root` to `path` via temp file + `MoveFileExW` with retry on sharing lock.
+/// Atomically writes `root` to `path` via shared [`crate::atomic_io`] SSOT with retry on sharing lock.
 pub fn write_plist_atomic(path: &Path, root: &PlistValue) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(|e| format!("create plist dir failed: {e}"))?;
-        }
-    }
-
     let xml = serialize_plist(root);
-    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let pid = std::process::id();
-    let mut tmp_name = path.as_os_str().to_os_string();
-    tmp_name.push(format!(".{pid}.{seq}.tmp"));
-    let tmp_path = PathBuf::from(tmp_name);
-
-    {
-        let mut f = fs::File::create(&tmp_path)
-            .map_err(|e| format!("create temp plist failed: {e}"))?;
-        f.write_all(xml.as_bytes())
-            .map_err(|e| format!("write temp plist failed: {e}"))?;
-        let _ = f.sync_all();
-    }
-
     // 8 retries * 15ms = 120ms budget: beats transient 30ms sharing locks while failing promptly
     // when a reader holds a persistent exclusive lock (>100ms).
-    match win_ffi::move_file_replace_with_retry(&tmp_path, path, 8, 15) {
-        Ok(()) => Ok(()),
-        Err(err) => {
-            let _ = fs::remove_file(&tmp_path);
-            Err(format!("atomic replace failed (Win32 {err})"))
-        }
-    }
+    crate::atomic_io::write_bytes_atomic_with_retry(path, xml.as_bytes(), true, 8, 15)
 }
 
 /// Stateful `.plist` store with dirty-flag preservation on transient/persistent write failure.

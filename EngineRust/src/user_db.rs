@@ -74,6 +74,7 @@ pub struct DbStorageStamp {
     pub wal_exists: bool,
     pub wal_modified_ns: u128,
     pub wal_len: u64,
+    pub journal_exists: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -93,6 +94,7 @@ pub struct UserLearningCache {
     pub dirty_overrides: Vec<(String, String)>,
     pub dirty_generic_orders: Vec<(String, String, String, u32, i64)>,
     pub dirty_candidate_freqs: Vec<(String, String, i64, i64)>,
+    pub had_dirty_eviction: bool,
     pub loaded_from_disk: bool,
     pub last_verified_storage: Option<DbStorageStamp>,
 }
@@ -101,21 +103,142 @@ const USER_DB_SCHEMA_VERSION: i64 = 3;
 const HOT_KEYSTROKE_BUSY_TIMEOUT_MS: i32 = 25;
 const MAX_DIRTY_QUEUE_ENTRIES: usize = 512;
 
-fn push_bounded_dirty<T>(queue: &mut Vec<T>, item: T) {
+fn evict_oldest_if_full<T>(queue: &mut Vec<T>, had_eviction: &mut bool) {
     if queue.len() >= MAX_DIRTY_QUEUE_ENTRIES {
         let drop_n = queue.len() - MAX_DIRTY_QUEUE_ENTRIES + 1;
         queue.drain(0..drop_n);
+        *had_eviction = true;
     }
-    queue.push(item);
 }
 
 impl UserLearningCache {
     pub fn push_dirty_override(&mut self, qstring: String, candidate: String) {
-        push_bounded_dirty(&mut self.dirty_overrides, (qstring, candidate));
+        if self.dirty_overrides.len() >= MAX_DIRTY_QUEUE_ENTRIES {
+            // Coalesce duplicate reading overrides keeping the latest candidate before evicting.
+            let mut seen: HashSet<String> = HashSet::new();
+            let mut coalesced = Vec::with_capacity(self.dirty_overrides.len());
+            for (q, c) in self.dirty_overrides.drain(..).rev() {
+                if seen.insert(q.clone()) {
+                    coalesced.push((q, c));
+                }
+            }
+            coalesced.reverse();
+            self.dirty_overrides = coalesced;
+            if let Some(pos) = self.dirty_overrides.iter().position(|(q, _)| *q == qstring) {
+                self.dirty_overrides.remove(pos);
+            }
+            evict_oldest_if_full(&mut self.dirty_overrides, &mut self.had_dirty_eviction);
+        }
+        self.dirty_overrides.push((qstring, candidate));
     }
 
     pub fn push_dirty_bigram(&mut self, prev: String, qstring: String, candidate: String, prob: f32) {
-        push_bounded_dirty(&mut self.dirty_bigrams, (prev, qstring, candidate, prob));
+        if self.dirty_bigrams.len() >= MAX_DIRTY_QUEUE_ENTRIES {
+            // Coalesce duplicate `(prev, qstring, candidate)` bigrams keeping latest prob before evicting.
+            let mut seen: HashSet<(String, String, String)> = HashSet::new();
+            let mut coalesced = Vec::with_capacity(self.dirty_bigrams.len());
+            for (p, q, c, pr) in self.dirty_bigrams.drain(..).rev() {
+                if seen.insert((p.clone(), q.clone(), c.clone())) {
+                    coalesced.push((p, q, c, pr));
+                }
+            }
+            coalesced.reverse();
+            self.dirty_bigrams = coalesced;
+            if let Some(pos) = self
+                .dirty_bigrams
+                .iter()
+                .position(|(p, q, c, _)| *p == prev && *q == qstring && *c == candidate)
+            {
+                self.dirty_bigrams.remove(pos);
+            }
+            evict_oldest_if_full(&mut self.dirty_bigrams, &mut self.had_dirty_eviction);
+        }
+        self.dirty_bigrams.push((prev, qstring, candidate, prob));
+    }
+
+    pub fn push_dirty_generic_order(
+        &mut self,
+        module_id: String,
+        query_key: String,
+        candidate: String,
+        delta: u32,
+        seq: i64,
+    ) {
+        if self.dirty_generic_orders.len() >= MAX_DIRTY_QUEUE_ENTRIES {
+            // Coalesce repeated additive counts by `(module_id, query_key, candidate)` before evicting.
+            let mut merged: HashMap<(String, String, String), (u32, i64)> = HashMap::new();
+            for (m, q, c, d, s) in self.dirty_generic_orders.drain(..) {
+                merged
+                    .entry((m, q, c))
+                    .and_modify(|e| {
+                        e.0 = e.0.saturating_add(d.max(1));
+                        e.1 = e.1.max(s);
+                    })
+                    .or_insert((d.max(1), s));
+            }
+            if let Some(existing) = merged.get_mut(&(module_id.clone(), query_key.clone(), candidate.clone())) {
+                existing.0 = existing.0.saturating_add(delta.max(1));
+                existing.1 = existing.1.max(seq);
+                let mut vec: Vec<_> = merged
+                    .into_iter()
+                    .map(|((m, q, c), (d, s))| (m, q, c, d, s))
+                    .collect();
+                vec.sort_by_key(|(_, _, _, _, s)| *s);
+                self.dirty_generic_orders = vec;
+                return;
+            }
+            let mut vec: Vec<_> = merged
+                .into_iter()
+                .map(|((m, q, c), (d, s))| (m, q, c, d, s))
+                .collect();
+            vec.sort_by_key(|(_, _, _, _, s)| *s);
+            self.dirty_generic_orders = vec;
+            evict_oldest_if_full(&mut self.dirty_generic_orders, &mut self.had_dirty_eviction);
+        }
+        self.dirty_generic_orders
+            .push((module_id, query_key, candidate, delta.max(1), seq));
+    }
+
+    pub fn push_dirty_candidate_freq(
+        &mut self,
+        qstring: String,
+        candidate: String,
+        delta: i64,
+        seq: i64,
+    ) {
+        if self.dirty_candidate_freqs.len() >= MAX_DIRTY_QUEUE_ENTRIES {
+            // Coalesce repeated additive counts by `(qstring, candidate)` before evicting.
+            let mut merged: HashMap<(String, String), (i64, i64)> = HashMap::new();
+            for (q, c, d, s) in self.dirty_candidate_freqs.drain(..) {
+                merged
+                    .entry((q, c))
+                    .and_modify(|e| {
+                        e.0 = e.0.saturating_add(d.max(1));
+                        e.1 = e.1.max(s);
+                    })
+                    .or_insert((d.max(1), s));
+            }
+            if let Some(existing) = merged.get_mut(&(qstring.clone(), candidate.clone())) {
+                existing.0 = existing.0.saturating_add(delta.max(1));
+                existing.1 = existing.1.max(seq);
+                let mut vec: Vec<_> = merged
+                    .into_iter()
+                    .map(|((q, c), (d, s))| (q, c, d, s))
+                    .collect();
+                vec.sort_by_key(|(_, _, _, s)| *s);
+                self.dirty_candidate_freqs = vec;
+                return;
+            }
+            let mut vec: Vec<_> = merged
+                .into_iter()
+                .map(|((q, c), (d, s))| (q, c, d, s))
+                .collect();
+            vec.sort_by_key(|(_, _, _, s)| *s);
+            self.dirty_candidate_freqs = vec;
+            evict_oldest_if_full(&mut self.dirty_candidate_freqs, &mut self.had_dirty_eviction);
+        }
+        self.dirty_candidate_freqs
+            .push((qstring, candidate, delta.max(1), seq));
     }
 }
 
@@ -146,9 +269,35 @@ fn refresh_verified_storage_after_local_commit(
     cache: &mut UserLearningCache,
     no_external_commit_before_close: bool,
 ) {
+    if !no_external_commit_before_close {
+        cache.last_verified_storage = None;
+        return;
+    }
+    let pre_stamp = read_db_storage_stamp(path);
+    if pre_stamp.map_or(true, |s| s.wal_exists || s.journal_exists) {
+        cache.last_verified_storage = None;
+        return;
+    }
+    if read_user_db_epoch_sidecar(path)
+        != Some((cache.data_version, cache.phrase_epoch, cache.import_epoch))
+    {
+        cache.last_verified_storage = None;
+        return;
+    }
+    let epochs_match = if let Ok(ro) = SqliteDb::open_readonly_immutable(path) {
+        read_data_version(&ro) == cache.data_version
+            && read_phrase_epoch(&ro) == cache.phrase_epoch
+            && read_import_epoch(&ro) == cache.import_epoch
+    } else {
+        false
+    };
+    if !epochs_match {
+        cache.last_verified_storage = None;
+        return;
+    }
     let post_stamp = read_db_storage_stamp(path);
-    if no_external_commit_before_close
-        && post_stamp.map_or(false, |s| !s.wal_exists)
+    if post_stamp == pre_stamp
+        && post_stamp.map_or(false, |s| !s.wal_exists && !s.journal_exists)
         && read_user_db_epoch_sidecar(path)
             == Some((cache.data_version, cache.phrase_epoch, cache.import_epoch))
     {
@@ -335,12 +484,22 @@ fn read_db_storage_stamp(db_path: &Path) -> Option<DbStorageStamp> {
         Err(_) => return None,
     };
 
+    let mut journal_os = db_path.as_os_str().to_os_string();
+    journal_os.push("-journal");
+    let journal_path = PathBuf::from(journal_os);
+    let journal_exists = match fs::metadata(&journal_path) {
+        Ok(_) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => return None,
+    };
+
     Some(DbStorageStamp {
         db_modified_ns,
         db_len,
         wal_exists,
         wal_modified_ns,
         wal_len,
+        journal_exists,
     })
 }
 
@@ -521,25 +680,14 @@ fn bump_import_epoch_in_tx(db: &SqliteDb) -> Result<i64, String> {
     bump_meta_int_in_tx(db, "import_epoch")
 }
 
-pub fn load_user_cache(path: &Path, busy_timeout_ms: i32) -> Result<UserLearningCache, String> {
-    if path.as_os_str().is_empty() || path.is_dir() {
-        return Err("invalid user phrase DB path".to_string());
-    }
-    if !path.exists() {
-        return Ok(UserLearningCache::default());
-    }
-    let pre_stamp = read_db_storage_stamp(path);
-    let path_str = path.to_str().ok_or_else(|| "non-UTF-8 path".to_string())?;
-    let db = SqliteDb::open_readonly(path_str)?;
-    db.busy_timeout(busy_timeout_ms);
-
+fn load_user_cache_from_conn(db: &SqliteDb) -> Result<UserLearningCache, String> {
     // Query sqlite_master first to validate that the file is a real SQLite database (rejects corrupt headers)
     // without taking any write lock or running DDL during TSF Win+Space startup broadcasts.
     let has_meta = db.has_table("user_db_meta")?;
     let mut cache = UserLearningCache {
-        data_version: if has_meta { read_data_version(&db) } else { 0 },
-        phrase_epoch: if has_meta { read_phrase_epoch(&db) } else { 0 },
-        import_epoch: if has_meta { read_import_epoch(&db) } else { 0 },
+        data_version: if has_meta { read_data_version(db) } else { 0 },
+        phrase_epoch: if has_meta { read_phrase_epoch(db) } else { 0 },
+        import_epoch: if has_meta { read_import_epoch(db) } else { 0 },
         loaded_from_disk: true,
         ..Default::default()
     };
@@ -656,9 +804,39 @@ pub fn load_user_cache(path: &Path, busy_timeout_ms: i32) -> Result<UserLearning
         }
         cache.freq_next_seq = max_seq.saturating_add(1);
     }
+    Ok(cache)
+}
+
+pub fn load_user_cache(path: &Path, busy_timeout_ms: i32) -> Result<UserLearningCache, String> {
+    if path.as_os_str().is_empty() || path.is_dir() {
+        return Err("invalid user phrase DB path".to_string());
+    }
+    if !path.exists() {
+        return Ok(UserLearningCache::default());
+    }
+    let pre_stamp = read_db_storage_stamp(path);
+    if pre_stamp.map_or(false, |s| !s.wal_exists && !s.journal_exists) {
+        if let Ok(db) = SqliteDb::open_readonly_immutable(path) {
+            if let Ok(mut cache) = load_user_cache_from_conn(&db) {
+                drop(db);
+                let post_stamp = read_db_storage_stamp(path);
+                if post_stamp == pre_stamp
+                    && post_stamp.map_or(false, |s| !s.wal_exists && !s.journal_exists)
+                {
+                    cache.last_verified_storage = post_stamp;
+                    return Ok(cache);
+                }
+            }
+        }
+    }
+    let pre_ro_stamp = read_db_storage_stamp(path);
+    let path_str = path.to_str().ok_or_else(|| "non-UTF-8 path".to_string())?;
+    let db = SqliteDb::open_readonly(path_str)?;
+    db.busy_timeout(busy_timeout_ms);
+    let mut cache = load_user_cache_from_conn(&db)?;
     drop(db);
     let post_stamp = read_db_storage_stamp(path);
-    cache.last_verified_storage = if pre_stamp.is_some() && pre_stamp == post_stamp {
+    cache.last_verified_storage = if pre_ro_stamp.is_some() && pre_ro_stamp == post_stamp {
         post_stamp
     } else {
         None
@@ -709,10 +887,7 @@ fn reload_cache_preserving_dirty(
         for (mid, qk, cand, gdelta, gseq) in dirty_generic_orders {
             fresh.generic_next_seq = fresh.generic_next_seq.max(gseq.saturating_add(1));
             bump_generic_order_in_memory(&mut fresh, &mid, &qk, &cand, gdelta, gseq);
-            push_bounded_dirty(
-                &mut fresh.dirty_generic_orders,
-                (mid, qk, cand, gdelta, gseq),
-            );
+            fresh.push_dirty_generic_order(mid, qk, cand, gdelta, gseq);
         }
         let mut touched_freq_qs: HashSet<String> = HashSet::new();
         for (q, cand, fdelta, fseq) in dirty_candidate_freqs {
@@ -728,7 +903,7 @@ fn reload_cache_preserving_dirty(
                 entry.1 = entry.1.max(fseq);
             }
             touched_freq_qs.insert(q.clone());
-            push_bounded_dirty(&mut fresh.dirty_candidate_freqs, (q, cand, fdelta, fseq));
+            fresh.push_dirty_candidate_freq(q, cand, fdelta, fseq);
         }
         for tq in touched_freq_qs {
             recompute_top_override_for_qstring(&mut fresh, &tq);
@@ -822,13 +997,17 @@ pub fn record_generic_candidate_choice(
     })();
 
     match persist {
-        Ok((prev_disk_ver, prev_phrase_ep, prev_import_ep, new_ver, effective_seq, no_ext)) => {
+        Ok((prev_disk_ver, prev_phrase_ep, prev_import_ep, new_ver, effective_seq, stamp_check)) => {
             cache.dirty_generic_orders.clear();
             cache.generic_next_seq = cache.generic_next_seq.max(effective_seq.saturating_add(1));
-            if prev_disk_ver != cache.data_version
+            let need_reconcile = cache.had_dirty_eviction
+                || prev_disk_ver != cache.data_version
                 || prev_phrase_ep != cache.phrase_epoch
-                || prev_import_ep != cache.import_epoch
-            {
+                || prev_import_ep != cache.import_epoch;
+            if cache.had_dirty_eviction {
+                cache.had_dirty_eviction = false;
+            }
+            if need_reconcile {
                 cache.last_verified_storage = None;
                 // If reload fails transiently, intentionally keep old `data_version` so the next poll retries.
                 let _ = reload_cache_preserving_dirty(path, HOT_KEYSTROKE_BUSY_TIMEOUT_MS, cache);
@@ -836,18 +1015,15 @@ pub fn record_generic_candidate_choice(
             }
             cache.data_version = new_ver;
             cache.loaded_from_disk = true;
-            refresh_verified_storage_after_local_commit(path, cache, no_ext);
+            refresh_verified_storage_after_local_commit(path, cache, stamp_check);
         }
         Err(_) => {
-            push_bounded_dirty(
-                &mut cache.dirty_generic_orders,
-                (
-                    module_id.to_string(),
-                    query_key.to_string(),
-                    candidate.to_string(),
-                    1,
-                    seq,
-                ),
+            cache.push_dirty_generic_order(
+                module_id.to_string(),
+                query_key.to_string(),
+                candidate.to_string(),
+                1,
+                seq,
             );
         }
     }
@@ -971,30 +1147,31 @@ pub fn record_cantonese_candidate_choice(
     })();
 
     match persist {
-        Ok((prev_disk_ver, prev_phrase_ep, prev_import_ep, new_ver, effective_seq, no_ext)) => {
+        Ok((prev_disk_ver, prev_phrase_ep, prev_import_ep, new_ver, effective_seq, stamp_check)) => {
             cache.dirty_candidate_freqs.clear();
             cache.freq_next_seq = cache.freq_next_seq.max(effective_seq.saturating_add(1));
-            if prev_disk_ver != cache.data_version
+            let need_reconcile = cache.had_dirty_eviction
+                || prev_disk_ver != cache.data_version
                 || prev_phrase_ep != cache.phrase_epoch
-                || prev_import_ep != cache.import_epoch
-            {
+                || prev_import_ep != cache.import_epoch;
+            if cache.had_dirty_eviction {
+                cache.had_dirty_eviction = false;
+            }
+            if need_reconcile {
                 cache.last_verified_storage = None;
                 let _ = reload_cache_preserving_dirty(path, HOT_KEYSTROKE_BUSY_TIMEOUT_MS, cache);
                 return;
             }
             cache.data_version = new_ver;
             cache.loaded_from_disk = true;
-            refresh_verified_storage_after_local_commit(path, cache, no_ext);
+            refresh_verified_storage_after_local_commit(path, cache, stamp_check);
         }
         Err(_) => {
-            push_bounded_dirty(
-                &mut cache.dirty_candidate_freqs,
-                (
-                    qstring.to_string(),
-                    candidate.to_string(),
-                    1,
-                    seq,
-                ),
+            cache.push_dirty_candidate_freq(
+                qstring.to_string(),
+                candidate.to_string(),
+                1,
+                seq,
             );
         }
     }
@@ -1101,6 +1278,14 @@ fn flush_additive_deltas_in_tx(db: &SqliteDb, cache: &UserLearningCache) -> Resu
 /// - Routine sibling-window clicks (`data_version` changed only) or matching epoch: flush ALL 4 dirty queues,
 ///   clear them immediately after `COMMIT`, and reload merged state if `disk_ver != cache.data_version`.
 pub fn flush_or_reload_user_cache(path: &Path, cache: &mut UserLearningCache) -> Result<(), String> {
+    flush_or_reload_user_cache_with_timeout(path, cache, 200)
+}
+
+pub fn flush_or_reload_user_cache_with_timeout(
+    path: &Path,
+    cache: &mut UserLearningCache,
+    busy_timeout_ms: i32,
+) -> Result<(), String> {
     if cache.dirty_bigrams.is_empty()
         && cache.dirty_overrides.is_empty()
         && cache.dirty_generic_orders.is_empty()
@@ -1108,7 +1293,7 @@ pub fn flush_or_reload_user_cache(path: &Path, cache: &mut UserLearningCache) ->
     {
         return Ok(());
     }
-    let db = open_or_init_user_phrase_db(path, 200)?;
+    let db = open_or_init_user_phrase_db(path, busy_timeout_ms)?;
     db.execute("BEGIN IMMEDIATE")?;
 
     let disk_ver = read_data_version(&db);
@@ -1208,20 +1393,24 @@ pub fn flush_or_reload_user_cache(path: &Path, cache: &mut UserLearningCache) ->
 
     match apply {
         Ok(new_ver) => {
-            let no_ext = commit_user_db_tx_with_external_check(&db, path)?;
+            let stamp_check = commit_user_db_tx_with_external_check(&db, path)?;
             drop(db);
             // Clear immediately after COMMIT so committed deltas are never replayed twice.
             cache.dirty_bigrams.clear();
             cache.dirty_overrides.clear();
             cache.dirty_generic_orders.clear();
             cache.dirty_candidate_freqs.clear();
-            if disk_ver != cache.data_version {
+            let need_reconcile = cache.had_dirty_eviction || disk_ver != cache.data_version;
+            if cache.had_dirty_eviction {
+                cache.had_dirty_eviction = false;
+            }
+            if need_reconcile {
                 cache.last_verified_storage = None;
-                let _ = reload_cache_preserving_dirty(path, 200, cache);
+                let _ = reload_cache_preserving_dirty(path, busy_timeout_ms, cache);
             } else {
                 cache.data_version = new_ver;
                 cache.loaded_from_disk = true;
-                refresh_verified_storage_after_local_commit(path, cache, no_ext);
+                refresh_verified_storage_after_local_commit(path, cache, stamp_check);
             }
             Ok(())
         }
@@ -1249,6 +1438,43 @@ pub fn check_and_reload_user_cache_if_stale(path: &Path, cache: &mut UserLearnin
             }
         }
     }
+    if pre_stamp.map_or(false, |s| !s.wal_exists && !s.journal_exists) {
+        if let Ok(db) = SqliteDb::open_readonly_immutable(path) {
+            let disk_ver = read_data_version(&db);
+            let disk_phrase_ep = read_phrase_epoch(&db);
+            let disk_import_ep = read_import_epoch(&db);
+            drop(db);
+            let post_stamp = read_db_storage_stamp(path);
+            if post_stamp == pre_stamp
+                && post_stamp.map_or(false, |s| !s.wal_exists && !s.journal_exists)
+            {
+                if cache.loaded_from_disk
+                    && disk_ver == cache.data_version
+                    && disk_phrase_ep == cache.phrase_epoch
+                    && disk_import_ep == cache.import_epoch
+                {
+                    cache.last_verified_storage = post_stamp;
+                    return false;
+                }
+                let was_loaded = cache.loaded_from_disk;
+                let prev_tuple = (cache.data_version, cache.phrase_epoch, cache.import_epoch);
+                if !reload_cache_preserving_dirty(path, 200, cache) {
+                    return false;
+                }
+                if was_loaded {
+                    return true;
+                }
+                return (cache.data_version, cache.phrase_epoch, cache.import_epoch) != prev_tuple
+                    || !cache.unigrams.is_empty()
+                    || !cache.bigrams.is_empty()
+                    || !cache.overrides.is_empty()
+                    || !cache.exclusions.is_empty()
+                    || !cache.generic_orders.is_empty()
+                    || !cache.candidate_freqs.is_empty();
+            }
+        }
+    }
+    let pre_ro_stamp = read_db_storage_stamp(path);
     let Some(path_str) = path.to_str() else {
         return false;
     };
@@ -1266,7 +1492,7 @@ pub fn check_and_reload_user_cache_if_stale(path: &Path, cache: &mut UserLearnin
     {
         drop(db);
         let post_stamp = read_db_storage_stamp(path);
-        cache.last_verified_storage = if pre_stamp.is_some() && pre_stamp == post_stamp {
+        cache.last_verified_storage = if pre_ro_stamp.is_some() && pre_ro_stamp == post_stamp {
             post_stamp
         } else {
             None
@@ -1357,7 +1583,7 @@ pub fn add_user_unigram_inline(
     })();
     match res {
         Ok((new_ver, new_phrase_ep)) => {
-            if commit_user_db_tx(&db, path).is_ok() {
+            if let Ok(stamp_check) = commit_user_db_tx_with_external_check(&db, path) {
                 drop(db);
                 cache
                     .exclusions
@@ -1387,13 +1613,14 @@ pub fn add_user_unigram_inline(
                     // external phrase edit and drop unrelated unflushed Mandarin dirty queues.
                     cache.phrase_epoch = new_phrase_ep;
                 }
-                cache.last_verified_storage = None;
                 if remote_changed {
+                    cache.last_verified_storage = None;
                     let _ = reload_cache_preserving_dirty(path, 200, cache);
                     return InlinePhraseSaveResult::Added;
                 }
                 cache.data_version = new_ver;
                 cache.loaded_from_disk = true;
+                refresh_verified_storage_after_local_commit(path, cache, stamp_check);
                 return InlinePhraseSaveResult::Added;
             }
             let _ = db.execute("ROLLBACK");
@@ -1560,24 +1787,30 @@ pub fn forget_or_exclude_smart_candidate(
     })();
 
     match res {
-        Ok((new_ver, new_phrase_ep)) if commit_user_db_tx(&db, path).is_ok() => {
-            drop(db);
-            let remote_changed = prev_disk_ver != cache.data_version
-                || prev_phrase_ep != cache.phrase_epoch
-                || prev_import_ep != cache.import_epoch;
-            if prev_phrase_ep == cache.phrase_epoch {
-                // Recognize our own local `phrase_epoch` bump before reloading so sibling routine
-                // clicks do not drop unrelated unflushed Mandarin dirty queues.
-                cache.phrase_epoch = new_phrase_ep;
+        Ok((new_ver, new_phrase_ep)) => {
+            if let Ok(stamp_check) = commit_user_db_tx_with_external_check(&db, path) {
+                drop(db);
+                let remote_changed = prev_disk_ver != cache.data_version
+                    || prev_phrase_ep != cache.phrase_epoch
+                    || prev_import_ep != cache.import_epoch;
+                if prev_phrase_ep == cache.phrase_epoch {
+                    // Recognize our own local `phrase_epoch` bump before reloading so sibling routine
+                    // clicks do not drop unrelated unflushed Mandarin dirty queues.
+                    cache.phrase_epoch = new_phrase_ep;
+                }
+                if remote_changed {
+                    cache.last_verified_storage = None;
+                    let _ = reload_cache_preserving_dirty(path, 200, cache);
+                    return true;
+                }
+                cache.data_version = new_ver;
+                cache.loaded_from_disk = true;
+                refresh_verified_storage_after_local_commit(path, cache, stamp_check);
+                true
+            } else {
+                let _ = db.execute("ROLLBACK");
+                false
             }
-            cache.last_verified_storage = None;
-            if remote_changed {
-                let _ = reload_cache_preserving_dirty(path, 200, cache);
-                return true;
-            }
-            cache.data_version = new_ver;
-            cache.loaded_from_disk = true;
-            true
         }
         _ => {
             let _ = db.execute("ROLLBACK");
@@ -2339,7 +2572,7 @@ pub fn phrase_export_file(user_db_path: &Path, file_path: &Path) -> bool {
     let Ok(out) = export_body else {
         return false;
     };
-    fs::write(file_path, out.as_bytes()).is_ok()
+    crate::atomic_io::write_bytes_atomic_ext(file_path, out.as_bytes(), true).is_ok()
 }
 
 fn decode_hex_bytes(hex: &str) -> Option<Vec<u8>> {
@@ -2572,7 +2805,7 @@ pub fn phrase_import_file(user_db_path: &Path, file_path: &Path) -> bool {
                 std::process::id(),
                 seq
             ));
-            if fs::write(&tmp_path, &raw_bytes).is_err() {
+            if crate::atomic_io::write_bytes_atomic_ext(&tmp_path, &raw_bytes, true).is_err() {
                 return false;
             }
             let parsed_cache = (|| -> Result<ImportedDatabaseSnapshot, String> {
@@ -3877,13 +4110,14 @@ mod tests {
         for i in 0..(MAX_DIRTY_QUEUE_ENTRIES + 40) {
             cache.push_dirty_override(format!("@C:k{i}"), format!("v{i}"));
             cache.push_dirty_bigram("p".to_string(), format!("@C:k{i}"), format!("v{i}"), -0.15);
-            record_generic_candidate_choice(&unwritable_path, "Generic-cj-cin", "a", "日", &mut cache);
-            record_cantonese_candidate_choice(&unwritable_path, "@C:ngo", "我", &mut cache);
+            record_generic_candidate_choice(&unwritable_path, "Generic-cj-cin", &format!("a{i}"), "日", &mut cache);
+            record_cantonese_candidate_choice(&unwritable_path, &format!("@C:ngo{i}"), "我", &mut cache);
         }
         assert_eq!(cache.dirty_overrides.len(), MAX_DIRTY_QUEUE_ENTRIES);
         assert_eq!(cache.dirty_bigrams.len(), MAX_DIRTY_QUEUE_ENTRIES);
         assert_eq!(cache.dirty_generic_orders.len(), MAX_DIRTY_QUEUE_ENTRIES);
         assert_eq!(cache.dirty_candidate_freqs.len(), MAX_DIRTY_QUEUE_ENTRIES);
+        assert!(cache.had_dirty_eviction);
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -3987,6 +4221,226 @@ mod tests {
                 "external connection commit must advance PRAGMA data_version on conn_a"
             );
         }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_v111_dirty_queue_coalescing_eviction_reconcile_atomic_export_and_post_check_race() {
+        let dir = std::env::temp_dir().join(format!(
+            "kk_db_v111_hardening_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("SmartMandarinUserData.db");
+        let unwritable_path = dir.clone();
+
+        {
+            let _init = open_or_init_user_phrase_db(&db_path, 200).unwrap();
+        }
+        let mut cache = load_user_cache(&db_path, 200).unwrap();
+
+        // 1. CodeRabbit [CR-6]: 400 selections of A and 300 selections of B during a write lock
+        //    must coalesce by key before eviction so persisted counts & rankings match A(400) > B(300).
+        for _ in 0..400 {
+            record_cantonese_candidate_choice(&unwritable_path, "@C:test", "甲", &mut cache);
+        }
+        for _ in 0..300 {
+            record_cantonese_candidate_choice(&unwritable_path, "@C:test", "乙", &mut cache);
+        }
+        assert!(!cache.had_dirty_eviction, "coalescing 700 repeated clicks across 2 keys must not evict");
+        assert!(cache.dirty_candidate_freqs.len() <= MAX_DIRTY_QUEUE_ENTRIES);
+        flush_or_reload_user_cache(&db_path, &mut cache).unwrap();
+
+        let reloaded = load_user_cache(&db_path, 200).unwrap();
+        let m = reloaded.candidate_freqs.get("@C:test").expect("persisted @C:test freqs");
+        assert_eq!(m.get("甲").map(|(c, _)| *c), Some(400));
+        assert_eq!(m.get("乙").map(|(c, _)| *c), Some(300));
+        assert_eq!(reloaded.overrides.get("@C:test").map(|s| s.as_str()), Some("甲"));
+
+        // 2. CodeRabbit [CR-1]: Coalescing duplicate bigrams preserves earlier distinct bigrams past 512 pushes.
+        cache.push_dirty_bigram("前".to_string(), "@C:early".to_string(), "早".to_string(), -0.15);
+        for _ in 0..(MAX_DIRTY_QUEUE_ENTRIES + 50) {
+            cache.push_dirty_bigram("重".to_string(), "@C:rep".to_string(), "覆".to_string(), -0.15);
+        }
+        assert!(
+            !cache.had_dirty_eviction
+                && cache.dirty_bigrams.iter().any(|(_, q, c, _)| q == "@C:early" && c == "早"),
+            "coalescing repeated bigrams must preserve earlier distinct bigram"
+        );
+        flush_or_reload_user_cache(&db_path, &mut cache).unwrap();
+        let reloaded_bi = load_user_cache(&db_path, 200).unwrap();
+        assert!(
+            reloaded_bi
+                .bigrams
+                .contains_key(&("前".to_string(), "@C:early".to_string(), "早".to_string())),
+            "distinct early bigram must be persisted on flush"
+        );
+
+        // 3. When >512 distinct keys overflow during a write lock, recovery reconciles cache with SQLite.
+        for i in 0..(MAX_DIRTY_QUEUE_ENTRIES + 5) {
+            record_generic_candidate_choice(
+                &unwritable_path,
+                "Generic-Relaxhk-cin",
+                &format!("k{i}"),
+                "字",
+                &mut cache,
+            );
+        }
+        assert!(cache.had_dirty_eviction);
+        flush_or_reload_user_cache(&db_path, &mut cache).unwrap();
+        assert!(!cache.had_dirty_eviction);
+        let reloaded_after_evict = load_user_cache(&db_path, 200).unwrap();
+        assert_eq!(
+            cache.generic_orders.contains_key(&("Generic-Relaxhk-cin".to_string(), "k0".to_string())),
+            reloaded_after_evict
+                .generic_orders
+                .contains_key(&("Generic-Relaxhk-cin".to_string(), "k0".to_string())),
+            "in-memory cache must reconcile with SQLite after distinct-key eviction flush"
+        );
+
+        // 4. Atomic phrase_export_file writes cleanly with zero leftover sibling temp files.
+        let export_dir = dir.join("export");
+        fs::create_dir_all(&export_dir).unwrap();
+        let export_path = export_dir.join("phrases.txt");
+        assert!(phrase_export_file(&db_path, &export_path));
+        let exported = fs::read_to_string(&export_path).unwrap();
+        assert!(exported.contains("MJSR") && exported.contains("<database>"));
+        let leftovers: Vec<_> = fs::read_dir(&export_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n != "phrases.txt")
+            .collect();
+        assert!(leftovers.is_empty(), "leftover temp files after phrase_export_file: {leftovers:?}");
+
+        // 5. CodeRabbit [CR-5]: External non-KeyKey SQLite commit occurring AFTER local post-COMMIT check
+        //    and BEFORE refresh_verified_storage_after_local_commit must invalidate last_verified_storage
+        //    via storage-stamp-bracketed read-only epoch validation so the next poll loads the external phrase.
+        let mut cache_race = load_user_cache(&db_path, 200).unwrap();
+        let no_ext = {
+            let db = open_or_init_user_phrase_db(&db_path, 200).unwrap();
+            db.execute("BEGIN IMMEDIATE").unwrap();
+            let new_ver = bump_data_version_in_tx(&db).unwrap();
+            let ok = commit_user_db_tx_with_external_check(&db, &db_path).unwrap();
+            cache_race.data_version = new_ver;
+            ok
+        };
+        assert!(no_ext);
+        // Synchronized external commit WITHOUT touching `.epoch` after local conn closed, before stamp capture!
+        {
+            let ext = SqliteDb::open_readwrite_create(db_path.to_str().unwrap()).unwrap();
+            ext.busy_timeout(200);
+            ext.execute("BEGIN IMMEDIATE").unwrap();
+            {
+                let mut ins = ext
+                    .prepare("INSERT INTO user_unigrams (qstring, current, probability, backoff) VALUES (?, ?, -0.5, 0.0)")
+                    .unwrap();
+                ins.bind_text(1, "@C:postcheck").unwrap();
+                ins.bind_text(2, "後檢").unwrap();
+                ins.step().unwrap();
+            }
+            bump_data_version_in_tx(&ext).unwrap();
+            ext.execute("COMMIT").unwrap();
+        }
+        refresh_verified_storage_after_local_commit(&db_path, &mut cache_race, no_ext);
+        assert!(
+            cache_race.last_verified_storage.is_none(),
+            "post-check external commit must fail bracketed epoch validation and leave stamp unset"
+        );
+        assert!(
+            check_and_reload_user_cache_if_stale(&db_path, &mut cache_race),
+            "next poll must load post-check external phrase immediately"
+        );
+        assert!(
+            cache_race
+                .unigrams
+                .get("@C:postcheck")
+                .map_or(false, |v| v.iter().any(|(w, _, _)| w == "後檢")),
+            "external post-check phrase must appear in reloaded cache"
+        );
+
+        // 6. URI-escaped immutable read on a path with spaces, `#`, and CJK characters:
+        //    must read without creating a 0-byte `-wal`, preserve `last_verified_storage`,
+        //    and still detect post-check external commits (`[CR-5]`).
+        let unicode_dir = dir.join("kk immutable 測試 #1");
+        fs::create_dir_all(&unicode_dir).unwrap();
+        let unicode_db = unicode_dir.join("SmartMandarinUserData.db");
+        {
+            let _init = open_or_init_user_phrase_db(&unicode_db, 200).unwrap();
+        }
+        let mut unicode_cache = load_user_cache(&unicode_db, 200).unwrap();
+        assert!(
+            unicode_cache.last_verified_storage.map_or(false, |s| !s.wal_exists),
+            "load_user_cache via open_readonly_immutable must not create a 0-byte -wal"
+        );
+        record_generic_candidate_choice(
+            &unicode_db,
+            "Generic-Relaxhk-cin",
+            "ngo",
+            "我",
+            &mut unicode_cache,
+        );
+        assert!(
+            unicode_cache.last_verified_storage.map_or(false, |s| !s.wal_exists),
+            "sole-writer commit on space/hash/CJK path must preserve !wal_exists stamp"
+        );
+        assert!(
+            read_db_storage_stamp(&unicode_db).map_or(false, |s| !s.wal_exists),
+            "no 0-byte -wal file may remain after immutable verification"
+        );
+        let u_no_ext = {
+            let db = open_or_init_user_phrase_db(&unicode_db, 200).unwrap();
+            db.execute("BEGIN IMMEDIATE").unwrap();
+            let new_ver = bump_data_version_in_tx(&db).unwrap();
+            let ok = commit_user_db_tx_with_external_check(&db, &unicode_db).unwrap();
+            unicode_cache.data_version = new_ver;
+            ok
+        };
+        assert!(u_no_ext);
+        {
+            let ext = SqliteDb::open_readwrite_create(unicode_db.to_str().unwrap()).unwrap();
+            ext.busy_timeout(200);
+            ext.execute("BEGIN IMMEDIATE").unwrap();
+            {
+                let mut ins = ext
+                    .prepare("INSERT INTO user_unigrams (qstring, current, probability, backoff) VALUES (?, ?, -0.5, 0.0)")
+                    .unwrap();
+                ins.bind_text(1, "@C:uri-ext").unwrap();
+                ins.bind_text(2, "編碼").unwrap();
+                ins.step().unwrap();
+            }
+            bump_data_version_in_tx(&ext).unwrap();
+            ext.execute("COMMIT").unwrap();
+        }
+        refresh_verified_storage_after_local_commit(&unicode_db, &mut unicode_cache, u_no_ext);
+        assert!(unicode_cache.last_verified_storage.is_none());
+        assert!(check_and_reload_user_cache_if_stale(&unicode_db, &mut unicode_cache));
+        assert!(
+            unicode_cache
+                .unigrams
+                .get("@C:uri-ext")
+                .map_or(false, |v| v.iter().any(|(w, _, _)| w == "編碼"))
+        );
+
+        // 5. Multibyte UTF-8 path where byte offset 8 falls inside a CJK character must never panic
+        //    in `open_readonly_immutable`, and presence of a rollback `-journal` sidecar must force
+        //    lock-aware read fallback rather than immutable reads.
+        assert!(
+            SqliteDb::open_readonly_immutable(Path::new(r"C:\測試\SmartMandarinUserData.db"))
+                .is_err(),
+            "multibyte CJK path spanning byte offset 8 must return Err cleanly without panicking"
+        );
+        let mut journal_os = unicode_db.as_os_str().to_os_string();
+        journal_os.push("-journal");
+        let journal_path = PathBuf::from(journal_os);
+        fs::write(&journal_path, b"").unwrap();
+        assert!(
+            read_db_storage_stamp(&unicode_db).map_or(false, |s| s.journal_exists),
+            "read_db_storage_stamp must detect rollback -journal sidecar"
+        );
+        let _ = fs::remove_file(&journal_path);
 
         let _ = fs::remove_dir_all(&dir);
     }

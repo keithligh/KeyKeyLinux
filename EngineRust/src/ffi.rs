@@ -525,7 +525,7 @@ pub extern "C" fn kk_session_activate(s: *mut KkSession, rt: *mut KkRuntime) {
         if s.is_null() || rt.is_null() {
             return;
         }
-        unsafe { (*s).0.activate(&mut (*rt).0) };
+        unsafe { (*s).0.activate_with_reload(&mut (*rt).0, false) };
     }));
 }
 

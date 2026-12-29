@@ -124,11 +124,7 @@ static char *setup_flag_path(void) {
 
 static void mark_setup_complete(void) {
     char *path = setup_flag_path();
-    FILE *f = fopen(path, "w");
-    if (f) {
-        fputs("1\n", f);
-        fclose(f);
-    }
+    (void)kk_linux_write_atomic(path, "1\n", 2, 1);
     g_free(path);
 }
 

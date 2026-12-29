@@ -22,6 +22,7 @@ pub const SQLITE_DONE: c_int = 101;
 pub const SQLITE_OPEN_READONLY: c_int = 0x0000_0001;
 pub const SQLITE_OPEN_READWRITE: c_int = 0x0000_0002;
 pub const SQLITE_OPEN_CREATE: c_int = 0x0000_0004;
+pub const SQLITE_OPEN_URI: c_int = 0x0000_0040;
 pub const SQLITE_OPEN_FULLMUTEX: c_int = 0x0001_0000;
 
 const SQLITE_TRANSIENT: usize = usize::MAX; // ((sqlite3_destructor_type)-1)
@@ -125,6 +126,52 @@ unsafe impl Send for SqliteDb {}
 impl SqliteDb {
     pub fn open_readonly(path: &str) -> Result<Self, String> {
         Self::open_with_flags(path, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX)
+    }
+
+    /// Opens a checkpointed SQLite file (`!wal_exists && !journal_exists`) via SQLite URI
+    /// `?immutable=1` (`SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_FULLMUTEX`) so
+    /// `libsqlite3` reads directly from the main `.db` file without creating a `0`-byte
+    /// `-wal` / `-shm` sidecar or taking POSIX file locks. Callers MUST bracket with
+    /// `read_db_storage_stamp` (`!wal_exists && !journal_exists`).
+    pub fn open_readonly_immutable(path: &Path) -> Result<Self, String> {
+        let abs = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map_err(|e| format!("current_dir failed: {e}"))?
+                .join(path)
+        };
+        let raw_str = abs
+            .to_str()
+            .ok_or_else(|| "non-UTF-8 SQLite path".to_string())?;
+        if raw_str.contains('\0') {
+            return Err("NUL byte in SQLite path".to_string());
+        }
+        let mut encoded = String::with_capacity(raw_str.len() + 16);
+        for ch in raw_str.chars() {
+            match ch {
+                '\\' => encoded.push_str("%5C"),
+                '%' => encoded.push_str("%25"),
+                '?' => encoded.push_str("%3F"),
+                '#' => encoded.push_str("%23"),
+                ' ' => encoded.push_str("%20"),
+                c if (c as u32) >= 0x01 && (c as u32) <= 0x1F => {
+                    encoded.push_str(&format!("%{:02X}", c as u32));
+                }
+                c => encoded.push(c),
+            }
+        }
+        let uri = if encoded.starts_with("//") {
+            format!("file:{encoded}?immutable=1")
+        } else if encoded.starts_with('/') {
+            format!("file://{encoded}?immutable=1")
+        } else {
+            format!("file:///{encoded}?immutable=1")
+        };
+        Self::open_with_flags(
+            &uri,
+            SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_FULLMUTEX,
+        )
     }
 
     pub fn open_readwrite_create(path: &str) -> Result<Self, String> {
@@ -681,5 +728,48 @@ mod tests {
         assert_eq!(map.file_identity(), klm_file_cache_identity(&tmp));
         drop(map);
         let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn test_linux_sqlite_open_readonly_immutable_uri_and_multibyte() {
+        let dir = std::env::temp_dir().join(format!(
+            "kk linux immutable 測試 #1_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("sample.db");
+        {
+            let rw = SqliteDb::open_readwrite_create(db_path.to_str().unwrap()).unwrap();
+            rw.execute("CREATE TABLE kv(k TEXT PRIMARY KEY, v TEXT); INSERT INTO kv VALUES('a', '唔該');")
+                .unwrap();
+        }
+        let ro = SqliteDb::open_readonly_immutable(&db_path).expect("immutable URI open");
+        let mut st = ro.prepare("SELECT v FROM kv WHERE k = 'a'").unwrap();
+        assert_eq!(st.step().unwrap(), StepResult::Row);
+        assert_eq!(st.col_text(0), "唔該");
+        drop(st);
+        drop(ro);
+        let mut wal_os = db_path.as_os_str().to_os_string();
+        wal_os.push("-wal");
+        assert!(!Path::new(&wal_os).exists(), "immutable open must not create -wal");
+
+        // POSIX literal backslash in filename must be %5C-encoded, not turned into a path separator.
+        let bs_path = dir.join(r"user\db #100%?中文.db");
+        {
+            let rw = SqliteDb::open_readwrite_create(bs_path.to_str().unwrap()).unwrap();
+            rw.execute("CREATE TABLE kv(k TEXT PRIMARY KEY, v TEXT); INSERT INTO kv VALUES('b', '香港');")
+                .unwrap();
+        }
+        let ro_bs = SqliteDb::open_readonly_immutable(&bs_path).expect("POSIX backslash immutable URI open");
+        let mut st_bs = ro_bs.prepare("SELECT v FROM kv WHERE k = 'b'").unwrap();
+        assert_eq!(st_bs.step().unwrap(), StepResult::Row);
+        assert_eq!(st_bs.col_text(0), "香港");
+        drop(st_bs);
+        drop(ro_bs);
+
+        assert!(SqliteDb::open_readonly_immutable(Path::new("/a/測試/SmartMandarinUserData.db")).is_err());
+        assert!(SqliteDb::open_readonly_immutable(Path::new(r"C:\測試\SmartMandarinUserData.db")).is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

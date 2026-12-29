@@ -1868,6 +1868,19 @@ impl EngineRuntime {
         limit: usize,
         cap_exact: bool,
     ) -> (Vec<String>, bool) {
+        self.lookup_generic_candidates_inner(module_id, cin, cfg, pat, limit, cap_exact, false)
+    }
+
+    fn lookup_generic_candidates_inner(
+        &self,
+        module_id: &str,
+        cin: &CinTable,
+        cfg: &GenericImConfig,
+        pat: &str,
+        limit: usize,
+        cap_exact: bool,
+        live_prefix_fallback: bool,
+    ) -> (Vec<String>, bool) {
         let eff_pat = Self::normalize_generic_query_key(
             module_id,
             cin,
@@ -2010,6 +2023,82 @@ impl EngineRuntime {
                     break;
                 }
             }
+        } else if live_prefix_fallback
+            && !has_wc
+            && !cap_exact
+            && cands.is_empty()
+            && eff_pat.chars().count() >= 2
+        {
+            // For live `ComposeWhileTyping = true` phonetic/custom `.cin` tables (e.g. `Relaxhk.cin`,
+            // `NewYale.cin`), intermediate valid prefixes like `cheu` / `cheun` (before `cheuk` /
+            // `cheung`) or `jeu` / `jeun` (before `jeuk` / `jeung`) have zero exact entries. Surface
+            // shortest-key prefix completions so the Chinese word selector never vanishes mid-syllable.
+            let filter_enc = !cfg.use_encoding.is_empty()
+                && !module_id.to_ascii_lowercase().contains("ehq");
+            let mut by_len: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+            let mut seen_per_len: BTreeMap<usize, HashSet<String>> = BTreeMap::new();
+            let mut cutoff_len = usize::MAX;
+            let mut scanned_keys: usize = 0;
+            const MAX_PREFIX_SCAN_KEYS: usize = 8192;
+            for (k, vals) in cin.entries.range(eff_pat.clone()..) {
+                if !k.starts_with(&eff_pat) {
+                    break;
+                }
+                if k == &eff_pat {
+                    continue;
+                }
+                scanned_keys += 1;
+                if scanned_keys > MAX_PREFIX_SCAN_KEYS {
+                    break;
+                }
+                let klen = k.len();
+                if klen > cutoff_len {
+                    continue;
+                }
+                let bucket = by_len.entry(klen).or_default();
+                if bucket.len() >= limit {
+                    continue;
+                }
+                let bucket_seen = seen_per_len.entry(klen).or_default();
+                let mut added = false;
+                for v in vals {
+                    if filter_enc && !Self::matches_encoding_filter(&cfg.use_encoding, v) {
+                        continue;
+                    }
+                    if bucket_seen.insert(v.clone()) {
+                        bucket.push(v.clone());
+                        added = true;
+                        if bucket.len() >= limit {
+                            break;
+                        }
+                    }
+                }
+                if added {
+                    let mut cumulative: usize = 0;
+                    for (&blen, bvals) in &by_len {
+                        cumulative = cumulative.saturating_add(bvals.len());
+                        if cumulative >= limit {
+                            cutoff_len = blen;
+                            break;
+                        }
+                    }
+                }
+            }
+            let mut seen: HashSet<String> = HashSet::new();
+            for (_, vals) in by_len {
+                for v in vals {
+                    if seen.insert(v.clone()) {
+                        cands.push(v);
+                        appended_stroke_prefix = true;
+                        if cands.len() >= limit {
+                            break;
+                        }
+                    }
+                }
+                if cands.len() >= limit {
+                    break;
+                }
+            }
         }
         if !cfg.use_encoding.is_empty() && !module_id.to_ascii_lowercase().contains("ehq") {
             cands.retain(|c| Self::matches_encoding_filter(&cfg.use_encoding, c));
@@ -2116,11 +2205,17 @@ impl EngineRuntime {
                 let entries = fs::read_dir(dir).map_err(|_| ())?;
                 for entry in entries.flatten() {
                     let path = entry.path();
-                    if path
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .map(|e| e.eq_ignore_ascii_case("cin"))
-                        .unwrap_or(false)
+                    let is_staging_tmp = path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|n| n.to_ascii_lowercase().contains(".tmp."))
+                        .unwrap_or(false);
+                    if !is_staging_tmp
+                        && path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .map(|e| e.eq_ignore_ascii_case("cin"))
+                            .unwrap_or(false)
                     {
                         let stamp = win_ffi::file_write_stamp(&path).unwrap_or((1, 0));
                         stamps.insert(path.clone(), stamp);
@@ -2868,6 +2963,8 @@ pub struct EngineSession {
     beep: bool,
     committed: String,
     last_committed: String,
+    last_committed_raw: String,
+    adjacent_prev_raw_text: String,
     last_context_was_ascii_digit: bool,
     state_changed: bool,
 }
@@ -2903,14 +3000,23 @@ impl EngineSession {
             beep: false,
             committed: String::new(),
             last_committed: String::new(),
+            last_committed_raw: String::new(),
+            adjacent_prev_raw_text: String::new(),
             last_context_was_ascii_digit: false,
             state_changed: false,
         }
     }
 
     pub fn activate(&mut self, rt: &mut EngineRuntime) {
-        rt.check_and_reload_config_if_needed(false, false);
+        self.activate_with_reload(rt, true);
+    }
+
+    pub fn activate_with_reload(&mut self, rt: &mut EngineRuntime, allow_reload: bool) {
+        if allow_reload {
+            rt.check_and_reload_config_if_needed(false, false);
+        }
         self.last_context_was_ascii_digit = false;
+        self.adjacent_prev_raw_text.clear();
         self.sync_active_im(rt);
     }
 
@@ -2923,6 +3029,9 @@ impl EngineSession {
         let ctrl = (ov_modifiers & MOD_CTRL) != 0;
         let alt = (ov_modifiers & (MOD_ALT | MOD_OPT)) != 0;
         let shift = (ov_modifiers & MOD_SHIFT) != 0;
+        // Any intervening host input invalidates adjacent bigram context (while preserving
+        // `last_committed` for `repeat_last_commit`).
+        self.adjacent_prev_raw_text.clear();
         if ctrl || alt {
             self.last_context_was_ascii_digit = false;
             return;
@@ -3057,6 +3166,7 @@ impl EngineSession {
         self.bpmf.clear();
         self.clear_generic_keys();
         self.english_fallback_keys.clear();
+        self.adjacent_prev_raw_text.clear();
         self.last_context_was_ascii_digit = false;
         self.eval_mode = false;
         self.eval_expr.clear();
@@ -3243,6 +3353,8 @@ impl EngineSession {
         self.committed.push_str(&filtered);
         if !filtered.is_empty() {
             self.last_committed = filtered.clone();
+            self.last_committed_raw = raw_text.to_string();
+            self.adjacent_prev_raw_text = raw_text.to_string();
         }
         self.last_context_was_ascii_digit = false;
         self.state_changed = true;
@@ -3294,6 +3406,9 @@ impl EngineSession {
         self.committed.push_str(&filtered);
         if !filtered.is_empty() {
             self.last_committed = filtered;
+            self.last_committed_raw = text.to_string();
+            self.adjacent_prev_raw_text = text.to_string();
+            self.last_context_was_ascii_digit = false;
         }
         self.state_changed = true;
         self.finalize_step_snapshot(rt, true)
@@ -3316,6 +3431,12 @@ impl EngineSession {
         }
         let text = self.last_committed.clone();
         self.committed.push_str(&text);
+        self.adjacent_prev_raw_text = if !self.last_committed_raw.is_empty() {
+            self.last_committed_raw.clone()
+        } else {
+            text
+        };
+        self.last_context_was_ascii_digit = false;
         self.state_changed = true;
         self.finalize_step_snapshot(rt, true)
     }
@@ -3545,8 +3666,13 @@ impl EngineSession {
                             .filter(|a| a.is_empty())
                             .count()
                     };
+                    let is_prefix_gap = !module_id.eq_ignore_ascii_case("Generic-stroke5-cin")
+                        && rt
+                            .lookup_cin_table(&module_id)
+                            .map_or(false, |c| c.lookup_exact(&query_key).is_empty());
                     if !is_wildcard
                         && !is_appended_en
+                        && !is_prefix_gap
                         && primary_count > 1
                         && rt.generic_im_config(&module_id).use_dynamic_frequency
                     {
@@ -4083,7 +4209,9 @@ impl EngineSession {
         let numlock = (ov_modifiers & MOD_NUMLOCK) != 0;
 
         if ctrl && !alt && matches!(key_code, 48 | 49) {
-            return self.bpmf.is_empty() && rt.lexicon.has_unigrams("_punctuation_list");
+            return self.bpmf.is_empty()
+                && rt.lexicon.has_unigrams("_punctuation_list")
+                && !rt.lexicon.find_unigrams("_punctuation_list").is_empty();
         }
         if ctrl && !alt && !shift && (50..=54).contains(&key_code) && !self.smart.is_empty() {
             return true;
@@ -4376,6 +4504,18 @@ impl EngineSession {
         // Handle active candidate panel first (except live ComposeWhileTyping radical keys)
         if self.candidates.is_visible() {
             if let Some(handled) = self.handle_candidate_panel_key(rt, key_code, ov_modifiers) {
+                if rt.user_cache.dirty_bigrams.len() >= 128
+                    || rt.user_cache.dirty_overrides.len() >= 128
+                {
+                    let db_path = rt.user_phrase_db_path();
+                    if !db_path.as_os_str().is_empty() {
+                        let _ = user_db::flush_or_reload_user_cache_with_timeout(
+                            &db_path,
+                            &mut rt.user_cache,
+                            25,
+                        );
+                    }
+                }
                 return self.finalize_step_snapshot(rt, handled);
             }
         }
@@ -4400,6 +4540,16 @@ impl EngineSession {
         let handled = handled || !self.committed.is_empty();
         if !handled {
             self.note_passthrough_key(key_code, ov_modifiers);
+        }
+        if rt.user_cache.dirty_bigrams.len() >= 128 || rt.user_cache.dirty_overrides.len() >= 128 {
+            let db_path = rt.user_phrase_db_path();
+            if !db_path.as_os_str().is_empty() {
+                let _ = user_db::flush_or_reload_user_cache_with_timeout(
+                    &db_path,
+                    &mut rt.user_cache,
+                    25,
+                );
+            }
         }
         self.finalize_step_snapshot(rt, handled)
     }
@@ -5932,11 +6082,9 @@ impl EngineSession {
                         let is_cj = self.active_im.eq_ignore_ascii_case("Generic-cj-cin")
                             || self.active_im.eq_ignore_ascii_case("Generic-cj5-hk-cin");
                         let is_stroke5 = self.active_im.eq_ignore_ascii_case("Generic-stroke5-cin");
-                        if (is_quick && !live && self.generic_keys.len() == 2
-                            && rt.has_english_translation_prefix(&extended))
-                            || ((is_quick || is_cj || is_stroke5)
-                                && live
-                                && rt.has_english_translation_prefix(&extended))
+                        let has_en_prefix = rt.has_english_translation_prefix(&extended);
+                        if (is_quick && !live && self.generic_keys.len() == 2 && has_en_prefix)
+                            || ((is_quick || is_cj || is_stroke5) && live && has_en_prefix)
                         {
                             self.push_generic_key(ch, raw_ch);
                             self.compose_generic_english_only(rt);
@@ -5966,6 +6114,53 @@ impl EngineSession {
                             )
                         {
                             if !starts_new_reading {
+                                let is_wc_key = Some(raw_ch) == cfg.match_one_char
+                                    || Some(raw_ch) == cfg.match_zero_or_more_char
+                                    || EngineRuntime::is_stroke5_wildcard_alias(
+                                        &self.active_im,
+                                        raw_ch,
+                                        cfg.match_zero_or_more_char,
+                                        cfg.use_uiojkl_stroke_keys,
+                                    );
+                                let has_buffered_wc = self.generic_keys.iter().any(|&k| {
+                                    Some(k) == cfg.match_one_char
+                                        || Some(k) == cfg.match_zero_or_more_char
+                                        || EngineRuntime::is_stroke5_wildcard_alias(
+                                            &self.active_im,
+                                            k,
+                                            cfg.match_zero_or_more_char,
+                                            cfg.use_uiojkl_stroke_keys,
+                                        )
+                                });
+                                if cfg.compose_while_typing && !is_wc_key && !has_buffered_wc {
+                                    let stored = if cin.case_sensitive { raw_ch } else { ch };
+                                    let mut next_prefix: String = self.generic_keys.iter().collect();
+                                    next_prefix.push(stored);
+                                    let norm_next_prefix = EngineRuntime::normalize_generic_query_key(
+                                        &self.active_im,
+                                        &cin,
+                                        &next_prefix,
+                                        cfg.match_zero_or_more_char,
+                                        cfg.use_uiojkl_stroke_keys,
+                                    );
+                                    let has_cin_prefix = cin.has_key_with_prefix(&norm_next_prefix);
+                                    let has_en_prefix = rt.is_english_translation_enabled()
+                                        && !numlock
+                                        && !shift
+                                        && !caps_lock
+                                        && stored.is_ascii_lowercase()
+                                        && self.generic_keys.len() < BLENDED_MAX_KEY_LEN
+                                        && self.generic_keys.iter().all(|k| k.is_ascii_lowercase())
+                                        && rt.has_english_translation_prefix(&next_prefix);
+                                    if !has_cin_prefix && !has_en_prefix {
+                                        // Reject dead non-prefix extension in place so the active
+                                        // live candidate panel stays visible instead of vanishing
+                                        // into a silent dead buffer.
+                                        self.beep = true;
+                                        self.state_changed = true;
+                                        return Some(true);
+                                    }
+                                }
                                 return None;
                             }
                             let global = self.cand_page * self.per_page() + self.cand_highlight;
@@ -7037,7 +7232,11 @@ impl EngineSession {
                     .get(global_idx)
                     .map(|a| !a.is_empty())
                     .unwrap_or(false);
-                if *is_wildcard || is_appended_en {
+                let is_prefix_gap = !module_id.eq_ignore_ascii_case("Generic-stroke5-cin")
+                    && rt
+                        .lookup_cin_table(module_id)
+                        .map_or(false, |c| c.lookup_exact(query_key).is_empty());
+                if *is_wildcard || is_appended_en || is_prefix_gap {
                     self.beep = true;
                     self.state_changed = true;
                     return true;
@@ -8843,8 +9042,16 @@ impl EngineSession {
             return;
         }
         let limit = if live_compose { 128 } else { 256 };
-        let (mut cands, is_wildcard) =
-            rt.lookup_generic_candidates(module_id, cin, cfg, &pat, limit, false);
+        let live_prefix_fallback = live_compose && !send_if_single && cfg.compose_while_typing;
+        let (mut cands, is_wildcard) = rt.lookup_generic_candidates_inner(
+            module_id,
+            cin,
+            cfg,
+            &pat,
+            limit,
+            false,
+            live_prefix_fallback,
+        );
         let mut annotations: Vec<String> = Vec::new();
         let primary_empty = cands.is_empty();
         let min_en_len = if primary_empty { 2 } else { 3 };
@@ -8877,7 +9084,7 @@ impl EngineSession {
         if cands.is_empty() {
             if send_if_single {
                 self.beep = true;
-                if cfg.clear_reading_on_error && !cfg.compose_while_typing {
+                if cfg.clear_reading_on_error {
                     self.clear_generic_keys();
                 }
             }
@@ -9438,23 +9645,25 @@ impl EngineSession {
         }
 
         // 5. Context-aware `#2+` bigram boost (never mutates locked Slot #1 or trailing `EN`).
+        //    Uses unfiltered `adjacent_prev_raw_text` so TC2SC does not break Traditional LM lookups
+        //    and intervening passthrough input / clear / activate properly invalidates stale context.
         let en_tail_idx = if items.last().map(|it| it.annotation == "EN").unwrap_or(false) {
             items.len() - 1
         } else {
             items.len()
         };
-        if en_tail_idx > 2 && !self.last_committed.is_empty() {
+        if en_tail_idx > 2 && !self.adjacent_prev_raw_text.is_empty() {
             let mut bigram_scores: std::collections::HashMap<String, f32> =
                 std::collections::HashMap::new();
-            let last_char_owned: Option<String> = if self.last_committed.chars().count() > 1 {
-                self.last_committed.chars().last().map(|c| c.to_string())
+            let last_char_owned: Option<String> = if self.adjacent_prev_raw_text.chars().count() > 1 {
+                self.adjacent_prev_raw_text.chars().last().map(|c| c.to_string())
             } else {
                 None
             };
             let mut lex_map: std::collections::HashMap<&str, f32> =
                 std::collections::HashMap::new();
             rt.lexicon
-                .collect_bigram_scores_after_prev(&self.last_committed, &mut lex_map);
+                .collect_bigram_scores_after_prev(&self.adjacent_prev_raw_text, &mut lex_map);
             if let Some(ref lc) = last_char_owned {
                 rt.lexicon.collect_bigram_scores_after_prev(lc, &mut lex_map);
             }
@@ -9472,7 +9681,7 @@ impl EngineSession {
             }
             for ((prev, _, curr), &sc) in &rt.user_cache.bigrams {
                 if sc > -9.0
-                    && (prev == &self.last_committed
+                    && (prev == &self.adjacent_prev_raw_text
                         || last_char_owned.as_deref() == Some(prev.as_str()))
                 {
                     let boosted = sc + 0.25;
@@ -10130,6 +10339,33 @@ impl EngineSession {
                 } else {
                     ch.to_ascii_lowercase()
                 };
+                if cfg.compose_while_typing && !is_wc && !has_buffered_wc {
+                    let mut next_prefix: String = self.generic_keys.iter().collect();
+                    next_prefix.push(stored);
+                    let norm_next_prefix = EngineRuntime::normalize_generic_query_key(
+                        module_id,
+                        &cin,
+                        &next_prefix,
+                        cfg.match_zero_or_more_char,
+                        cfg.use_uiojkl_stroke_keys,
+                    );
+                    let has_cin_prefix = cin.has_key_with_prefix(&norm_next_prefix);
+                    let has_en_prefix = rt.is_english_translation_enabled()
+                        && !numlock
+                        && !shift
+                        && !caps_lock
+                        && stored.is_ascii_lowercase()
+                        && self.generic_keys.len() < BLENDED_MAX_KEY_LEN
+                        && self.generic_keys.iter().all(|k| k.is_ascii_lowercase())
+                        && rt.has_english_translation_prefix(&next_prefix);
+                    if !has_cin_prefix && !has_en_prefix {
+                        // Reject dead non-prefix keys in place (e.g. idle i/q/r/v/z in Relaxhk.cin
+                        // or mid-word typo like `chz`) so the buffer never traps 20 silent keys.
+                        self.beep = true;
+                        self.state_changed = true;
+                        return true;
+                    }
+                }
                 let raw_stored = if numlock { physical_ch } else { stored };
                 self.push_generic_key(stored, raw_stored);
                 self.state_changed = true;
@@ -19575,6 +19811,206 @@ abc 乙
         assert_eq!(after_bg.candidates[1], "靄", "bigram target 靄 must rise to #2 after 香");
         assert_eq!(after_bg.candidates.last().map(|s| s.as_str()), Some("oi"));
         assert_eq!(after_bg.candidate_annotations.last().map(|s| s.as_str()), Some("EN"));
+
+        sess.deactivate(&mut rt);
+        drop(rt);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_v111_ovim_generic_prefix_gap_dead_key_guard_and_bigram_digit_context() {
+        let root = std::env::temp_dir().join(format!(
+            "kk_v111_generic_bigram_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let data_dir = root.join("data");
+        let db_dir = data_dir.join("Databases");
+        let user_dir = root.join("user");
+        fs::create_dir_all(&db_dir).unwrap();
+        fs::create_dir_all(&user_dir).unwrap();
+
+        let relaxhk_cin = CinTable::parse_str(
+            "Generic-Relaxhk-cin",
+            "%gen_inp\n%ename Relaxhk\n%cname 鬆馳耶魯\n%selkey 1234567890\n\
+             %keyname begin\na a\nc c\ne e\ng g\nh h\ni i\nj j\nk k\nn n\no o\nq q\nr r\nu u\nv v\nz z\n%keyname end\n\
+             %chardef begin\n\
+             che 車\nche 且\ncheuk 桌\ncheung 長\ncheung 場\n\
+             je 姐\njeuk 雀\njeung 章\njeung 張\n\
+             ngo 我\nngo 餓\n\
+             %chardef end\n",
+        )
+        .unwrap();
+        let cj3_cin = CinTable::parse_str(
+            "Generic-cj-cin",
+            "%gen_inp\n%ename Cangjie\n%cname 倉頡三代\n%selkey 123456789\n\
+             %keyname begin\no 人\ni 戈\n%keyname end\n\
+             %chardef begin\noi 伐\n%chardef end\n",
+        )
+        .unwrap();
+        let cj5_cin = CinTable::parse_str(
+            "Generic-cj5-hk-cin",
+            "%gen_inp\n%ename Cangjie5\n%cname 倉頡五代\n%selkey 123456789\n\
+             %keyname begin\no 人\ni 戈\n%keyname end\n\
+             %chardef begin\noi 伐\n%chardef end\n",
+        )
+        .unwrap();
+
+        let mut unigrams: BTreeMap<String, Vec<(String, f32, f32)>> = BTreeMap::new();
+        unigrams.insert(
+            "@C:oi".to_string(),
+            vec![
+                ("愛".to_string(), -1.5, 0.0),
+                ("哀".to_string(), -2.0, 0.0),
+                ("靄".to_string(), -3.0, 0.0),
+            ],
+        );
+        let bigrams = vec![("樓".to_string(), "@C:oi".to_string(), "靄".to_string(), -0.4)];
+        let mut tc2sc_stage0 = BTreeMap::new();
+        tc2sc_stage0.insert("樓".to_string(), "楼".to_string());
+
+        let klm_bytes = crate::klm::build_klm_bytes(&crate::klm::KlmBuildInput {
+            version: "1.1.1-test".to_string(),
+            unigrams,
+            bigrams,
+            bpmf_fwd: BTreeMap::new(),
+            bpmf_rev: BTreeMap::new(),
+            assoc: BTreeMap::new(),
+            tc2sc_stage0,
+            tc2sc_stage1: BTreeMap::new(),
+            system_cins: vec![relaxhk_cin, cj3_cin, cj5_cin],
+            canned_messages_xml: String::new(),
+        })
+        .unwrap();
+        fs::write(db_dir.join("KeyKeyLexicon.klm"), klm_bytes).unwrap();
+        fs::write(
+            user_dir.join("com.keykeywin.KeyKey.plist"),
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+             <key>PrimaryInputMethod</key><string>Generic-Relaxhk-cin</string>\
+             <key>EnableEnglishTranslation</key><string>false</string>\
+             </dict></plist>",
+        )
+        .unwrap();
+
+        let mut rt = EngineRuntime::initialize(data_dir, user_dir, "zh_HK".to_string()).unwrap();
+        let mut sess = EngineSession::new();
+        sess.activate(&mut rt);
+
+        // 1. Live prefix-gap continuity in Generic-Relaxhk-cin: 1-char non-exact `'c'` stays closed
+        //    (preserving OVIMGeneric 1-key contract), while 2+ char `ch -> che -> cheu -> cheun -> cheung`
+        //    must NEVER drop `candidate_visible` across intermediate zero-exact gaps (`cheu`, `cheun`).
+        for (idx, b) in b"cheung".iter().enumerate() {
+            let st = sess.handle_ov_key(&mut rt, *b as u32, 0, "");
+            assert!(st.handled && !st.beep);
+            if idx == 0 {
+                assert!(!st.candidate_visible, "1-char non-exact 'c' should not open prefix fallback");
+            } else {
+                assert!(
+                    st.candidate_visible && !st.candidates.is_empty(),
+                    "Generic-Relaxhk-cin key '{}' (idx={idx}) must keep candidate window visible, got {:?}",
+                    *b as char,
+                    st
+                );
+            }
+        }
+        assert_eq!(sess.handle_ov_key(&mut rt, b'1' as u32, 0, "").committed_text, "長");
+
+        // Selecting during a prefix gap (`cheu`) commits cleanly without polluting `generic_orders`.
+        for (idx, b) in b"cheu".iter().enumerate() {
+            let st = sess.handle_ov_key(&mut rt, *b as u32, 0, "");
+            if idx >= 1 {
+                assert!(st.candidate_visible && !st.candidates.is_empty());
+            }
+        }
+        let gap_pick = sess.handle_ov_key(&mut rt, b'1' as u32, 0, "");
+        assert!(!gap_pick.committed_text.is_empty());
+        assert!(
+            !rt.user_cache
+                .generic_orders
+                .contains_key(&("Generic-Relaxhk-cin".to_string(), "cheu".to_string())),
+            "prefix-gap selection must not pollute generic_candidate_order with non-exact key"
+        );
+
+        // 2. Idle dead letters (`i`, `q`, `r`, `v`, `z`) must beep in-place with empty buffer
+        //    (preserving 1:1 test_ov_key bijection) so immediate `ngo` opens `[我, 餓]`.
+        for &dead in b"iqrvz" {
+            assert!(sess.test_ov_key(&mut rt, dead as u32, 0));
+            let st = sess.handle_ov_key(&mut rt, dead as u32, 0, "");
+            assert!(
+                st.handled && st.beep && !sess.is_composing() && st.composing_text.is_empty(),
+                "idle dead key '{}' must beep without entering dead buffer",
+                dead as char
+            );
+        }
+        for b in b"ngo" {
+            let _ = sess.handle_ov_key(&mut rt, *b as u32, 0, "");
+        }
+        let ngo_open = sess.snapshot(&rt, false);
+        assert!(ngo_open.candidate_visible && ngo_open.candidates == vec!["我", "餓"]);
+
+        // 3. Mid-word non-prefix typo (`ngo` + `h` -> `ngoh`) must beep in place while keeping
+        //    `ngo` and `[我, 餓]` visible on screen!
+        let typo_h = sess.handle_ov_key(&mut rt, b'h' as u32, 0, "");
+        assert!(
+            typo_h.handled
+                && typo_h.beep
+                && typo_h.composing_text == "ngo"
+                && typo_h.candidate_visible
+                && typo_h.candidates == vec!["我", "餓"],
+            "non-prefix typo must beep in place without closing live candidate window: {typo_h:?}"
+        );
+        assert_eq!(sess.handle_ov_key(&mut rt, b'1' as u32, 0, "").committed_text, "我");
+
+        // 4. CodeRabbit [CR-2], [CR-3], [CR-4]:
+        //    (a) TC2SC converts `樓` -> `楼` in output/last_committed while unfiltered `adjacent_prev_raw_text`
+        //        still triggers the `樓 -> 靄` bigram boost in BlendedMixed!
+        assert!(rt.set_primary_input_method("BlendedMixed"));
+        sess.activate(&mut rt);
+        rt.set_simplified_chinese_enabled(true);
+        let dir_commit = sess.commit_direct_text(&mut rt, "樓");
+        assert_eq!(dir_commit.committed_text, "楼");
+        for b in b"oi" {
+            let _ = sess.handle_ov_key(&mut rt, *b as u32, 0, "");
+        }
+        let tc2sc_bg = sess.snapshot(&rt, false);
+        assert_eq!(tc2sc_bg.candidates[0], "伐");
+        assert_eq!(
+            tc2sc_bg.candidates[1], "靄",
+            "TC2SC commit must preserve unfiltered Traditional bigram context (`樓` -> `靄`)"
+        );
+        sess.handle_ov_key(&mut rt, KEY_ESC, 0, "");
+
+        //    (b) Intervening passthrough key invalidates adjacent bigram context while keeping `repeat_last_commit`!
+        let _ = sess.commit_direct_text(&mut rt, "樓");
+        sess.note_passthrough_key(KEY_SPACE, 0);
+        for b in b"oi" {
+            let _ = sess.handle_ov_key(&mut rt, *b as u32, 0, "");
+        }
+        let after_pt = sess.snapshot(&rt, false);
+        assert_eq!(
+            after_pt.candidates[1], "愛",
+            "passthrough Space must invalidate stale adjacent bigram context"
+        );
+        sess.handle_ov_key(&mut rt, KEY_ESC, 0, "");
+        assert_eq!(sess.repeat_last_commit(&mut rt).committed_text, "楼");
+
+        //    (c) `commit_direct_text` and `repeat_last_commit` reset `last_context_was_ascii_digit`.
+        rt.set_simplified_chinese_enabled(false);
+        sess.note_passthrough_key(b'5' as u32, 0);
+        let _ = sess.commit_direct_text(&mut rt, "，");
+        assert!(
+            sess.test_ov_key(&mut rt, b'.' as u32, 0),
+            "commit_direct_text nonempty commit must reset post-digit ASCII punctuation state"
+        );
+        sess.note_passthrough_key(b'5' as u32, 0);
+        let _ = sess.repeat_last_commit(&mut rt);
+        assert!(
+            sess.test_ov_key(&mut rt, b'.' as u32, 0),
+            "repeat_last_commit nonempty commit must reset post-digit ASCII punctuation state"
+        );
 
         sess.deactivate(&mut rt);
         drop(rt);

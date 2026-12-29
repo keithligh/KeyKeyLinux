@@ -17,6 +17,7 @@ typedef struct {
     GtkWidget *status;
     GtkTextMark *preedit_mark;
     int preedit_chars;
+    int reload_deferred;
 } PadApp;
 
 static const char *pad_pick(const char *lang, const char *hk, const char *cn, const char *en) {
@@ -321,6 +322,11 @@ static gboolean on_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
     }
     int handled = snap.handled;
     kk_snapshot_free(&snap);
+    if (app->reload_deferred && !kk_linux_any_session_busy()) {
+        app->reload_deferred = 0;
+        kk_linux_check_config_reload(&app->sess, 1);
+        if (app->ui) kk_ui_refresh_appearance(app->ui);
+    }
     return handled ? TRUE : FALSE;
 }
 
@@ -331,17 +337,13 @@ static void on_pad_reload(GFileMonitor *monitor, GFile *file, GFile *other,
     (void)other;
     (void)event;
     PadApp *app = (PadApp *)data;
+    if (kk_linux_any_session_busy()) {
+        app->reload_deferred = 1;
+        return;
+    }
+    app->reload_deferred = 0;
     kk_linux_check_config_reload(&app->sess, 1);
     if (app->ui) kk_ui_refresh_appearance(app->ui);
-    if (app->sess.session &&
-        (kk_session_is_composing(app->sess.session) ||
-         kk_session_is_candidate_visible(app->sess.session))) {
-        KkSnapshot snap;
-        kk_snapshot_init(&snap);
-        kk_linux_snapshot(&app->sess, 1, &snap);
-        apply_snap(app, &snap);
-        kk_snapshot_free(&snap);
-    }
 }
 
 static void on_clear(GtkButton *button, gpointer data) {
@@ -377,7 +379,14 @@ static gboolean on_pad_focus(GtkWidget *widget, GdkEventFocus *event, gpointer d
     (void)widget;
     PadApp *app = (PadApp *)data;
     if (!app->ui) return FALSE;
-    if (!event->in) {
+    if (event->in) {
+        if (app->reload_deferred && !kk_linux_any_session_busy()) {
+            app->reload_deferred = 0;
+            kk_linux_check_config_reload(&app->sess, 1);
+        } else {
+            kk_linux_check_config_reload(&app->sess, 0);
+        }
+    } else {
         if (app->ui && kk_ui_gear_menu_open(app->ui)) {
             return FALSE;
         }

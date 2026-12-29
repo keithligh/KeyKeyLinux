@@ -37,6 +37,7 @@ typedef struct _KeyKeyEngine {
     int client_handles_focus_preedit;
     int preedit_hold;
     int residue_staged;
+    int reload_deferred;
 } KeyKeyEngine;
 
 typedef struct _KeyKeyEngineClass {
@@ -1348,6 +1349,14 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
         apply_snapshot(engine, &snap);
     }
     int gen_changed = strcmp(engine->sess.reload_gen, prev_gen) != 0;
+    if (engine->reload_deferred && !kk_linux_any_session_busy()) {
+        engine->reload_deferred = 0;
+        kk_linux_check_config_reload(&engine->sess, 1);
+        if (engine->ui) {
+            kk_ui_refresh_appearance(engine->ui);
+        }
+        gen_changed = 1;
+    }
     int im_changed = 0;
     if (snap.state_changed) {
         char *cur_im = kk_bytes_to_cstr(kk_runtime_primary_im(engine->sess.runtime));
@@ -1371,45 +1380,96 @@ static gboolean keykey_engine_process_key_event(IBusEngine *ibus, guint keyval, 
     return handled ? TRUE : FALSE;
 }
 
+static int ibus_purpose_is_secure(IBusEngine *ibus) {
+    guint purpose = IBUS_INPUT_PURPOSE_FREE_FORM;
+    guint hints = IBUS_INPUT_HINT_NONE;
+    ibus_engine_get_content_type(ibus, &purpose, &hints);
+    return (purpose == IBUS_INPUT_PURPOSE_PASSWORD || purpose == IBUS_INPUT_PURPOSE_PIN) ? 1 : 0;
+}
+
+static void scrub_secure_session(KeyKeyEngine *engine, IBusEngine *ibus) {
+    if (engine->sess.session) {
+        kk_session_note_passthrough_key(engine->sess.session, KK_KEY_ESC, 0);
+        kk_session_clear(engine->sess.session);
+    }
+    engine->client_handles_focus_preedit = 0;
+    engine->residue_staged = 0;
+    ibus_engine_hide_preedit_text(ibus);
+    ibus_engine_hide_lookup_table(ibus);
+    ibus_engine_hide_auxiliary_text(ibus);
+    if (engine->ui) {
+        kk_ui_hide_transient(engine->ui);
+        kk_ui_set_focused(engine->ui, 0);
+    }
+}
+
 static void keykey_engine_enable(IBusEngine *ibus) {
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
     if (engine->ready) {
+        pthread_mutex_lock(&g_engine_lock);
+        engine->secure = ibus_purpose_is_secure(ibus);
+        kk_linux_check_config_reload(&engine->sess, 0);
         ensure_ui(engine);
         if (engine->ui) {
             kk_ui_refresh_appearance(engine->ui);
             kk_ui_set_im_active(engine->ui, 1);
         }
+        if (engine->secure) {
+            scrub_secure_session(engine, ibus);
+        }
         sync_engine_properties(engine, 1);
+        pthread_mutex_unlock(&g_engine_lock);
     }
 }
 
 static void keykey_engine_disable(IBusEngine *ibus) {
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
     if (engine->ready) {
-        KkSnapshot snap;
-        kk_snapshot_init(&snap);
-        kk_linux_commit_composition(&engine->sess, &snap);
-        if (snap.committed_text && snap.committed_text[0]) {
-            ibus_engine_commit_text(ibus, ibus_text_new_from_string(snap.committed_text));
+        pthread_mutex_lock(&g_engine_lock);
+        if (engine->secure) {
+            if (engine->sess.session) {
+                kk_session_note_passthrough_key(engine->sess.session, KK_KEY_ESC, 0);
+                kk_session_clear(engine->sess.session);
+            }
+        } else {
+            KkSnapshot snap;
+            kk_snapshot_init(&snap);
+            kk_linux_commit_composition(&engine->sess, &snap);
+            if (snap.committed_text && snap.committed_text[0]) {
+                ibus_engine_commit_text(ibus, ibus_text_new_from_string(snap.committed_text));
+            }
+            kk_snapshot_free(&snap);
         }
-        kk_snapshot_free(&snap);
+        engine->client_handles_focus_preedit = 0;
+        engine->residue_staged = 0;
+        engine->secure = 0;
         kk_linux_share_input_mode(&engine->sess);
         /* IBus disable flushes learned phrases when the IM deactivates. */
         kk_session_deactivate(engine->sess.session, engine->sess.runtime);
         ibus_engine_hide_preedit_text(ibus);
         ibus_engine_hide_lookup_table(ibus);
         if (engine->ui) {
+            kk_ui_hide_reading_cover(engine->ui);
             kk_ui_set_im_active(engine->ui, 0);
         }
+        pthread_mutex_unlock(&g_engine_lock);
     }
 }
 
 static void keykey_engine_focus_in(IBusEngine *ibus) {
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
     if (engine->ready) {
+        pthread_mutex_lock(&g_engine_lock);
+        engine->secure = ibus_purpose_is_secure(ibus);
         kk_linux_check_config_reload(&engine->sess, 0);
         kk_linux_adopt_shared_input_mode(&engine->sess);
-        kk_session_activate(engine->sess.session, engine->sess.runtime);
+        if (engine->secure) {
+            scrub_secure_session(engine, ibus);
+        } else if (engine->sess.session &&
+            !kk_session_is_composing(engine->sess.session) &&
+            !kk_session_is_candidate_visible(engine->sess.session)) {
+            kk_session_activate(engine->sess.session, engine->sess.runtime);
+        }
         ensure_ui(engine);
         g_active = engine;
         watch_focused_client_window(engine);
@@ -1425,10 +1485,10 @@ static void keykey_engine_focus_in(IBusEngine *ibus) {
         if (engine->ui) {
             kk_ui_refresh_appearance(engine->ui);
             kk_ui_set_im_active(engine->ui, 1);
-            kk_ui_set_focused(engine->ui, client_im_window_onscreen());
+            kk_ui_set_focused(engine->ui, engine->secure ? 0 : client_im_window_onscreen());
         }
         sync_engine_properties(engine, 1);
-        if (engine->sess.session &&
+        if (!engine->secure && engine->sess.session &&
             (kk_session_is_composing(engine->sess.session) ||
              kk_session_is_candidate_visible(engine->sess.session))) {
             KkSnapshot snap;
@@ -1437,6 +1497,7 @@ static void keykey_engine_focus_in(IBusEngine *ibus) {
             apply_snapshot(engine, &snap);
             kk_snapshot_free(&snap);
         }
+        pthread_mutex_unlock(&g_engine_lock);
     }
     IBUS_ENGINE_CLASS(keykey_engine_parent_class)->focus_in(ibus);
 }
@@ -1477,22 +1538,34 @@ static void keykey_engine_focus_out(IBusEngine *ibus) {
     }
     if (engine->ready) {
         int client_handled = engine->client_handles_focus_preedit;
-        KkSnapshot snap;
         pthread_mutex_lock(&g_engine_lock);
-        kk_snapshot_init(&snap);
-        kk_linux_focus_out(&engine->sess, &snap);
-        /* Prefer the early raw-input flush, which still targets the departing
-         * client. CommitText here only when that client never showed preedit
-         * (floating buffer) and the early flush did not already insert residue. */
-        if (!client_handled && snap.committed_text && snap.committed_text[0]) {
-            ibus_engine_commit_text(ibus, ibus_text_new_from_string(snap.committed_text));
+        if (engine->secure) {
+            if (engine->sess.session) {
+                kk_session_note_passthrough_key(engine->sess.session, KK_KEY_ESC, 0);
+                kk_session_clear(engine->sess.session);
+            }
+            if (engine->sess.session && engine->sess.runtime) {
+                kk_session_deactivate(engine->sess.session, engine->sess.runtime);
+            }
+            kk_linux_share_input_mode(&engine->sess);
+        } else {
+            KkSnapshot snap;
+            kk_snapshot_init(&snap);
+            kk_linux_focus_out(&engine->sess, &snap);
+            /* Prefer the early raw-input flush, which still targets the departing
+             * client. CommitText here only when that client never showed preedit
+             * (floating buffer) and the early flush did not already insert residue. */
+            if (!client_handled && snap.committed_text && snap.committed_text[0]) {
+                ibus_engine_commit_text(ibus, ibus_text_new_from_string(snap.committed_text));
+            }
+            kk_snapshot_free(&snap);
         }
         engine->client_handles_focus_preedit = 0;
         engine->residue_staged = 0;
+        engine->secure = 0;
         if (engine->ui) {
             kk_ui_hide_reading_cover(engine->ui);
         }
-        kk_snapshot_free(&snap);
         ibus_engine_hide_preedit_text(ibus);
         ibus_engine_hide_lookup_table(ibus);
         if (engine->ui) {
@@ -1510,18 +1583,29 @@ static void keykey_engine_focus_out(IBusEngine *ibus) {
 static void keykey_engine_reset(IBusEngine *ibus) {
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
     if (engine->ready) {
-        KkSnapshot snap;
-        kk_snapshot_init(&snap);
-        kk_linux_commit_composition(&engine->sess, &snap);
-        if (snap.committed_text && snap.committed_text[0]) {
-            ibus_engine_commit_text(ibus, ibus_text_new_from_string(snap.committed_text));
+        pthread_mutex_lock(&g_engine_lock);
+        if (engine->secure) {
+            if (engine->sess.session) {
+                kk_session_note_passthrough_key(engine->sess.session, KK_KEY_ESC, 0);
+                kk_session_clear(engine->sess.session);
+            }
+        } else {
+            KkSnapshot snap;
+            kk_snapshot_init(&snap);
+            kk_linux_commit_composition(&engine->sess, &snap);
+            if (snap.committed_text && snap.committed_text[0]) {
+                ibus_engine_commit_text(ibus, ibus_text_new_from_string(snap.committed_text));
+            }
+            kk_snapshot_free(&snap);
         }
-        kk_snapshot_free(&snap);
+        engine->client_handles_focus_preedit = 0;
+        engine->residue_staged = 0;
         ibus_engine_hide_preedit_text(ibus);
         ibus_engine_hide_lookup_table(ibus);
         if (engine->ui) {
             kk_ui_hide_transient(engine->ui);
         }
+        pthread_mutex_unlock(&g_engine_lock);
     }
 }
 
@@ -1571,18 +1655,17 @@ static void on_reload_marker(GFileMonitor *monitor, GFile *file, GFile *other,
     (void)event;
     KeyKeyEngine *engine = (KeyKeyEngine *)data;
     if (!engine->ready) return;
+    pthread_mutex_lock(&g_engine_lock);
+    if (kk_linux_any_session_busy()) {
+        engine->reload_deferred = 1;
+        pthread_mutex_unlock(&g_engine_lock);
+        return;
+    }
+    engine->reload_deferred = 0;
     kk_linux_check_config_reload(&engine->sess, 1);
     if (engine->ui) kk_ui_refresh_appearance(engine->ui);
-    if (engine->sess.session &&
-        (kk_session_is_composing(engine->sess.session) ||
-         kk_session_is_candidate_visible(engine->sess.session))) {
-        KkSnapshot snap;
-        kk_snapshot_init(&snap);
-        kk_linux_snapshot(&engine->sess, 1, &snap);
-        apply_snapshot(engine, &snap);
-        kk_snapshot_free(&snap);
-    }
     sync_engine_properties(engine, 0);
+    pthread_mutex_unlock(&g_engine_lock);
 }
 
 static void keykey_engine_init(KeyKeyEngine *engine) {
@@ -1593,6 +1676,7 @@ static void keykey_engine_init(KeyKeyEngine *engine) {
     engine->prop_ui_lang[0] = 0;
     engine->prop_primary_im[0] = 0;
     engine->prop_custom_sig = NULL;
+    engine->reload_deferred = 0;
     if (engine->ready) {
         char path[4200];
         snprintf(path, sizeof(path), "%s/.keykey_reload_gen", engine->sess.user_dir);
@@ -1640,14 +1724,21 @@ static void keykey_engine_set_cursor_location(IBusEngine *ibus, gint x, gint y, 
 static void keykey_engine_set_content_type(IBusEngine *ibus, guint purpose, guint hints) {
     (void)hints;
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
-    engine->secure = (purpose == IBUS_INPUT_PURPOSE_PASSWORD || purpose == IBUS_INPUT_PURPOSE_PIN);
-    if (engine->secure && engine->sess.session) {
-        kk_session_note_passthrough_key(engine->sess.session, KK_KEY_ESC, 0);
+    int next_secure = (purpose == IBUS_INPUT_PURPOSE_PASSWORD || purpose == IBUS_INPUT_PURPOSE_PIN) ? 1 : 0;
+    pthread_mutex_lock(&g_engine_lock);
+    int was_secure = engine->secure;
+    engine->secure = next_secure;
+    if (next_secure) {
+        scrub_secure_session(engine, ibus);
+    } else if (was_secure && engine->ready) {
+        if (engine->sess.session && engine->sess.runtime) {
+            kk_session_activate(engine->sess.session, engine->sess.runtime);
+        }
+        if (engine->ui && g_active == engine) {
+            kk_ui_set_focused(engine->ui, client_im_window_onscreen());
+        }
     }
-    if (engine->secure && engine->ui) {
-        kk_ui_hide_transient(engine->ui);
-        kk_ui_set_focused(engine->ui, 0);
-    }
+    pthread_mutex_unlock(&g_engine_lock);
 }
 
 static void keykey_engine_property_activate(IBusEngine *ibus, const gchar *prop_name, guint prop_state) {

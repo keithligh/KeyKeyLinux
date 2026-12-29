@@ -617,7 +617,7 @@ static void place_near_caret(KkUiHost *ui, GtkWidget *win, int gap) {
         if (x < geo.x + 8) x = geo.x + 8;
         if (y + wh > geo.y + geo.height - 8) y = geo.y + geo.height - wh - 8;
         if (y < geo.y + 8) y = geo.y + 8;
-    } else if (x <= 0 && ui->caret_y <= 0) {
+    } else if (x == 0 && ui->caret_y == 0 && ui->caret_w <= 0 && ui->caret_h <= 0) {
         x = ui->have_last_caret ? ui->last_caret_x : 300;
         y = (ui->have_last_caret ? ui->last_caret_y : 400) + (ui->have_last_caret ? ui->last_caret_h : 18) + gap;
         if (x + ww > geo.x + geo.width - 8) x = geo.x + geo.width - ww - 8;
@@ -1997,14 +1997,15 @@ void kk_ui_set_caret(KkUiHost *ui, int x, int y, int w, int h) {
     ui->caret_y = y;
     ui->caret_w = w;
     ui->caret_h = h;
-    if (x > 0 || y > 0 || w > 0 || h > 0) {
+    int has_rect = (x != 0 || y != 0 || w > 0 || h > 0);
+    if (has_rect) {
         ui->last_caret_x = x;
         ui->last_caret_y = y;
         ui->last_caret_w = w;
         ui->last_caret_h = h;
         ui->have_last_caret = 1;
     }
-    if (ui->focused && (x > 0 || y > 0)) {
+    if (ui->focused && has_rect) {
         int saved_x = ui->caret_x, saved_y = ui->caret_y;
         int saved_w = ui->caret_w, saved_h = ui->caret_h;
         if (ui->buffer && gtk_widget_get_visible(ui->buffer)) {

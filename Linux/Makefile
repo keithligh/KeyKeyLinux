@@ -26,7 +26,7 @@ locales: $(BUILD)
 
 engine: $(ENGINE_LIB)
 
-$(ENGINE_LIB): $(ENGINE)/src/ffi.rs $(ENGINE)/src/engine.rs $(ENGINE)/src/plist.rs $(ENGINE)/src/linux_ffi.rs $(ENGINE)/src/cantonese.rs $(ENGINE)/src/cin.rs $(ENGINE)/src/hkscs.rs $(ENGINE)/src/pinyin.rs $(ENGINE)/src/mandarin.rs $(ENGINE)/src/tc2sc.rs $(ENGINE)/src/user_db.rs $(ENGINE)/src/viterbi.rs $(ENGINE)/src/klm.rs $(ENGINE)/src/lib.rs
+$(ENGINE_LIB): $(ENGINE)/src/atomic_io.rs $(ENGINE)/src/ffi.rs $(ENGINE)/src/engine.rs $(ENGINE)/src/plist.rs $(ENGINE)/src/linux_ffi.rs $(ENGINE)/src/cantonese.rs $(ENGINE)/src/cin.rs $(ENGINE)/src/hkscs.rs $(ENGINE)/src/pinyin.rs $(ENGINE)/src/mandarin.rs $(ENGINE)/src/tc2sc.rs $(ENGINE)/src/user_db.rs $(ENGINE)/src/viterbi.rs $(ENGINE)/src/klm.rs $(ENGINE)/src/lib.rs
 	cargo build --manifest-path $(ENGINE)/Cargo.toml --release --offline
 
 $(BUILD):

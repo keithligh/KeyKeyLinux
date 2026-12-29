@@ -45,6 +45,14 @@ has "committed=你好" "$out" || fail "neihou did not commit 你好: $out"
 out="$("$CLI" --im Generic-Relaxhk-cin --keys "ngo1")"
 has "committed=我" "$out" || fail "RelaxHK ngo1 did not commit 我: $out"
 
+for pref in cheu cheun jeu jeun; do
+  out="$("$CLI" --im Generic-Relaxhk-cin --keys "$pref")"
+  has "visible=1" "$out" || fail "RelaxHK v1.1.1 prefix gap '$pref' hid candidate window: $out"
+  if grep -Fxq -- "candidates=" <<< "$out"; then
+    fail "RelaxHK v1.1.1 prefix gap '$pref' returned empty candidates: $out"
+  fi
+done
+
 out="$("$CLI" --im Generic-cj5-hk-cin --keys "a 1")"
 has "committed=日" "$out" || fail "Cangjie 5 a did not commit 日: $out"
 
@@ -198,6 +206,16 @@ grep -q 'kk_linux_list_reverse_lookups' "$ROOT_DIR/Linux/src/ibus_engine.c" || f
 grep -q 'engine_class->property_activate' "$ROOT_DIR/Linux/src/ibus_engine.c" || fail "IBus engine does not wire property_activate"
 grep -q 'ibus_engine_register_properties' "$ROOT_DIR/Linux/src/ibus_engine.c" || fail "IBus engine does not register top-bar properties"
 grep -q 'ibus_engine_update_property' "$ROOT_DIR/Linux/src/ibus_engine.c" || fail "IBus engine does not emit ibus_engine_update_property for GNOME Shell"
+grep -q 'kk_linux_write_atomic' "$ROOT_DIR/Linux/src/kk_core.c" || fail "kk_core.c missing kk_linux_write_atomic SSOT"
+if grep -En 'fopen\([^,]+,[[:space:]]*"w' \
+  "$ROOT_DIR/Linux/src/kk_core.c" \
+  "$ROOT_DIR/Linux/src/keykey_prefs.c" \
+  "$ROOT_DIR/Linux/src/keykey_setup.c" \
+  "$ROOT_DIR/Linux/src/keykey_ui.c" \
+  "$ROOT_DIR/Linux/src/keykey_pad.c" \
+  "$ROOT_DIR/Linux/src/ibus_engine.c"; then
+  fail "Non-atomic production fopen(..., \"w*\") found in Linux/src (must route through kk_linux_write_atomic)"
+fi
 sync_dir="$(mktemp -d /tmp/keykey-sync-XXXX)"
 sync_err="$(mktemp /tmp/keykey-sync-err-XXXX)"
 if [ -n "${DISPLAY:-}" ]; then
@@ -485,13 +503,18 @@ panel.connect("update-property", on_gnome_update)
 
 ctx = bus.create_input_context("wayland-native-smoke")
 ctx.set_capabilities(IBus.Capabilite.PREEDIT_TEXT | IBus.Capabilite.FOCUS)
+ctx2 = bus.create_input_context("legacy-no-content-type-smoke")
+ctx2.set_capabilities(IBus.Capabilite.PREEDIT_TEXT | IBus.Capabilite.FOCUS)
 bus.set_global_engine("keykey")
 ctx.set_engine("keykey")
+ctx2.set_engine("keykey")
 loop = GLib.MainLoop()
 committed = []
 cand_geom = []
 bar_states = {}
+pw_states = {}
 ctx.connect("commit-text", lambda c, t: committed.append(t.get_text()))
+ctx2.connect("commit-text", lambda c, t: committed.append(t.get_text()))
 
 def bar_is_viewable():
     p = subprocess.run(["xwininfo", "-display", xdisp, "-name", "KeyKey"],
@@ -549,7 +572,70 @@ def step4():
 
 def step5():
     ctx.focus_in()
-    GLib.timeout_add(250, step6)
+    GLib.timeout_add(250, step5b)
+    return False
+
+def step5b():
+    # Single-context Chromium-style password switch mid-composition:
+    # compose 'm', enter PASSWORD purpose (must scrub without committing),
+    # verify keystroke passes through unhandled, then return to FREE_FORM without focus_in.
+    ctx.process_key_event(ord("m"), 0, 0)
+    ctx.set_content_type(IBus.InputPurpose.PASSWORD, IBus.InputHints.NONE)
+    GLib.timeout_add(150, step5c)
+    return False
+
+def step5c():
+    pw_states["pw_key_handled"] = bool(ctx.process_key_event(ord("s"), 0, 0))
+    pw_states["committed_during_pw"] = list(committed)
+    ctx.set_content_type(IBus.InputPurpose.FREE_FORM, IBus.InputHints.NONE)
+    GLib.timeout_add(150, step5d)
+    return False
+
+def step5d():
+    for ch in "mgoi ":
+        ctx.process_key_event(ord(ch), 0, 0)
+    GLib.timeout_add(200, step5e)
+    return False
+
+def step5e():
+    # Same-context password re-focus: enter PASSWORD on ctx, focus_out, then focus_in
+    # on the SAME ctx (IBus 1.5.29 suppresses duplicate SetContentType signals); verify
+    # ibus_engine_get_content_type keeps engine->secure active and keystroke passes through.
+    ctx.set_content_type(IBus.InputPurpose.PASSWORD, IBus.InputHints.NONE)
+    ctx.focus_out()
+    GLib.timeout_add(200, step5e2)
+    return False
+
+def step5e2():
+    ctx.focus_in()
+    GLib.timeout_add(200, step5e3)
+    return False
+
+def step5e3():
+    pw_states["same_ctx_refocus_handled"] = bool(ctx.process_key_event(ord("k"), 0, 0))
+    # Cross-client password departure: focus_out from PASSWORD ctx, then focus_in
+    # on a second context (ctx2) that never called set_content_type; verify engine->secure
+    # clears and Chinese input works immediately on ctx2.
+    ctx.focus_out()
+    GLib.timeout_add(200, step5f)
+    return False
+
+def step5f():
+    ctx2.focus_in()
+    GLib.timeout_add(200, step5g)
+    return False
+
+def step5g():
+    for ch in "hai ":
+        ctx2.process_key_event(ord(ch), 0, 0)
+    GLib.timeout_add(200, step5h)
+    return False
+
+def step5h():
+    ctx2.focus_out()
+    ctx.set_content_type(IBus.InputPurpose.FREE_FORM, IBus.InputHints.NONE)
+    ctx.focus_in()
+    GLib.timeout_add(200, step6)
     return False
 
 def step6():
@@ -670,7 +756,10 @@ assert gprops["KeyKey.IM.SmartCantonese"]["state"] == int(IBus.PropState.UNCHECK
 assert gprops["KeyKey.Menu.ReverseLookup"]["sub"]["KeyKey.Rev.ReverseLookup-Cantonese-Jyutping"]["state"] == int(IBus.PropState.CHECKED), f"GNOME reverse-lookup sub-prop not updated via update-property: {gprops}"
 assert gprops["KeyKey.Menu.ReverseLookup"]["sub"]["KeyKey.Rev.Off"]["state"] == int(IBus.PropState.UNCHECKED), f"GNOME reverse-lookup Off sub-prop not unchecked via update-property: {gprops}"
 
-assert committed == ["唔該", "你好", "日"], f"Unexpected commits: {committed}"
+assert pw_states.get("pw_key_handled") is False, f"Keystroke in PASSWORD purpose was unexpectedly handled: {pw_states}"
+assert pw_states.get("same_ctx_refocus_handled") is False, f"Same-context PASSWORD focus_out->focus_in lost secure state: {pw_states}"
+assert pw_states.get("committed_during_pw") == ["唔該", "你好"], f"Entering PASSWORD purpose leaked preedit commit: {pw_states}"
+assert committed == ["唔該", "你好", "唔該", "係", "日"], f"Unexpected commits: {committed}"
 m = None
 for g in cand_geom:
     m = re.search(r"\+(\d+)\+(\d+)", g)

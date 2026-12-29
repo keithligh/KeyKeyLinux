@@ -5,6 +5,7 @@
 //! `libsqlite3` / ICU / iconv) and zero-copy memory-mapped lexicons
 //! (`KeyKeyLexicon.klm`).
 
+pub mod atomic_io;
 pub mod cantonese;
 pub mod cin;
 pub mod engine;

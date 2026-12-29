@@ -4,7 +4,9 @@
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <iconv.h>
+#include <pthread.h>
 #include <strings.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -65,6 +67,206 @@ enum {
 };
 
 static int g_keycode_evdev = -1;
+static uint64_t g_atomic_tmp_seq = 0;
+static uint64_t g_reload_gen_seq = 0;
+static pthread_mutex_t g_sessions_lock = PTHREAD_MUTEX_INITIALIZER;
+static KkLinuxSession **g_sessions = NULL;
+static size_t g_sessions_count = 0;
+static size_t g_sessions_cap = 0;
+
+static void register_session(KkLinuxSession *sess) {
+    if (!sess) return;
+    pthread_mutex_lock(&g_sessions_lock);
+    for (size_t i = 0; i < g_sessions_count; i++) {
+        if (g_sessions[i] == sess) {
+            pthread_mutex_unlock(&g_sessions_lock);
+            return;
+        }
+    }
+    if (g_sessions_count >= g_sessions_cap) {
+        size_t next = g_sessions_cap ? g_sessions_cap * 2 : 8;
+        KkLinuxSession **grown = (KkLinuxSession **)realloc(g_sessions, next * sizeof(KkLinuxSession *));
+        if (grown) {
+            g_sessions = grown;
+            g_sessions_cap = next;
+        }
+    }
+    if (g_sessions_count < g_sessions_cap) {
+        g_sessions[g_sessions_count++] = sess;
+    }
+    pthread_mutex_unlock(&g_sessions_lock);
+}
+
+static void unregister_session(KkLinuxSession *sess) {
+    if (!sess) return;
+    pthread_mutex_lock(&g_sessions_lock);
+    for (size_t i = 0; i < g_sessions_count; i++) {
+        if (g_sessions[i] == sess) {
+            g_sessions[i] = g_sessions[g_sessions_count - 1];
+            g_sessions_count--;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_sessions_lock);
+}
+
+int kk_linux_any_session_busy(void) {
+    int busy = 0;
+    pthread_mutex_lock(&g_sessions_lock);
+    for (size_t i = 0; i < g_sessions_count; i++) {
+        KkLinuxSession *s = g_sessions[i];
+        if (s && s->session &&
+            (kk_session_is_composing(s->session) != 0 ||
+             kk_session_is_candidate_visible(s->session) != 0)) {
+            busy = 1;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_sessions_lock);
+    return busy;
+}
+
+static int mkdir_p(const char *path);
+
+int kk_linux_sync_parent_dir(const char *target_path) {
+    char dir_buf[4096];
+    const char *dir = ".";
+    if (!target_path || !target_path[0]) {
+        errno = EINVAL;
+        return -1;
+    }
+    const char *slash = strrchr(target_path, '/');
+    if (slash) {
+        if (slash == target_path) {
+            dir = "/";
+        } else {
+            size_t dlen = (size_t)(slash - target_path);
+            if (dlen >= sizeof(dir_buf)) {
+                errno = ENAMETOOLONG;
+                return -1;
+            }
+            memcpy(dir_buf, target_path, dlen);
+            dir_buf[dlen] = '\0';
+            dir = dir_buf;
+        }
+    }
+    int dfd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dfd < 0) {
+        return -1;
+    }
+    int rc = 0;
+    while (fsync(dfd) != 0) {
+        if (errno == EINTR) continue;
+        rc = -1;
+        break;
+    }
+    close(dfd);
+    return rc;
+}
+
+int kk_linux_write_atomic(const char *target_path, const void *bytes, size_t len, int require_non_empty) {
+    if (!target_path || !target_path[0]) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (require_non_empty && (!bytes || len == 0)) {
+        errno = EINVAL;
+        return -1;
+    }
+    struct stat st;
+    int had_existing = (stat(target_path, &st) == 0);
+    if (had_existing && S_ISDIR(st.st_mode)) {
+        errno = EISDIR;
+        return -1;
+    }
+    mode_t existing_mode = had_existing ? (st.st_mode & 0777) : 0600;
+
+    char parent[4096];
+    const char *dir_prefix = ".";
+    const char *slash = strrchr(target_path, '/');
+    if (slash) {
+        if (slash == target_path) {
+            dir_prefix = "";
+        } else {
+            size_t plen = (size_t)(slash - target_path);
+            if (plen >= sizeof(parent)) {
+                errno = ENAMETOOLONG;
+                return -1;
+            }
+            memcpy(parent, target_path, plen);
+            parent[plen] = '\0';
+            if (mkdir_p(parent) != 0) {
+                return -1;
+            }
+            dir_prefix = parent;
+        }
+    }
+
+    char tmp_path[4400];
+    int fd = -1;
+    for (int attempt = 0; attempt < 16; attempt++) {
+        uint64_t seq = __atomic_add_fetch(&g_atomic_tmp_seq, 1, __ATOMIC_RELAXED);
+        int n = snprintf(tmp_path, sizeof(tmp_path), "%s/.kk.%d.%llu.tmp",
+                         dir_prefix, (int)getpid(), (unsigned long long)seq);
+        if (n <= 0 || (size_t)n >= sizeof(tmp_path)) {
+            errno = ENAMETOOLONG;
+            return -1;
+        }
+        fd = open(tmp_path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (fd >= 0) break;
+        if (errno != EEXIST) return -1;
+    }
+    if (fd < 0) {
+        return -1;
+    }
+
+    const unsigned char *p = (const unsigned char *)bytes;
+    size_t off = 0;
+    int ok = 1;
+    while (off < len) {
+        ssize_t w = write(fd, p + off, len - off);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            ok = 0;
+            break;
+        }
+        if (w == 0) {
+            errno = EIO;
+            ok = 0;
+            break;
+        }
+        off += (size_t)w;
+    }
+    if (ok && had_existing && existing_mode != 0600) {
+        if (fchmod(fd, existing_mode) != 0) {
+            ok = 0;
+        }
+    }
+    while (ok && fsync(fd) != 0) {
+        if (errno == EINTR) continue;
+        ok = 0;
+        break;
+    }
+    if (close(fd) != 0) {
+        ok = 0;
+    }
+    if (!ok) {
+        int saved = errno;
+        unlink(tmp_path);
+        errno = saved;
+        return -1;
+    }
+    if (rename(tmp_path, target_path) != 0) {
+        int saved = errno;
+        unlink(tmp_path);
+        errno = saved;
+        return -1;
+    }
+    if (kk_linux_sync_parent_dir(target_path) != 0) {
+        return -1;
+    }
+    return 0;
+}
 
 static int mkdir_p(const char *path) {
     char tmp[4096];
@@ -425,6 +627,7 @@ int kk_linux_session_open(KkLinuxSession *sess, const char *data_dir, const char
         sess->alphanumeric = 1;
     }
     kk_linux_adopt_shared_input_mode(sess);
+    register_session(sess);
     return 0;
 }
 
@@ -432,6 +635,7 @@ void kk_linux_session_close(KkLinuxSession *sess) {
     if (!sess) {
         return;
     }
+    unregister_session(sess);
     if (sess->session && sess->runtime) {
         kk_session_deactivate(sess->session, sess->runtime);
     }
@@ -770,7 +974,14 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
 
     if (sess->alphanumeric && !composing) {
         uint32_t typed = keyval;
-        if (keycode && !keyval_is_usable_ascii(keyval)) {
+        uint32_t kp_mod = 0;
+        if (keyval >= XK_KP_0 && keyval <= XK_KP_9) {
+            typed = (uint32_t)('0' + (keyval - XK_KP_0));
+            kp_mod = KK_MOD_NUMLOCK;
+        } else if (keyval == XK_KP_DECIMAL) {
+            typed = '.';
+            kp_mod = KK_MOD_NUMLOCK;
+        } else if (keycode && !keyval_is_usable_ascii(keyval)) {
             uint32_t ansi = hardware_ansi(keycode, shift);
             if (ansi) typed = ansi;
         }
@@ -806,9 +1017,9 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
             return;
         }
         if (!ctrl && !alt && !shift && typed >= '0' && typed <= '9') {
-            kk_session_note_passthrough_key(sess->session, typed, 0);
+            kk_session_note_passthrough_key(sess->session, typed, kp_mod);
         } else if (!ctrl && !alt && (typed == '.' || typed == ',' || typed == ':')) {
-            kk_session_note_passthrough_key(sess->session, typed, ov_mods(state, appearance.caps_lock_alphanumeric));
+            kk_session_note_passthrough_key(sess->session, typed, ov_mods(state, appearance.caps_lock_alphanumeric) | kp_mod);
         } else {
             kk_session_note_passthrough_key(sess->session, KK_KEY_ESC, 0);
         }
@@ -1079,6 +1290,7 @@ static void flush_residue_and_clear(KkLinuxSession *sess, KkSnapshot *out) {
         free(residue);
     }
     kk_session_clear(sess->session);
+    if (out) out->state_changed = 1;
 }
 
 static void flush_shift_toggle_and_clear(KkLinuxSession *sess, KkSnapshot *out, const KkAppearance *appearance) {
@@ -2115,14 +2327,11 @@ int kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_
     mkdir_p(dest_dir);
     char dest[4400];
     snprintf(dest, sizeof(dest), "%s/%s", dest_dir, base);
-    FILE *out = fopen(dest, "wb");
-    if (!out) {
+    if (kk_linux_write_atomic(dest, decoded, strlen(decoded), 1) != 0) {
         free(decoded);
         snprintf(err, err_len, "Unable to write imported .cin table.");
         return -1;
     }
-    fputs(decoded, out);
-    fclose(out);
 
     char module_id[280];
     snprintf(module_id, sizeof(module_id), "Generic-");
@@ -2193,6 +2402,7 @@ int kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err,
         snprintf(err, err_len, pick_ui_lang(appearance.ui_language, "無法移除 %s", "无法移除 %s", "Unable to remove %s"), path);
         return -1;
     }
+    (void)kk_linux_sync_parent_dir(path);
     kk_runtime_check_reload(sess->runtime, 1, 1);
     kk_linux_signal_config_reload(sess->user_dir);
     return 0;
@@ -2290,17 +2500,26 @@ static void reload_marker_path(const char *user_dir, char *out, size_t out_len) 
 void kk_linux_signal_config_reload(const char *user_dir) {
     if (!user_dir || !user_dir[0]) return;
     char path[4200];
+    char token[128];
     reload_marker_path(user_dir, path, sizeof(path));
-    FILE *f = fopen(path, "w");
-    if (!f) return;
     struct timeval tv;
     gettimeofday(&tv, NULL);
-    fprintf(f, "%ld:%ld:%d\n", (long)tv.tv_sec, (long)tv.tv_usec, (int)getpid());
-    fclose(f);
+    uint64_t seq = __atomic_add_fetch(&g_reload_gen_seq, 1, __ATOMIC_RELAXED);
+    int n = snprintf(token, sizeof(token), "%ld:%ld:%d:%llu\n",
+                     (long)tv.tv_sec, (long)tv.tv_usec, (int)getpid(),
+                     (unsigned long long)seq);
+    if (n > 0 && (size_t)n < sizeof(token)) {
+        (void)kk_linux_write_atomic(path, token, (size_t)n, 1);
+    }
 }
 
 int kk_linux_check_config_reload(KkLinuxSession *sess, int now) {
     if (!sess || !sess->runtime) return 0;
+    /* Match KeyKeyWin checkAndReloadConfigIfNeeded(false): never swap shared
+     * module_plists/user_cins while any tracked session is composing or showing
+     * candidates, and leave sess->reload_gen unconsumed so the deferred signal
+     * fires as soon as all tracked sessions become idle. */
+    if (kk_linux_any_session_busy()) return 0;
     char path[4200];
     char token[160] = {0};
     reload_marker_path(sess->user_dir, path, sizeof(path));

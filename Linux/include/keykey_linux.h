@@ -112,6 +112,9 @@ char *kk_bytes_to_cstr(KkBytes bytes);
 
 int  kk_resolve_data_dir(char *out, size_t out_len);
 int  kk_resolve_user_dir(char *out, size_t out_len);
+int  kk_linux_sync_parent_dir(const char *target_path);
+int  kk_linux_write_atomic(const char *target_path, const void *bytes, size_t len, int require_non_empty);
+int  kk_linux_any_session_busy(void);
 
 int  kk_linux_session_open(KkLinuxSession *sess, const char *data_dir, const char *user_dir);
 void kk_linux_session_close(KkLinuxSession *sess);

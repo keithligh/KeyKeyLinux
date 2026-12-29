@@ -1,6 +1,7 @@
 /* Headless KeyKey CLI for Ubuntu smoke tests and scripting. */
 #include "keykey_linux.h"
 
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1565,6 +1566,240 @@ int main(int argc, char **argv) {
             unlink(a_path);
             rmdir(rev_dir);
             rmdir(dt_dir);
+        }
+        /* v1.1.1 OVIMGeneric RelaxHK prefix-gap continuity & dead-key beep preservation */
+        {
+            KkPlist *en_off = kk_linux_plist_open(&sess, NULL);
+            kk_linux_plist_set_bool(en_off, "EnableEnglishTranslation", 0);
+            kk_linux_plist_write(en_off);
+            kk_linux_plist_close(en_off);
+            kk_linux_reload(&sess);
+            kk_linux_set_primary_im(&sess, "Generic-Relaxhk-cin");
+            kk_session_clear(sess.session);
+            kk_session_activate(sess.session, sess.runtime);
+            sess.alphanumeric = 0;
+            sess.full_width = 0;
+            const char *cheung = "cheung";
+            for (size_t i = 0; cheung[i]; i++) {
+                kk_linux_handle_key(&sess, (uint32_t)(unsigned char)cheung[i], 0, 0, &snap);
+                if (i >= 1 && (!snap.candidate_visible || snap.candidate_count == 0)) {
+                    fprintf(stderr, "parity-selftest: RelaxHK cheung prefix-gap closed at '%c' (idx=%zu)\n",
+                            cheung[i], i);
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+            }
+            kk_linux_handle_key(&sess, '1', 0, 0, &snap);
+            if (!snap.committed_text || !snap.committed_text[0]) {
+                fprintf(stderr, "parity-selftest: RelaxHK cheung+1 did not commit\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            const char *jeung = "jeung";
+            for (size_t i = 0; jeung[i]; i++) {
+                kk_linux_handle_key(&sess, (uint32_t)(unsigned char)jeung[i], 0, 0, &snap);
+                if (i >= 1 && (!snap.candidate_visible || snap.candidate_count == 0)) {
+                    fprintf(stderr, "parity-selftest: RelaxHK jeung prefix-gap closed at '%c' (idx=%zu)\n",
+                            jeung[i], i);
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+            }
+            kk_session_clear(sess.session);
+            const char *dead_keys = "iqrvz";
+            for (size_t i = 0; dead_keys[i]; i++) {
+                kk_linux_handle_key(&sess, (uint32_t)(unsigned char)dead_keys[i], 0, 0, &snap);
+                if (!snap.handled || !snap.beep || kk_session_is_composing(sess.session) ||
+                    (snap.composing_text && snap.composing_text[0])) {
+                    fprintf(stderr, "parity-selftest: RelaxHK idle dead key '%c' did not beep in place\n",
+                            dead_keys[i]);
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+            }
+            const char *ngo = "ngo";
+            for (size_t i = 0; ngo[i]; i++) {
+                kk_linux_handle_key(&sess, (uint32_t)(unsigned char)ngo[i], 0, 0, &snap);
+            }
+            kk_linux_handle_key(&sess, 'q', 0, 0, &snap);
+            if (!snap.handled || !snap.beep || !snap.candidate_visible || snap.candidate_count == 0 ||
+                !snap.composing_text || strcmp(snap.composing_text, "ngo") != 0) {
+                fprintf(stderr, "parity-selftest: RelaxHK ngo+q did not preserve candidate window (beep=%d vis=%d comp=%s)\n",
+                        snap.beep, snap.candidate_visible, snap.composing_text ? snap.composing_text : "");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_session_clear(sess.session);
+        }
+        /* v1.1.1 BlendedMixed TC2SC commit/repeat + post-digit reset + Numpad alphanumeric digit tracking */
+        {
+            kk_linux_set_primary_im(&sess, "BlendedMixed");
+            kk_session_clear(sess.session);
+            kk_session_activate(sess.session, sess.runtime);
+            if (!kk_linux_is_sc(&sess)) kk_linux_toggle_sc(&sess);
+            kk_linux_commit_text(&sess, "\xE6\xA8\x93", &snap); /* 樓 -> 楼 */
+            if (!snap.committed_text || strcmp(snap.committed_text, "\xE6\xA5\xBC") != 0) {
+                fprintf(stderr, "parity-selftest: BlendedMixed TC2SC commit_text(樓) got %s\n",
+                        snap.committed_text ? snap.committed_text : "");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_handle_key(&sess, ' ', 0, 0, &snap);
+            kk_linux_repeat_last(&sess, &snap);
+            if (!snap.committed_text || strcmp(snap.committed_text, "\xE6\xA5\xBC") != 0) {
+                fprintf(stderr, "parity-selftest: BlendedMixed repeat_last after passthrough Space did not keep 楼\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            if (kk_linux_is_sc(&sess)) kk_linux_toggle_sc(&sess);
+            kk_linux_handle_key(&sess, '5', 0, 0, &snap);
+            kk_linux_commit_text(&sess, "\xEF\xBC\x8C", &snap);
+            kk_linux_handle_key(&sess, '.', 0, 0, &snap);
+            if (!snap.handled || !snap.committed_text || strcmp(snap.committed_text, "\xE3\x80\x82") != 0) {
+                fprintf(stderr, "parity-selftest: commit_text did not reset post-digit '.' to full-width 。\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_handle_key(&sess, '5', 0, 0, &snap);
+            kk_linux_repeat_last(&sess, &snap);
+            kk_linux_handle_key(&sess, '.', 0, 0, &snap);
+            if (!snap.handled || !snap.committed_text || strcmp(snap.committed_text, "\xE3\x80\x82") != 0) {
+                fprintf(stderr, "parity-selftest: repeat_last did not reset post-digit '.' to full-width 。\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            /* Alphanumeric Numpad digit (XK_KP_5 = 0xffb5) passthrough tracking */
+            sess.alphanumeric = 1;
+            kk_linux_handle_key(&sess, 0xffb5, 0, 0, &snap);
+            sess.alphanumeric = 0;
+            kk_linux_handle_key(&sess, '.', 0, 0, &snap);
+            if (snap.handled) {
+                fprintf(stderr, "parity-selftest: post-alphanumeric Numpad digit '.' should pass through half-width\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_session_clear(sess.session);
+        }
+        /* v1.1.1 sibling-session reload deferral & kk_linux_write_atomic SSOT test */
+        {
+            char defer_dir[64] = "/tmp/keykey-v111-defer-XXXXXX";
+            if (!mkdtemp(defer_dir)) {
+                fprintf(stderr, "parity-selftest: mkdtemp for v111 defer failed\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            char atomic_target[256];
+            snprintf(atomic_target, sizeof(atomic_target), "%s/atomic-sample.txt", defer_dir);
+            if (kk_linux_write_atomic(atomic_target, "", 0, 1) == 0) {
+                fprintf(stderr, "parity-selftest: kk_linux_write_atomic accepted empty payload with require_non_empty=1\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            if (kk_linux_write_atomic(atomic_target, "first", 5, 1) != 0 ||
+                kk_linux_write_atomic(atomic_target, "second", 6, 1) != 0) {
+                fprintf(stderr, "parity-selftest: kk_linux_write_atomic roundtrip failed\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            DIR *ad = opendir(defer_dir);
+            if (ad) {
+                struct dirent *ent;
+                while ((ent = readdir(ad)) != NULL) {
+                    if (strstr(ent->d_name, ".tmp")) {
+                        fprintf(stderr, "parity-selftest: leftover atomic temp file %s\n", ent->d_name);
+                        closedir(ad);
+                        kk_snapshot_free(&snap);
+                        kk_linux_session_close(&sess);
+                        return 1;
+                    }
+                }
+                closedir(ad);
+            }
+            unlink(atomic_target);
+
+            KkLinuxSession sa, sb;
+            if (kk_linux_session_open(&sa, sess.data_dir, defer_dir) != 0 ||
+                kk_linux_session_open(&sb, sess.data_dir, defer_dir) != 0) {
+                fprintf(stderr, "parity-selftest: could not open sibling deferral sessions\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_set_primary_im(&sa, "Generic-Relaxhk-cin");
+            kk_session_clear(sa.session);
+            kk_session_activate(sa.session, sa.runtime);
+            const char *cheu = "cheu";
+            for (size_t i = 0; cheu[i]; i++) {
+                kk_linux_handle_key(&sa, (uint32_t)(unsigned char)cheu[i], 0, 0, &snap);
+            }
+            if (!kk_linux_any_session_busy() || !snap.candidate_visible) {
+                fprintf(stderr, "parity-selftest: sibling session A not busy after cheu\n");
+                kk_linux_session_close(&sb);
+                kk_linux_session_close(&sa);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            KkPlist *dp = kk_linux_plist_open(&sb, NULL);
+            kk_linux_plist_set_bool(dp, "ShouldUseFloatingInputBuffer", 1);
+            kk_linux_plist_write(dp);
+            kk_linux_plist_close(dp);
+            kk_linux_signal_config_reload(defer_dir);
+            kk_linux_check_config_reload(&sb, 0);
+            kk_session_activate(sb.session, sb.runtime);
+            KkAppearance b_app;
+            kk_linux_get_appearance(&sb, &b_app);
+            if (b_app.use_floating_input_buffer) {
+                fprintf(stderr, "parity-selftest: sibling session B reloaded mid-composition while A was busy\n");
+                kk_linux_session_close(&sb);
+                kk_linux_session_close(&sa);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_snapshot(&sa, 0, &snap);
+            if (!snap.candidate_visible || strcmp(snap.composing_text, "cheu") != 0) {
+                fprintf(stderr, "parity-selftest: sibling session A lost composition during B focus-in\n");
+                kk_linux_session_close(&sb);
+                kk_linux_session_close(&sa);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_session_clear(sa.session);
+            if (kk_linux_any_session_busy()) {
+                fprintf(stderr, "parity-selftest: session still reported busy after clear\n");
+                kk_linux_session_close(&sb);
+                kk_linux_session_close(&sa);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_check_config_reload(&sb, 0);
+            kk_linux_get_appearance(&sb, &b_app);
+            if (!b_app.use_floating_input_buffer) {
+                fprintf(stderr, "parity-selftest: deferred reload did not apply once sibling session A cleared\n");
+                kk_linux_session_close(&sb);
+                kk_linux_session_close(&sa);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_session_close(&sb);
+            kk_linux_session_close(&sa);
         }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
