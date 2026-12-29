@@ -1,15 +1,14 @@
-/* Linux text helpers for KeyKey: ICU NFC + iconv CP950 / Big5-HKSCS.
- * Zero extra Cargo crates; links Ubuntu inbox libicu and glibc iconv.
+/* Linux text helpers for KeyKey: GLib NFC + glibc iconv CP950 / Big5-HKSCS.
+ * Zero extra Cargo crates; links system libglib-2.0 (stable SONAME across
+ * Ubuntu and Fedora releases) and glibc iconv.
  */
 
 #include <errno.h>
+#include <glib.h>
 #include <iconv.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unicode/unorm2.h>
-#include <unicode/ustring.h>
-#include <unicode/utypes.h>
 
 static int iconv_convert(const char *tocode, const char *fromcode,
                          const char *inbuf_src, size_t inleft_src,
@@ -79,75 +78,87 @@ int kk_linux_normalize_nfc(const char *utf8, size_t utf8_len, char **out_utf8, s
         return 0;
     }
 
-    UErrorCode status = U_ZERO_ERROR;
-    int32_t u16_cap = (int32_t)utf8_len + 8;
-    UChar *u16 = (UChar *)malloc((size_t)u16_cap * sizeof(UChar));
-    if (!u16) {
-        return -1;
-    }
-    int32_t u16_len = 0;
-    u_strFromUTF8(u16, u16_cap, &u16_len, utf8, (int32_t)utf8_len, &status);
-    if (status == U_BUFFER_OVERFLOW_ERROR) {
-        free(u16);
-        status = U_ZERO_ERROR;
-        u16_cap = u16_len + 8;
-        u16 = (UChar *)malloc((size_t)u16_cap * sizeof(UChar));
-        if (!u16) {
+    if (memchr(utf8, '\0', utf8_len) == NULL) {
+        if (!g_utf8_validate(utf8, (gssize)utf8_len, NULL)) {
             return -1;
         }
-        u_strFromUTF8(u16, u16_cap, &u16_len, utf8, (int32_t)utf8_len, &status);
+        gchar *norm = g_utf8_normalize(utf8, (gssize)utf8_len, G_NORMALIZE_NFC);
+        if (!norm) {
+            return -1;
+        }
+        size_t nlen = strlen(norm);
+        char *owned = (char *)malloc(nlen + 1);
+        if (!owned) {
+            g_free(norm);
+            return -1;
+        }
+        memcpy(owned, norm, nlen + 1);
+        g_free(norm);
+        *out_utf8 = owned;
+        *out_len = nlen;
+        return 0;
     }
-    if (U_FAILURE(status)) {
-        free(u16);
+
+    /* Handle interior NUL bytes losslessly by normalizing each NUL-delimited slice. */
+    size_t cap = utf8_len + 16;
+    size_t used = 0;
+    char *owned = (char *)malloc(cap);
+    if (!owned) {
         return -1;
     }
 
-    const UNormalizer2 *nfc = unorm2_getNFCInstance(&status);
-    if (U_FAILURE(status) || !nfc) {
-        free(u16);
-        return -1;
+    size_t pos = 0;
+    while (pos < utf8_len) {
+        const char *nul = (const char *)memchr(utf8 + pos, '\0', utf8_len - pos);
+        size_t seg_len = nul ? (size_t)(nul - (utf8 + pos)) : (utf8_len - pos);
+        if (seg_len > 0) {
+            if (!g_utf8_validate(utf8 + pos, (gssize)seg_len, NULL)) {
+                free(owned);
+                return -1;
+            }
+            gchar *norm = g_utf8_normalize(utf8 + pos, (gssize)seg_len, G_NORMALIZE_NFC);
+            if (!norm) {
+                free(owned);
+                return -1;
+            }
+            size_t nlen = strlen(norm);
+            size_t need = used + nlen + (nul ? 1 : 0) + 1;
+            if (need > cap) {
+                size_t next_cap = cap * 2 + need;
+                char *grown = (char *)realloc(owned, next_cap);
+                if (!grown) {
+                    g_free(norm);
+                    free(owned);
+                    return -1;
+                }
+                owned = grown;
+                cap = next_cap;
+            }
+            memcpy(owned + used, norm, nlen);
+            used += nlen;
+            g_free(norm);
+        }
+        if (nul) {
+            if (used + 2 > cap) {
+                size_t next_cap = cap * 2 + 16;
+                char *grown = (char *)realloc(owned, next_cap);
+                if (!grown) {
+                    free(owned);
+                    return -1;
+                }
+                owned = grown;
+                cap = next_cap;
+            }
+            owned[used++] = '\0';
+            pos += seg_len + 1;
+        } else {
+            pos += seg_len;
+        }
     }
 
-    status = U_ZERO_ERROR;
-    int32_t nfc_len = unorm2_normalize(nfc, u16, u16_len, NULL, 0, &status);
-    if (status != U_BUFFER_OVERFLOW_ERROR && U_FAILURE(status)) {
-        free(u16);
-        return -1;
-    }
-    status = U_ZERO_ERROR;
-    UChar *nfc_buf = (UChar *)malloc((size_t)(nfc_len + 8) * sizeof(UChar));
-    if (!nfc_buf) {
-        free(u16);
-        return -1;
-    }
-    nfc_len = unorm2_normalize(nfc, u16, u16_len, nfc_buf, nfc_len + 8, &status);
-    free(u16);
-    if (U_FAILURE(status)) {
-        free(nfc_buf);
-        return -1;
-    }
-
-    status = U_ZERO_ERROR;
-    int32_t utf8_out_len = 0;
-    u_strToUTF8(NULL, 0, &utf8_out_len, nfc_buf, nfc_len, &status);
-    if (status != U_BUFFER_OVERFLOW_ERROR && U_FAILURE(status)) {
-        free(nfc_buf);
-        return -1;
-    }
-    status = U_ZERO_ERROR;
-    char *utf8_out = (char *)malloc((size_t)utf8_out_len + 1);
-    if (!utf8_out) {
-        free(nfc_buf);
-        return -1;
-    }
-    u_strToUTF8(utf8_out, utf8_out_len + 1, &utf8_out_len, nfc_buf, nfc_len, &status);
-    free(nfc_buf);
-    if (U_FAILURE(status)) {
-        free(utf8_out);
-        return -1;
-    }
-    *out_utf8 = utf8_out;
-    *out_len = (size_t)utf8_out_len;
+    owned[used] = '\0';
+    *out_utf8 = owned;
+    *out_len = used;
     return 0;
 }
 

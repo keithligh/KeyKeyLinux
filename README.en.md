@@ -25,9 +25,9 @@
   </p>
 
   <p>
-    <a href="https://github.com/keithligh/KeyKeyLinux/releases/latest"><img src="docs/assets/badge-release.svg" alt="Release v1.1.1" height="24" /></a>
+    <a href="https://github.com/keithligh/KeyKeyLinux/releases/latest"><img src="docs/assets/badge-release.svg" alt="Release v1.1.2" height="24" /></a>
     <a href="https://github.com/keithligh/KeyKeyLinux"><img src="docs/assets/badge-star-en.svg" alt="GitHub: Star This Project" height="24" /></a>
-    <a href="#download-and-install"><img src="docs/assets/badge-platform.svg" alt="Ubuntu 24.04+: amd64 and arm64 (.deb)" height="24" /></a>
+    <a href="#download-and-install"><img src="docs/assets/badge-platform.svg" alt="Linux (.deb and .rpm): Ubuntu 24.04+ and Fedora Workstation 41+" height="24" /></a>
     <a href="#input-methods-and-everyday-shortcuts"><img src="docs/assets/badge-hk.svg" alt="Input Methods: Cantonese, Mixed, Quick, Cangjie, 5-Stroke, Hanyu Pinyin, Phonetic, .cin" height="24" /></a>
     <a href="#under-the-hood-systems-architecture"><img src="docs/assets/badge-rust.svg" alt="Core Engine: Pure Rust, 0 Crates" height="24" /></a>
     <a href="#privacy-and-clean-room-mit-licensing"><img src="docs/assets/badge-privacy.svg" alt="Privacy: Offline IME, 0 Telemetry" height="24" /></a>
@@ -62,7 +62,7 @@
 
 It is also built to **preserve the living art of 「我手寫我口」 (*writing directly as we speak*)** for Cantonese speakers. Expressing everyday spoken Cantonese naturally (`唔該晒`, `喺邊度`, `屋企`, `傾偈`) is a cherished part of Hong Kong and Cantonese culture. While remaining a complete Traditional Chinese IME suite (Mixed, Quick, Cangjie, 5-Stroke, Hanyu Pinyin, Phonetic, and custom `.cin`), KeyKey for Ubuntu puts natural continuous Cantonese first so Cantonese speakers can write in their own voice effortlessly on the Linux desktop.
 
-**Built clean-room from the ground up, not a fork, for the next 20+ years.** KeyKey for Ubuntu shares the zero-dependency pure-Rust linguistic engine (`EngineRust/`) and `"KKLM2026"` zero-copy memory-mapped lexicon with `KeyKeyWin` and `KeyKeyMac`, paired with Ubuntu's native **IBus (`libibus-1.0`)**, **GTK 3 + Cairo/Pango** non-activating popup overlays, GNOME Top-Bar `IBusPropList` radio/toggle integration, a 9-tab GTK 3 Preferences app (`keykey-preferences`), guided setup (`keykey-setup`), and system `libsqlite3` WAL storage with POSIX atomic persistence (`fsync` + atomic `rename` + parent-directory `fsync`).
+**Built clean-room from the ground up, not a fork, for the next 20+ years.** KeyKey for Ubuntu shares the zero-dependency pure-Rust linguistic engine (`EngineRust/`) and `"KKLM2026"` zero-copy memory-mapped lexicon with `KeyKeyWin` and `KeyKeyMac`, paired with native **IBus (`libibus-1.0`)**, **GTK 3 + Cairo/Pango** non-activating popup overlays, GNOME Top-Bar `IBusPropList` radio/toggle integration, a 9-tab GTK 3 Preferences app (`keykey-preferences`), guided setup (`keykey-setup`), and system `libsqlite3` WAL storage with POSIX atomic persistence (`fsync` + atomic `rename` + parent-directory `fsync`). Alongside Ubuntu LTS (`.deb`), native **Fedora Workstation (GNOME + IBus) `.rpm`** packages are also provided.
 
 <p align="center">
   <a href="https://github.com/keithligh/KeyKeyLinux"><img src="docs/assets/star-banner-en.svg" alt="Star KeyKeyLinux on GitHub to help more Cantonese and Traditional Chinese users discover it" width="100%" /></a>
@@ -75,7 +75,7 @@ It is also built to **preserve the living art of 「我手寫我口」 (*writing
 - **Type Cantonese the way Hong Kong actually speaks:** Write full multi-syllable phrases naturally in **Smart Cantonese** (**NewYale** multi-habit default, **Yale**, **Sidney Lau (`劉錫祥`)**, **EduHK (`教院拼音`)**, and **LSHK Jyutping** always last), switch to Keith Li's bundled personal **RelaxHK Cantonese (`鬆馳耶魯`)** `.cin` (`11,671` entries), or use the bundled multi-habit **NewYale Cantonese (`新耶魯`)** single-character `.cin` (from [`keithligh/NewYale`](https://github.com/keithligh/NewYale), `179,651` entries).
 - **Every Hong Kong & classic KeyKey mode ready out of the box:** Switch instantly between classic **Quick 3 (`速成三代`)**, **Cangjie 3 (`倉頡三代`)**, **Quick 5 (HK)**, **Cangjie 5 (HK)**, **Mixed (`BlendedMixed`, badge `混`: Cangjie + Cantonese + English translation)**, **5-Stroke (`五筆畫`)** (simultaneous `hspnz` + `wsadz` + `jklui`, plus opt-in G6/T5 `uiojkl` and G6 one-handed Numpad modes), **Orthodox Hanyu Pinyin (`漢語拼音`)**, **Smart Phonetic (`好打注音`)**, and **Traditional Phonetic**, with an opt-in global **offline English-to-Cantonese/Traditional translation** toggle (`but → 但係`, `forget → 唔記得`, `lift → 𨋢`, plus custom `CustomEnglishTranslation.txt` import) in **Preferences → General**, preserving authentic Hong Kong Traditional glyphs (`裏`, `着`, `羣`, `啓`, `峯`, `污`, `衞`, `綫`, `邨`, `滙`, `恒`, `麪`, `菓`, `鈎`) and HKSCS Plane-2 characters (`𨋢`) with zero Private Use Area "tofu" boxes.
 - **1-Click `.cin` custom tables:** Import UTF-8, UTF-16, or Big5/CP950 `.cin` tables in **Preferences → Generic** (or double-click `.cin` files directly in Files via registered MIME association) with atomic persistence and live dynamic candidate ordering.
-- **Native Ubuntu Desktop (`amd64` + `arm64`, X11 & Wayland), 100% offline IME engine:** Crisp GTK 3 + Cairo rendering in *Ubuntu System Auto*, *Light*, *Dark*, or *Classic KeyKey Purple Dark*; full GNOME Top-Bar IBus property menu (switch sub-IMs, toggle modes, change reverse lookup, or restore the Floating Bar even when hidden); automatic password-field scrubbing (`IBUS_INPUT_PURPOSE_PASSWORD`); smooth across Firefox, Chrome, LibreOffice, VS Code, JetBrains IDEs, and Terminal, with **zero cloud typing calls, zero telemetry, zero ads, and 100% Windows ↔ macOS ↔ Ubuntu `.plist` & SQLite compatibility**.
+- **Native Linux Desktop (Ubuntu `.deb` + Fedora Workstation `.rpm`, `amd64`/`x86_64` & `arm64`/`aarch64`, X11 & Wayland), 100% offline IME engine:** Crisp GTK 3 + Cairo rendering in *Linux System Auto*, *Light*, *Dark*, or *Classic KeyKey Purple Dark*; full GNOME Top-Bar IBus property menu (switch sub-IMs, toggle modes, change reverse lookup, or restore the Floating Bar even when hidden); automatic password-field scrubbing (`IBUS_INPUT_PURPOSE_PASSWORD`); smooth across Firefox, Chrome, LibreOffice, VS Code, JetBrains IDEs, and Terminal, with **zero cloud typing calls, zero telemetry, zero ads, and 100% Windows ↔ macOS ↔ Linux `.plist` & SQLite compatibility**.
 
 ---
 
@@ -94,38 +94,53 @@ While KeyKey for Ubuntu remains Cantonese-first with **Smart Cantonese (`NewYale
 > [!TIP]
 > **Also using Windows 11 or macOS?** Native sister editions are available for all three desktop OSes: **[Get KeyKey for Windows 11 (`keithligh/KeyKeyWin`) →](https://github.com/keithligh/KeyKeyWin)** &nbsp;|&nbsp; **[Get KeyKey for macOS (`keithligh/KeyKeyMac`) →](https://github.com/keithligh/KeyKeyMac)** (100% compatible `.plist` settings & SQLite user phrase database).
 
-**Ubuntu 24.04 LTS or later (Native `amd64` & `arm64` `.deb` packages — no terminal or compiler required):**
+**Ubuntu 24.04 LTS or later (Tier-1 primary platform, native `amd64` & `arm64` `.deb`) and Fedora Workstation 41+ (GNOME + IBus, native `x86_64` & `aarch64` `.rpm`):**
 
 | Package | Description | Size |
 | :--- | :--- | ---: |
-| **[`keykey_1.1.1_amd64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.1/keykey_1.1.1_amd64.deb)** | **Recommended:** Native 64-bit Intel / AMD Ubuntu desktop `.deb` package | `~20.0 MiB` |
-| **[`keykey_1.1.1_arm64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.1/keykey_1.1.1_arm64.deb)** | Native ARM64 `.deb` for ARM laptops/workstations, Raspberry Pi 5, and Apple Silicon Ubuntu VMs | `~19.9 MiB` |
-| [All Releases (`v1.1.1`)](https://github.com/keithligh/KeyKeyLinux/releases/latest) | Release notes & [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.1/SHA256SUMS.txt) (SHA-256 verification digests) | - |
+| **[`keykey_1.1.2_amd64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.2/keykey_1.1.2_amd64.deb)** | **Ubuntu Recommended:** Native 64-bit Intel / AMD Ubuntu desktop `.deb` package | `~29.4 MiB` |
+| **[`keykey_1.1.2_arm64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.2/keykey_1.1.2_arm64.deb)** | **Ubuntu ARM64:** Native ARM64 `.deb` for ARM laptops/workstations, Raspberry Pi 5, and Apple Silicon Ubuntu VMs | `~29.3 MiB` |
+| **[`keykey-1.1.2-1.x86_64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.2/keykey-1.1.2-1.x86_64.rpm)** | **Fedora Workstation (GNOME + IBus):** Native 64-bit Intel / AMD `.rpm` package | `~14.6 MiB` |
+| **[`keykey-1.1.2-1.aarch64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.2/keykey-1.1.2-1.aarch64.rpm)** | **Fedora Workstation ARM64 (GNOME + IBus):** Native `aarch64` `.rpm` package | `~14.5 MiB` |
+| [All Releases (`v1.1.2`)](https://github.com/keithligh/KeyKeyLinux/releases/latest) | Release notes & [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.2/SHA256SUMS.txt) (`.deb` + `.rpm` SHA-256 verification digests) | - |
 
-### 3-Step Ubuntu Desktop Setup
+> [!NOTE]
+> **Fedora support scope:** `.rpm` packages target standard **Fedora Workstation (GNOME + IBus)**, sharing the same GNOME + IBus + GTK 3 runtime stack as Ubuntu LTS. Non-GNOME spins (KDE Plasma / Fcitx5, Sway, or immutable `rpm-ostree` variants) are out of scope. Ubuntu LTS (`.deb`) remains the Tier-1 release gate.
 
-1. **Download & double-click the `.deb`:** Grab `keykey_1.1.1_amd64.deb` (or `keykey_1.1.1_arm64.deb` on ARM64) from [GitHub Releases](https://github.com/keithligh/KeyKeyLinux/releases/latest), double-click it in Files, and click **Install** in Ubuntu App Center.
-2. **Follow **Start KeyKey (`keykey-setup`)**:** The guided onboarding assistant opens automatically when installation finishes (or launch **Start KeyKey** from the app grid). Click **Try Typing** to type `mgoi` + Space -> **唔該**, then click **Start Using** to register KeyKey in Ubuntu Input Sources.
+### 3-Step Ubuntu / Fedora Desktop Setup
+
+1. **Download & double-click the package:**
+   - **Ubuntu:** Grab `keykey_1.1.2_amd64.deb` (or `keykey_1.1.2_arm64.deb` on ARM64) from [GitHub Releases](https://github.com/keithligh/KeyKeyLinux/releases/latest), double-click it in Files, and click **Install** in Ubuntu App Center.
+   - **Fedora Workstation (GNOME):** Grab `keykey-1.1.2-1.x86_64.rpm` (or `keykey-1.1.2-1.aarch64.rpm`), double-click to install via GNOME Software, or run `sudo dnf install ./keykey-1.1.2-1.x86_64.rpm`.
+2. **Follow Start KeyKey (`keykey-setup`):** Open **Start KeyKey** from the app grid (it opens automatically after Ubuntu desktop install). Click **Try Typing** to type `mgoi` + Space -> **唔該**, then click **Start Using** to register KeyKey in GNOME / Ubuntu Input Sources.
 3. **Switch with `Super + Space`:** KeyKey is ready across any desktop window. If KeyKey does not appear in the top-bar input list immediately, log out and back in once, then reopen **Start KeyKey** and click **Check Again**.
 
 ### How to Update & Clean Uninstall
 
-- **In-App Update Check:** Click `⚙` on the Floating Status Bar (or the GNOME Top-Bar IBus menu) → **Check for Updates…**, or open **Preferences → About → Check for Updates**. `keykey-preferences` queries GitHub Releases over HTTPS only when clicked, strictly verifies `SHA256SUMS.txt` before staging the `.deb`, and preserves 100% of `~/.local/share/KeyKey`.
-- **Clean Uninstall:** Remove **KeyKey** anytime via Ubuntu App Center. Your personal dictionary and custom `.cin` tables stay safely in `~/.local/share/KeyKey` unless you explicitly remove them.
+- **In-App Update Check:** Click `⚙` on the Floating Status Bar (or the GNOME Top-Bar IBus menu) → **Check for Updates…**, or open **Preferences → About → Check for Updates**. `keykey-preferences` queries GitHub Releases over HTTPS only when clicked, automatically selects `.deb` or `.rpm` via `/etc/os-release`, strictly verifies `SHA256SUMS.txt` before staging the package, and preserves 100% of `~/.local/share/KeyKey`.
+- **Clean Uninstall:** Remove **KeyKey** anytime via Ubuntu App Center or GNOME Software. Your personal dictionary and custom `.cin` tables stay safely in `~/.local/share/KeyKey` unless you explicitly remove them.
 
 <details>
-<summary><strong>Terminal <code>apt</code> installation, checksum verification &amp; clean uninstall commands</strong></summary>
+<summary><strong>Terminal <code>apt</code> / <code>dnf</code> installation, checksum verification &amp; clean uninstall commands</strong></summary>
 
 <br />
 
-- **Verify SHA-256 & install via `apt` (`amd64`):**
+- **Ubuntu — verify SHA-256 & install via `apt` (`amd64`):**
   ```bash
   sha256sum -c SHA256SUMS.txt --ignore-missing
-  sudo apt install ./keykey_1.1.1_amd64.deb
+  sudo apt install ./keykey_1.1.2_amd64.deb
   ```
-- **Uninstall via `apt` or source uninstall script:**
+- **Fedora Workstation — verify SHA-256 & install via `dnf` (`x86_64`):**
   ```bash
+  sha256sum -c SHA256SUMS.txt --ignore-missing
+  sudo dnf install ./keykey-1.1.2-1.x86_64.rpm
+  ```
+- **Uninstall (Ubuntu / Fedora) or source uninstall script:**
+  ```bash
+  # Ubuntu:
   sudo apt remove keykey
+  # Fedora Workstation:
+  sudo dnf remove keykey
   # Or if installed from source:
   ./Packaging/ubuntu/uninstall.sh
   # To also purge ~/.local/share/KeyKey user data:
@@ -148,7 +163,7 @@ While KeyKey for Ubuntu remains Cantonese-first with **Smart Cantonese (`NewYale
 
 ## Visual Tour
 
-Every screenshot below is captured directly from KeyKey for Ubuntu `v1.1.1`'s production **GTK 3 + Cairo / Pango** `IBus` typing overlays and 9-tab `keykey-preferences` application.
+Every screenshot below is captured directly from KeyKey for Ubuntu's production **GTK 3 + Cairo / Pango** `IBus` typing overlays and 9-tab `keykey-preferences` application.
 
 ### Native On-Screen Tools, Horizontal Candidate Bar & Multi-Theme Floating Bars
 
@@ -180,7 +195,7 @@ Every screenshot below is captured directly from KeyKey for Ubuntu `v1.1.1`'s pr
     </td>
     <td width="50%" align="center">
       <img src="docs/assets/prefs-appearance.png" alt="KeyKey for Ubuntu Appearance and Live Candidate Preview Tab" width="100%" /><br />
-      <sub><strong>Appearance &amp; Live Preview:</strong> Switch between Ubuntu System Auto, Light, Dark, and Classic KeyKey Purple themes, vertical/horizontal candidates, custom colors &amp; live Cairo preview.</sub>
+      <sub><strong>Appearance &amp; Live Preview:</strong> Switch between Linux System Auto, Light, Dark, and Classic KeyKey Purple themes, vertical/horizontal candidates, custom colors &amp; live Cairo preview.</sub>
     </td>
   </tr>
 </table>
@@ -253,9 +268,9 @@ Every screenshot below is captured directly from KeyKey for Ubuntu `v1.1.1`'s pr
 
 ## Why KeyKey for Ubuntu Stands Apart
 
-| Dimension | Traditional Linux Table IMEs | KeyKey for Ubuntu (`v1.1.1`, 2026) |
+| Dimension | Traditional Linux Table IMEs | KeyKey for Ubuntu (`v1.1.2`, 2026) |
 | :--- | :--- | :--- |
-| **Architecture** | Fragmented schemas, external plugins, or X11-only overlays | **Native `amd64` + `arm64` `.deb`**, Ubuntu **IBus + GTK 3 + Cairo** (**X11 & Wayland**) + zero-crate pure-Rust engine |
+| **Architecture** | Fragmented schemas, external plugins, or X11-only overlays | **Native `.deb` (Ubuntu `amd64`/`arm64`) + `.rpm` (Fedora Workstation `x86_64`/`aarch64`)**, **IBus + GTK 3 + Cairo** (**X11 & Wayland**) + zero-crate pure-Rust engine |
 | **Lexicon Memory** | Per-keystroke SQLite lookups or heavy startup loads | **`KKLM2026` (`KeyKeyLexicon.klm`, `45.34 MiB`)** zero-copy POSIX `mmap(PROT_READ, MAP_SHARED)` with FNV-1a verification and `< 1 ms` cold start |
 | **User Storage & Durability** | Direct overwrites vulnerable to torn files | System **`libsqlite3` (WAL + immutable read-only fast path)** + full **POSIX atomic persistence** (`0600` mode preservation, `fsync`, atomic `rename`, parent-dir `fsync`) |
 | **Cantonese & HK Suite** | Jyutping-only tables or missing HK glyph standards | **Continuous Smart Cantonese Viterbi** (*NewYale* default, *Yale*, *Sidney Lau*, *EduHK*, *Jyutping* last) + **RelaxHK** + **NewYale** + HK **Quick/Cangjie `3代` & `5代`** + **Mixed (Cangjie + Cantonese + EN)** + **5-Stroke G6** + Orthodox **Hanyu Pinyin (`漢語拼音`)** |
@@ -271,7 +286,7 @@ Every screenshot below is captured directly from KeyKey for Ubuntu `v1.1.1`'s pr
   <img src="docs/assets/architecture-overview.svg" alt="KeyKey for Ubuntu Systems Architecture: Reproducible 27-Dataset Lexicon Pipeline and Native Ubuntu IBus + GTK 3 + Pure-Rust Runtime" width="100%" />
 </p>
 
-1. **Zero-Crate Pure-Rust Linguistic Core (`EngineRust/`):** Memory-safe pure-Rust static library (`libkeykey_engine.a`, `0` external Cargo crates in [`EngineRust/Cargo.toml`](EngineRust/Cargo.toml)) compiled natively for `amd64` and `arm64`, using `linux_ffi.rs` backed exclusively by system `libsqlite3`, POSIX `mmap`, and ICU / `iconv` (NFC normalization & CP950/Big5-HKSCS), with unified POSIX atomic persistence in `atomic_io.rs`.
+1. **Zero-Crate Pure-Rust Linguistic Core (`EngineRust/`):** Memory-safe pure-Rust static library (`libkeykey_engine.a`, `0` external Cargo crates in [`EngineRust/Cargo.toml`](EngineRust/Cargo.toml)) compiled natively for `amd64`/`x86_64` and `arm64`/`aarch64`, using `linux_ffi.rs` backed exclusively by system `libsqlite3`, POSIX `mmap`, and ABI-stable GLib NFC (`libglib-2.0.so.0`) / `iconv` (CP950/Big5-HKSCS), with unified POSIX atomic persistence in `atomic_io.rs`.
 2. **Zero-Copy `KeyKeyLexicon.klm` (`"KKLM2026"` v2, `45.34 MiB`):** Read-only POSIX `mmap` of `/usr/share/keykey/Databases/KeyKeyLexicon.klm` with bounds-checked slice reads, FNV-1a integrity verification, shared page cache, and sub-millisecond cold start.
 3. **System `libsqlite3` WAL + POSIX Atomic Persistence:** Personal phrases (`~/.local/share/KeyKey/SmartMandarinUserData.db`) use WAL mode, lock-free `data_version` cross-process sync, and `file://...?immutable=1` read-only opens when no `-wal`/`-journal` exists; all `.plist`, imported `.cin`, custom dictionaries, and snippets write atomically via `atomic_io.rs` and `kk_linux_write_atomic` (preserving existing file modes, `fsync`, `rename`, and parent-directory `fsync`).
 4. **Strict Offline `ibus-engine-keykey` & Wayland/X11 Hardening:** `/usr/libexec/ibus-engine-keykey` contains zero networking code; sibling-session reload deferral prevents focus changes from disrupting active composition; password fields (`IBUS_INPUT_PURPOSE_PASSWORD` / `PIN`) scrub cleanly without leaking commits across single-context, re-focus, and cross-client transitions; manual HTTPS update checks with mandatory `SHA256SUMS.txt` verification live exclusively inside `keykey-preferences`.
@@ -282,7 +297,7 @@ Every screenshot below is captured directly from KeyKey for Ubuntu `v1.1.1`'s pr
 
 ### Privacy Commitment
 - **100% Offline IME Process:** `ibus-engine-keykey` contains zero networking code and opens zero sockets. Your keystrokes and personal phrases never leave your Ubuntu machine.
-- **User-Initiated Update Checks Only:** `keykey-preferences` makes zero startup or background network requests; it checks GitHub Releases strictly when you click **Check for Updates**, verifying `SHA256SUMS.txt` before staging the `.deb`.
+- **User-Initiated Update Checks Only:** `keykey-preferences` makes zero startup or background network requests; it checks GitHub Releases strictly when you click **Check for Updates**, verifying `SHA256SUMS.txt` before staging the `.deb` / `.rpm`.
 - **Zero Telemetry, Transparent Local Storage:** No analytics, no ads, and no cloud sync daemons; user preferences and phrases live in plain XML `.plist` and local SQLite WAL files under `~/.local/share/KeyKey`.
 
 ### Reproducible 27-Artifact Permissive Corpus Pipeline (`Tools/BuildDatabase.py`)
@@ -311,17 +326,17 @@ Copyleft (`GPL`/`LGPL`), `ODbL-1.0`, `CC-BY-SA`, Non-Commercial (`NC`), and lega
 ## Building and Testing from Source
 
 ### Prerequisites
-Ubuntu 24.04 LTS or compatible, Rust (`1.85+`), and standard Ubuntu GTK 3 / IBus development packages:
+Ubuntu 24.04 LTS (or Fedora Workstation 41+), Rust (`1.85+`), and standard GTK 3 / IBus development packages:
 
 ```bash
-# 0. Install build, GTK 3, IBus, and headless Wayland/IBus test dependencies
+# 0. Install build, GTK 3, IBus, and headless Wayland/IBus test dependencies (Ubuntu)
 sudo apt-get update && sudo apt-get install -y \
   build-essential pkg-config cargo \
-  libgtk-3-dev libibus-1.0-dev ibus libsqlite3-dev libicu-dev \
+  libgtk-3-dev libibus-1.0-dev ibus libsqlite3-dev libglib2.0-dev \
   libx11-dev libxi-dev fonts-noto-cjk dpkg-dev gettext \
   python3 xvfb dbus-x11 weston xwayland x11-utils python3-gi gir1.2-ibus-1.0
 
-# 1. Run pure-Rust linguistic core unit tests (112 tests)
+# 1. Run pure-Rust linguistic core unit tests (113 tests)
 cargo test --manifest-path EngineRust/Cargo.toml --lib
 
 # 2. Build native Linux binaries (ibus-engine-keykey, keykey-preferences, keykey-setup, keykey-pad, keykey-cli)
@@ -330,12 +345,30 @@ cargo test --manifest-path EngineRust/Cargo.toml --lib
 # 3. Package Ubuntu .deb and bare-filename SHA256SUMS.txt
 ./Packaging/ubuntu/build-deb.sh
 
-# 4. Run full Linux smoke & integration suite (RelaxHK, zero raw fopen("w") audit, Weston + IBus e2e)
+# 4. Run full Linux smoke & integration suite (RelaxHK, zero raw fopen("w") & zero libicu audit, Weston + IBus e2e)
 ./Tools/smoke-linux.sh
 
 # 5. Install locally for testing
-sudo apt install ./dist/keykey_1.1.1_$(dpkg --print-architecture).deb
+sudo apt install ./dist/keykey_1.1.2_$(dpkg --print-architecture).deb
 ```
+
+<details>
+<summary><strong>Building &amp; packaging <code>.rpm</code> from source on Fedora Workstation 41+</strong></summary>
+
+```bash
+sudo dnf install -y \
+  gcc make pkgconf-pkg-config cargo rust \
+  gtk3-devel ibus-devel ibus sqlite-devel glib2-devel \
+  libX11-devel libXi-devel rpm-build gettext python3 \
+  google-noto-sans-cjk-ttc-fonts unifont-ttf-fonts desktop-file-utils shared-mime-info hicolor-icon-theme
+
+cargo test --manifest-path EngineRust/Cargo.toml --lib
+./Tools/build-linux.sh
+./Packaging/fedora/build-rpm.sh
+sudo dnf install ./dist/keykey-1.1.2-1.$(uname -m).rpm
+```
+
+</details>
 
 <details>
 <summary><strong>Repository Layout (<code>KeyKeyLinux/</code>)</strong></summary>
@@ -351,7 +384,9 @@ KeyKeyLinux/
 │   ├── include/       # keykey_linux.h, keykey_ui.h
 │   ├── data/          # IBus component XML, .desktop launchers, MIME association, keykey.svg icon
 │   └── po/            # zh_HK / zh_TW / zh_CN gettext translations
-├── Packaging/ubuntu/  # .deb packaging script, DEBIAN control/maintainer scripts & uninstaller
+├── Packaging/
+│   ├── ubuntu/        # .deb packaging script, DEBIAN control/maintainer scripts & uninstaller
+│   └── fedora/        # Fedora Workstation .rpm spec & packaging script
 ├── Tools/             # build-linux.sh, smoke-linux.sh, asga-deb-gate.sh, BuildDatabase.py
 └── docs/assets/       # Native Ubuntu screenshots, vector badges & systems architecture diagram
 ```

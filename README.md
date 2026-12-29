@@ -25,9 +25,9 @@
   </p>
 
   <p>
-    <a href="https://github.com/keithligh/KeyKeyLinux/releases/latest"><img src="docs/assets/badge-release.svg" alt="最新版本 v1.1.1" height="24" /></a>
+    <a href="https://github.com/keithligh/KeyKeyLinux/releases/latest"><img src="docs/assets/badge-release.svg" alt="最新版本 v1.1.2" height="24" /></a>
     <a href="https://github.com/keithligh/KeyKeyLinux"><img src="docs/assets/badge-star-zh.svg" alt="GitHub: 按 Star 支持專案" height="24" /></a>
-    <a href="#下載及安裝"><img src="docs/assets/badge-platform.svg" alt="Ubuntu 24.04+: amd64 與 arm64 (.deb)" height="24" /></a>
+    <a href="#下載及安裝"><img src="docs/assets/badge-platform.svg" alt="Linux (.deb 與 .rpm): Ubuntu 24.04+ 與 Fedora Workstation 41+" height="24" /></a>
     <a href="#內建輸入法與常用快捷鍵"><img src="docs/assets/badge-hk.svg" alt="內建輸入法：粵、混、速、倉、筆、拼、注、.cin" height="24" /></a>
     <a href="#核心系統架構"><img src="docs/assets/badge-rust.svg" alt="純 Rust 核心：零外部套件" height="24" /></a>
     <a href="#私隱保障與開源詞庫授權"><img src="docs/assets/badge-privacy.svg" alt="離線輸入法引擎、零追蹤" height="24" /></a>
@@ -62,7 +62,7 @@
 
 同時，我們亦希望透過順手自然的粵語輸入法，**守護並傳承粵語「我手寫我口」的書寫藝術**。能夠隨心所欲地打出日常粵語（如 `唔該晒`、`喺邊度`、`屋企`、`傾偈`），是粵語使用者珍貴的語言文化與生活印記。KeyKey for Ubuntu 在齊備全套繁體中文輸入法（混合輸入、速成、倉頡、五筆畫、漢語拼音、注音與自訂 `.cin`）的基礎上，堅持以粵語輸入為先，讓粵語用家在 Ubuntu Linux 桌面同樣可以毫無阻礙地寫出自己的聲音。
 
-**由零開始的淨室（Clean-Room）原生重構，並非分支（Fork），為未來二十年而建。** KeyKey for Ubuntu 共用 `KeyKeyWin` 與 `KeyKeyMac` 零外部依賴的純 Rust 語言引擎（`EngineRust/`）與 `"KKLM2026"` 零拷貝共享記憶體詞庫，配搭 Ubuntu 原生 **IBus（`libibus-1.0`）**、**GTK 3 + Cairo/Pango** 非搶焦點浮動視窗、GNOME 頂部列 `IBusPropList` 輸入法選單、9 分頁原生 GTK 3 偏好設定（`keykey-preferences`）、引導設定精靈（`keykey-setup`），以及系統內建 `libsqlite3` WAL 個人詞庫與 POSIX 原子落盤機制（`fsync` + 原子 `rename` + 上層目錄 `fsync`）。
+**由零開始的淨室（Clean-Room）原生重構，並非分支（Fork），為未來二十年而建。** KeyKey for Ubuntu 共用 `KeyKeyWin` 與 `KeyKeyMac` 零外部依賴的純 Rust 語言引擎（`EngineRust/`）與 `"KKLM2026"` 零拷貝共享記憶體詞庫，配搭原生 **IBus（`libibus-1.0`）**、**GTK 3 + Cairo/Pango** 非搶焦點浮動視窗、GNOME 頂部列 `IBusPropList` 輸入法選單、九個分頁原生 GTK 3 偏好設定（`keykey-preferences`）、引導設定精靈（`keykey-setup`），以及系統內建 `libsqlite3` WAL 個人詞庫與 POSIX 原子落盤機制（`fsync` + 原子 `rename` + 上層目錄 `fsync`）。除 Ubuntu LTS（`.deb`）外，亦提供原生 **Fedora Workstation（GNOME + IBus）`.rpm`** 安裝包。
 
 <p align="center">
   <a href="https://github.com/keithligh/KeyKeyLinux"><img src="docs/assets/star-banner-zh.svg" alt="請在 GitHub 右上角點按 Star 支持 KeyKey for Ubuntu" width="100%" /></a>
@@ -75,7 +75,7 @@
 - **貼近香港日常口語的智慧粵語、鬆馳耶魯與新耶魯：** 支援連續多字詞整句輸入，內建**新耶魯（NewYale，跨習慣融合預設）**、**耶魯粵語（Yale）**、**劉錫祥（Sidney Lau）**、**教院拼音（EduHK）**及**香港粵拼（LSHK Jyutping，永遠排於最後）**，並原封隨附作者 Keith Li 個人持續修訂的**鬆馳耶魯（RelaxHK）** `.cin`（`11,671` 筆）與跨習慣單字碼表**新耶魯（NewYale）**（源自 [`keithligh/NewYale`](https://github.com/keithligh/NewYale)，`179,651` 筆）。
 - **齊備所有香港與經典 KeyKey 輸入法：** 隨時切換經典 **速成三代**、**倉頡三代**、**速成五代（香港）**、**倉頡五代（香港）**、**混合輸入（倉頡＋粵語＋英譯，徽章 `混`）**、**五筆畫**（同時支援 `hspnz`、`wsadz` 及 `jklui`，另附可選六碼／T5 `uiojkl` 與 G6 數字小鍵盤單手模式）、**正統漢語拼音（香港繁體）**、**好打注音**與**傳統注音**，並可於 **偏好設定 → 一般** 或 **倉頡／速成** 開啟全域 **離線英譯粵語／繁體候選**（如 `but → 但係`、`forget → 唔記得`、`lift → 𨋢`，亦支援匯入 `CustomEnglishTranslation.txt`），完整保留香港繁體標準字形（`裏`、`着`、`羣`、`啓`、`峯`、`污`、`衞`、`綫`、`邨`、`滙`、`恒`、`麪`、`菓`、`鈎`）及 HKSCS 第二平面字元（如 `𨋢`），零 PUA 豆腐亂碼。
 - **一鍵匯入自訂 `.cin` 碼表：** 於 **偏好設定 → 通用** 匯入 UTF-8、UTF-16 或 Big5/CP950 `.cin` 表格（或於檔案管理員直接雙擊 `.cin` 檔案），支援即時組字、原子安全寫入與動態詞頻排序。
-- **原生 Ubuntu 桌面（`amd64` + `arm64`，X11 & Wayland），100% 離線輸入法引擎：** 支援 *跟隨 Ubuntu 系統主題*、*淺色*、*深色* 與 *經典 KeyKey 紫黑主題*；完整整合 GNOME 頂部列 IBus 屬性選單（即使隱藏浮動語言列仍可切換子輸入法與反查編碼）及密碼欄位自動清除保護（`IBUS_INPUT_PURPOSE_PASSWORD`）；在 Firefox、Chrome、LibreOffice、VS Code、JetBrains IDE 與終端機同樣流暢，**打字全程零聯網、零遙測追蹤，並與 Windows 版 `KeyKeyWin` 及 macOS 版 `KeyKeyMac` 完全相容 `.plist` 設定與個人詞庫**。
+- **原生 Linux 桌面（Ubuntu `.deb` + Fedora Workstation `.rpm`，`amd64`/`x86_64` 與 `arm64`/`aarch64`，X11 & Wayland），100% 離線輸入法引擎：** 支援 *跟隨 Linux 系統主題*、*淺色*、*深色* 與 *經典 KeyKey 紫黑主題*；完整整合 GNOME 頂部列 IBus 屬性選單（即使隱藏浮動語言列仍可切換子輸入法與反查編碼）及密碼欄位自動清除保護（`IBUS_INPUT_PURPOSE_PASSWORD`）；在 Firefox、Chrome、LibreOffice、VS Code、JetBrains IDE 與終端機同樣流暢，**打字全程零聯網、零遙測追蹤，並與 Windows 版 `KeyKeyWin` 及 macOS 版 `KeyKeyMac` 完全相容 `.plist` 設定與個人詞庫**。
 
 ---
 
@@ -94,38 +94,53 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
 > [!TIP]
 > **同時使用 Windows 11 或 Mac？** 我們亦提供原生跨平台姊妹正式版：**[前往下載 KeyKey for Windows 11（`keithligh/KeyKeyWin`）→](https://github.com/keithligh/KeyKeyWin)** &nbsp;|&nbsp; **[前往下載 KeyKey for macOS（`keithligh/KeyKeyMac`）→](https://github.com/keithligh/KeyKeyMac)**（三平台共用 `.plist` 設定與 SQLite 個人詞庫，隨時直接搬移備份）。
 
-**Ubuntu 24.04 LTS 或更新版本（同時提供原生 `amd64` 與 `arm64` `.deb` 安裝包，無需編譯亦無需開終端機）：**
+**Ubuntu 24.04 LTS 或更新版本（主要一級支援，原生 `amd64` 與 `arm64` `.deb`）及 Fedora Workstation 41+（GNOME + IBus，原生 `x86_64` 與 `aarch64` `.rpm`）：**
 
-| 安裝檔案 | 說明 | 檔案大小 |
+| 系統／安裝檔案 | 說明 | 檔案大小 |
 | :--- | :--- | ---: |
-| **[`keykey_1.1.1_amd64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.1/keykey_1.1.1_amd64.deb)** | **推薦：** 64 位元 Intel / AMD 桌面及手提電腦原生 Ubuntu `.deb` 安裝包 | `~20.0 MiB` |
-| **[`keykey_1.1.1_arm64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.1/keykey_1.1.1_arm64.deb)** | 原生 ARM64 `.deb`（適用於 ARM 筆電／工作站、Raspberry Pi 5 及 Apple Silicon Ubuntu 虛擬機） | `~19.9 MiB` |
-| [所有版本（`v1.1.1`）](https://github.com/keithligh/KeyKeyLinux/releases/latest) | 版本更新紀錄與 [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.1/SHA256SUMS.txt)（SHA-256 校驗值） | - |
+| **[`keykey_1.1.2_amd64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.2/keykey_1.1.2_amd64.deb)** | **Ubuntu 推薦：** 64 位元 Intel / AMD 桌面及手提電腦原生 Ubuntu `.deb` 安裝包 | `~29.4 MiB` |
+| **[`keykey_1.1.2_arm64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.2/keykey_1.1.2_arm64.deb)** | **Ubuntu ARM64：** 適用於 ARM 筆電／工作站、Raspberry Pi 5 及 Apple Silicon Ubuntu 虛擬機 | `~29.3 MiB` |
+| **[`keykey-1.1.2-1.x86_64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.2/keykey-1.1.2-1.x86_64.rpm)** | **Fedora Workstation（GNOME + IBus）：** 64 位元 Intel / AMD 原生 `.rpm` 安裝包 | `~14.6 MiB` |
+| **[`keykey-1.1.2-1.aarch64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.2/keykey-1.1.2-1.aarch64.rpm)** | **Fedora Workstation ARM64（GNOME + IBus）：** 原生 `aarch64` `.rpm` 安裝包 | `~14.5 MiB` |
+| [所有版本（`v1.1.2`）](https://github.com/keithligh/KeyKeyLinux/releases/latest) | 版本更新紀錄與 [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.2/SHA256SUMS.txt)（`.deb` + `.rpm` SHA-256 校驗值） | - |
 
-### 3 步完成 Ubuntu 桌面安裝
+> [!NOTE]
+> **Fedora 支援範圍說明：** `.rpm` 安裝包專為標準 **Fedora Workstation（GNOME + IBus）** 而設，與 Ubuntu LTS 共用同一套 GNOME + IBus + GTK 3 體驗；非 GNOME 桌面分支（如 KDE Plasma / Fcitx5、Sway 或不可變 `rpm-ostree` 系統）目前不在正式支援範圍內。Ubuntu LTS（`.deb`）維持主要一級測試平台。
 
-1. **下載並雙擊 `.deb` 安裝包：** 前往 [GitHub Releases](https://github.com/keithligh/KeyKeyLinux/releases/latest) 下載對應架構的 `keykey_1.1.1_amd64.deb`（或 `keykey_1.1.1_arm64.deb`），在檔案管理員中雙擊並透過 Ubuntu 軟件中心按「**安裝**」。
-2. **跟隨自動開啟的「開始使用 KeyKey（`keykey-setup`）」精靈：** 安裝完成後會自動啟動引導視窗（如未自動彈出，可於應用程式列表開啟 **開始使用 KeyKey**）。可先點按 **只試打** 輸入 `mgoi` 再按空白鍵，立即體驗打出 **唔該**；再按 **開始使用** 將 KeyKey 加入 Ubuntu 輸入來源。
+### 3 步完成 Ubuntu / Fedora 桌面安裝
+
+1. **下載並雙擊安裝包：**
+   - **Ubuntu：** 前往 [GitHub Releases](https://github.com/keithligh/KeyKeyLinux/releases/latest) 下載 `keykey_1.1.2_amd64.deb`（或 `keykey_1.1.2_arm64.deb`），在檔案管理員中雙擊並透過 Ubuntu 軟件中心按「**安裝**」。
+   - **Fedora Workstation（GNOME）：** 下載 `keykey-1.1.2-1.x86_64.rpm`（或 `keykey-1.1.2-1.aarch64.rpm`），雙擊以 GNOME Software 安裝，或在終端機執行 `sudo dnf install ./keykey-1.1.2-1.x86_64.rpm`。
+2. **跟隨「開始使用 KeyKey（`keykey-setup`）」精靈：** 安裝完成後可於應用程式列表開啟 **開始使用 KeyKey**（Ubuntu 桌面安裝後亦會自動啟動）。先點按 **只試打** 輸入 `mgoi` 再按空白鍵，立即體驗打出 **唔該**；再按 **開始使用** 將 KeyKey 加入 GNOME / Ubuntu 輸入來源。
 3. **隨時按 `Super + Space` 切換至 KeyKey：** 在任何應用程式視窗均可直接打字。若 KeyKey 暫時未出現於頂部列輸入來源清單，登出再登入一次，然後重開 **開始使用 KeyKey** 按 **再檢查一次** 即可。
 
 ### 更新與乾淨解除安裝
 
-- **應用程式內手動檢查更新：** 點按浮動語言列 `⚙`（或 GNOME 頂部列 KeyKey 選單）→ **檢查更新…**，或前往 **偏好設定 → 關於 → 立即檢查更新**。`keykey-preferences` 僅於您主動點按時透過 HTTPS 查詢 GitHub Releases，自動核對 `SHA256SUMS.txt` 校驗值並原子暫存新版 `.deb`，升級完整保留 `~/.local/share/KeyKey` 個人詞庫與自訂 `.cin` 碼表。
-- **乾淨解除安裝：** 桌面用家可隨時於 Ubuntu 軟件中心移除 **KeyKey**；個人詞庫與設定預設會安全保留在 `~/.local/share/KeyKey`。
+- **應用程式內手動檢查更新：** 點按浮動語言列 `⚙`（或 GNOME 頂部列 KeyKey 選單）→ **檢查更新…**，或前往 **偏好設定 → 關於 → 立即檢查更新**。`keykey-preferences` 僅於您主動點按時透過 HTTPS 查詢 GitHub Releases，依系統（`/etc/os-release`）自動選擇對應 `.deb` 或 `.rpm`、嚴格核對 `SHA256SUMS.txt` 並原子暫存新版安裝包，升級完整保留 `~/.local/share/KeyKey` 個人詞庫與自訂 `.cin` 碼表。
+- **乾淨解除安裝：** 桌面用家可隨時於 Ubuntu 軟件中心或 GNOME Software 移除 **KeyKey**；個人詞庫與設定預設會安全保留在 `~/.local/share/KeyKey`。
 
 <details>
-<summary><strong>終端機 <code>apt</code> 一鍵安裝、驗證雜湊與完整解除安裝指令</strong></summary>
+<summary><strong>終端機 <code>apt</code> / <code>dnf</code> 一鍵安裝、驗證雜湊與完整解除安裝指令</strong></summary>
 
 <br />
 
-- **驗證 SHA-256 並以 `apt` 安裝（`amd64`）：**
+- **Ubuntu — 驗證 SHA-256 並以 `apt` 安裝（`amd64`）：**
   ```bash
   sha256sum -c SHA256SUMS.txt --ignore-missing
-  sudo apt install ./keykey_1.1.1_amd64.deb
+  sudo apt install ./keykey_1.1.2_amd64.deb
   ```
-- **以 `apt` 移除或透過原始碼解除安裝腳本：**
+- **Fedora Workstation — 驗證 SHA-256 並以 `dnf` 安裝（`x86_64`）：**
   ```bash
+  sha256sum -c SHA256SUMS.txt --ignore-missing
+  sudo dnf install ./keykey-1.1.2-1.x86_64.rpm
+  ```
+- **移除（Ubuntu / Fedora）或透過原始碼解除安裝腳本：**
+  ```bash
+  # Ubuntu：
   sudo apt remove keykey
+  # Fedora Workstation：
+  sudo dnf remove keykey
   # 或若從原始碼安裝：
   ./Packaging/ubuntu/uninstall.sh
   # 若要一併徹底清除 ~/.local/share/KeyKey 個人詞庫與設定：
@@ -148,7 +163,7 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
 
 ## 介面與工具預覽
 
-以下所有截圖均直接擷取自 KeyKey for Ubuntu `v1.1.1` 正式版原生 **GTK 3 + Cairo / Pango** `IBus` 輸入法浮動介面與 9 分頁 `keykey-preferences` 偏好設定程式。
+以下所有截圖均直接擷取自 KeyKey for Ubuntu 原生 **GTK 3 + Cairo / Pango** `IBus` 輸入法浮動介面與九個分頁 `keykey-preferences` 偏好設定程式。
 
 ### 原生螢幕輔助工具、橫式候選字列與多主題浮動狀態列
 
@@ -180,7 +195,7 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
     </td>
     <td width="50%" align="center">
       <img src="docs/assets/prefs-appearance.png" alt="KeyKey for Ubuntu 外觀主題與即時候選字預覽分頁" width="100%" /><br />
-      <sub><strong>外觀與即時預覽（<code>外觀</code>）：</strong>自由切換跟隨 Ubuntu 系統主題、淺／深色與經典 KeyKey 紫黑配色、直／橫式候選窗、自訂色彩與即時 Cairo 預覽。</sub>
+      <sub><strong>外觀與即時預覽（<code>外觀</code>）：</strong>自由切換跟隨 Linux 系統主題、淺／深色與經典 KeyKey 紫黑配色、直／橫式候選窗、自訂色彩與即時 Cairo 預覽。</sub>
     </td>
   </tr>
 </table>
@@ -251,9 +266,9 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
 
 ## 為何選擇 KeyKey for Ubuntu
 
-| 比較項目 | 傳統 Linux 查表式輸入法 | KeyKey for Ubuntu（`v1.1.1`，2026） |
+| 比較項目 | 傳統 Linux 查表式輸入法 | KeyKey for Ubuntu（`v1.1.2`，2026） |
 | :--- | :--- | :--- |
-| **系統架構** | 零散腳本、外部函式庫或僅支援單一桌面協定 | **原生 `amd64` + `arm64` `.deb`**，內建 Ubuntu **IBus + GTK 3 + Cairo**（同時支援 **X11 與 Wayland**）+ 零外部套件純 Rust 核心 |
+| **系統架構** | 零散腳本、外部函式庫或僅支援單一桌面協定 | **原生 `.deb`（Ubuntu `amd64`/`arm64`）+ `.rpm`（Fedora Workstation `x86_64`/`aarch64`）**，內建 **IBus + GTK 3 + Cairo**（同時支援 **X11 與 Wayland**）+ 零外部套件純 Rust 核心 |
 | **詞庫記憶體** | 每次按鍵查詢 SQLite 或高記憶體啟動 | **`KKLM2026`（`KeyKeyLexicon.klm`，`45.34 MiB`）** 零拷貝 POSIX `mmap(PROT_READ, MAP_SHARED)` 與 FNV-1a 校驗，低於 1 毫秒冷啟動 |
 | **個人詞庫與耐用性** | 非原子覆寫易於異常斷電損毀 | 系統 **`libsqlite3`（WAL 模式 + 不可變唯讀快速路徑）** + 全套 **POSIX 原子落盤**（`0600` 權限保護、`fsync`、原子 `rename`、上層目錄 `fsync`） |
 | **粵語與香港支援** | 偏重粵拼或缺乏整句／香港標準字形 | **連續智慧粵語 Viterbi**（新耶魯預設／耶魯／劉錫祥／教院／粵拼排最後）+ **鬆馳耶魯** + **新耶魯** + 香港 **速成／倉頡 `3代` 與 `5代`** + **混合輸入（倉頡＋粵語＋英譯）** + **五筆畫 G6** + 正統 **漢語拼音（香港繁體）** |
@@ -269,7 +284,7 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
   <img src="docs/assets/architecture-overview.svg" alt="KeyKey for Ubuntu 系統架構圖：27 個寬鬆授權語料建置流程與原生 Ubuntu IBus + GTK 3 + Rust 執行架構" width="100%" />
 </p>
 
-1. **零外部套件純 Rust 核心（`EngineRust/`）：** 編譯為原生靜態函式庫（`libkeykey_engine.a`，[`EngineRust/Cargo.toml`](EngineRust/Cargo.toml) 宣告零外部 Cargo crate），透過 `linux_ffi.rs` 直接銜接 Ubuntu 系統內建 `libsqlite3`、POSIX `mmap` 與 ICU / `iconv`（NFC 正規化與 CP950/Big5-HKSCS），並以 `atomic_io.rs` 統一負責原子落盤與上層目錄 `fsync`。
+1. **零外部套件純 Rust 核心（`EngineRust/`）：** 編譯為原生靜態函式庫（`libkeykey_engine.a`，[`EngineRust/Cargo.toml`](EngineRust/Cargo.toml) 宣告零外部 Cargo crate），透過 `linux_ffi.rs` 直接銜接系統內建 `libsqlite3`、POSIX `mmap` 與 ABI 穩定的 GLib NFC（`libglib-2.0.so.0`）/ `iconv`（CP950/Big5-HKSCS），並以 `atomic_io.rs` 統一負責原子落盤與上層目錄 `fsync`。
 2. **零拷貝 `KeyKeyLexicon.klm`（`"KKLM2026"` v2，`45.34 MiB`）：** 透過唯讀 POSIX `mmap` 映射至 `/usr/share/keykey/Databases/KeyKeyLexicon.klm`，配合邊界檢查切片與 FNV-1a 完整性校驗，實現低於 1 毫秒冷啟動與低記憶體共享頁快取。
 3. **POSIX 原子落盤與系統 `libsqlite3` WAL 同步：** 個人詞庫（`~/.local/share/KeyKey/SmartMandarinUserData.db`）採用 WAL 模式、無鎖 `data_version` 跨程式同步及無 `-wal` 時的 `file://...?immutable=1` 唯讀快速路徑；所有 `.plist`、自訂 `.cin` 匯入、詞表與罐頭訊息皆經 `atomic_io.rs` 與 `kk_linux_write_atomic` 原子寫入（保留原有權限、絕不覆寫半成品）。
 4. **嚴格離線 `ibus-engine-keykey` 與 Wayland/X11 安全整合：** 輸入法引擎本體（`/usr/libexec/ibus-engine-keykey`）零網路程式碼；跨視窗切換採用「組字中延後重載」機制避免中斷同進程其他輸入內容；針對密碼欄（`IBUS_INPUT_PURPOSE_PASSWORD` / `PIN`）即時清除暫存且零送出；手動更新檢查與強制 `SHA256SUMS.txt` 校驗僅於獨立的 `keykey-preferences` 內按需執行。
@@ -308,17 +323,17 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
 
 ## 從原始碼編譯與測試
 
-需求：Ubuntu 24.04 LTS 或相容發行版、Rust（`1.85+`）與以下系統開發套件：
+需求：Ubuntu 24.04 LTS（或 Fedora Workstation 41+）、Rust（`1.85+`）與以下系統開發套件：
 
 ```bash
-# 0. 安裝編譯、GTK 3、IBus 與無頭 Wayland/IBus 測試依賴
+# 0. 安裝編譯、GTK 3、IBus 與無頭 Wayland/IBus 測試依賴（Ubuntu）
 sudo apt-get update && sudo apt-get install -y \
   build-essential pkg-config cargo \
-  libgtk-3-dev libibus-1.0-dev ibus libsqlite3-dev libicu-dev \
+  libgtk-3-dev libibus-1.0-dev ibus libsqlite3-dev libglib2.0-dev \
   libx11-dev libxi-dev fonts-noto-cjk dpkg-dev gettext \
   python3 xvfb dbus-x11 weston xwayland x11-utils python3-gi gir1.2-ibus-1.0
 
-# 1. 執行純 Rust 語言引擎單元測試（112 項）
+# 1. 執行純 Rust 語言引擎單元測試（113 項）
 cargo test --manifest-path EngineRust/Cargo.toml --lib
 
 # 2. 編譯原生 Linux 執行檔（ibus-engine-keykey、keykey-preferences、keykey-setup、keykey-pad、keykey-cli）
@@ -327,12 +342,30 @@ cargo test --manifest-path EngineRust/Cargo.toml --lib
 # 3. 打包 Ubuntu .deb 與 SHA256SUMS.txt
 ./Packaging/ubuntu/build-deb.sh
 
-# 4. 執行完整 Linux 冒煙與整合測試（含 RelaxHK、零非原子寫入稽核及 Weston + IBus 端對端測試）
+# 4. 執行完整 Linux 冒煙與整合測試（含 RelaxHK、零非原子寫入與零 libicu 稽核及 Weston + IBus 端對端測試）
 ./Tools/smoke-linux.sh
 
 # 5. 本機安裝測試
-sudo apt install ./dist/keykey_1.1.1_$(dpkg --print-architecture).deb
+sudo apt install ./dist/keykey_1.1.2_$(dpkg --print-architecture).deb
 ```
+
+<details>
+<summary><strong>Fedora Workstation 41+ 從原始碼編譯與打包 <code>.rpm</code></strong></summary>
+
+```bash
+sudo dnf install -y \
+  gcc make pkgconf-pkg-config cargo rust \
+  gtk3-devel ibus-devel ibus sqlite-devel glib2-devel \
+  libX11-devel libXi-devel rpm-build gettext python3 \
+  google-noto-sans-cjk-ttc-fonts unifont-ttf-fonts desktop-file-utils shared-mime-info hicolor-icon-theme
+
+cargo test --manifest-path EngineRust/Cargo.toml --lib
+./Tools/build-linux.sh
+./Packaging/fedora/build-rpm.sh
+sudo dnf install ./dist/keykey-1.1.2-1.$(uname -m).rpm
+```
+
+</details>
 
 <details>
 <summary><strong>專案目錄結構（<code>KeyKeyLinux/</code>）</strong></summary>
@@ -348,7 +381,9 @@ KeyKeyLinux/
 │   ├── include/       # keykey_linux.h、keykey_ui.h
 │   ├── data/          # IBus 元件 XML、.desktop 啟動器、MIME 設定與 keykey.svg 圖示
 │   └── po/            # zh_HK / zh_TW / zh_CN gettext 翻譯檔
-├── Packaging/ubuntu/  # .deb 打包腳本、DEBIAN 控制檔與解除安裝腳本
+├── Packaging/
+│   ├── ubuntu/        # .deb 打包腳本、DEBIAN 控制檔與解除安裝腳本
+│   └── fedora/        # Fedora Workstation .rpm spec 與打包腳本
 ├── Tools/             # build-linux.sh、smoke-linux.sh、asga-deb-gate.sh、BuildDatabase.py
 └── docs/assets/       # README 原生 Ubuntu 截圖、向量徽章與系統架構圖
 ```

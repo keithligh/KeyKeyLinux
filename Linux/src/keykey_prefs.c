@@ -18,7 +18,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.1.1"
+#define KEYKEY_APP_VERSION "1.1.2"
 
 typedef struct {
     char name[128];
@@ -4650,11 +4650,11 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     gtk_container_set_border_width(GTK_CONTAINER(box), 14);
     app->horiz = combo(app);
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->horiz), "vertical", prefs_t(app, "直式候選窗 (經典 KeyKey)", "竖式候选窗 (经典 KeyKey)", "Vertical (Classic KeyKey)"));
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->horiz), "horizontal", prefs_t(app, "橫式候選窗 (現代 Ubuntu)", "横式候选窗 (现代 Ubuntu)", "Horizontal (Modern Ubuntu)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->horiz), "horizontal", prefs_t(app, "橫式候選窗 (現代 Linux)", "横式候选窗 (现代 Linux)", "Horizontal (Modern Linux)"));
     g_signal_connect(app->horiz, "changed", G_CALLBACK(on_preview_changed), app);
     gtk_widget_set_no_show_all(app->horiz, TRUE);
     app->theme = combo(app);
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Auto", prefs_t(app, "跟隨 Ubuntu 系統主題", "跟随 Ubuntu 系统主题", "Follow Ubuntu System Theme"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Auto", prefs_t(app, "跟隨 Linux 系統主題", "跟随 Linux 系统主题", "Follow Linux System Theme"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Light", prefs_t(app, "淺色主題 (Light)", "浅色主题 (Light)", "Light"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Dark", prefs_t(app, "深色主題 (Dark)", "深色主题 (Dark)", "Dark"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Classic", prefs_t(app, "經典 KeyKey 紫黑主題", "经典 KeyKey 紫黑主题", "Classic KeyKey Purple Dark"));
@@ -4718,7 +4718,7 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     GtkWidget *horiz_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_set_halign(horiz_box, GTK_ALIGN_START);
     app->horiz_v = gtk_radio_button_new_with_label(NULL, prefs_t(app, "直式候選窗 (經典 KeyKey)", "竖式候选窗 (经典 KeyKey)", "Vertical (Classic KeyKey)"));
-    app->horiz_h = gtk_radio_button_new_with_label_from_widget(GTK_RADIO_BUTTON(app->horiz_v), prefs_t(app, "橫式候選窗 (現代 Ubuntu)", "横式候选窗 (现代 Ubuntu)", "Horizontal (Modern Ubuntu)"));
+    app->horiz_h = gtk_radio_button_new_with_label_from_widget(GTK_RADIO_BUTTON(app->horiz_v), prefs_t(app, "橫式候選窗 (現代 Linux)", "横式候选窗 (现代 Linux)", "Horizontal (Modern Linux)"));
     gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(app->horiz_v), FALSE);
     gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(app->horiz_h), FALSE);
     gtk_widget_set_name(app->horiz_v, "kk-seg-left");
@@ -5217,10 +5217,83 @@ static int is_safe_release_version(const char *ver) {
     return has_digit;
 }
 
-static int is_safe_deb_asset_name(const char *name) {
+static int is_safe_pkg_asset_name(const char *name) {
     if (!name || !name[0] || strlen(name) >= 256) return 0;
     if (strchr(name, '/') || strchr(name, '\\') || strstr(name, "..")) return 0;
-    return g_str_has_suffix(name, ".deb") ? 1 : 0;
+    return (g_str_has_suffix(name, ".deb") || g_str_has_suffix(name, ".rpm")) ? 1 : 0;
+}
+
+static int os_release_line_has_token(const char *line, const char *tok) {
+    if (!line || !tok || !tok[0]) return 0;
+    size_t tlen = strlen(tok);
+    const char *p = line;
+    while (*p) {
+        while (*p && !g_ascii_isalnum(*p) && *p != '_' && *p != '-') p++;
+        const char *start = p;
+        while (*p && (g_ascii_isalnum(*p) || *p == '_' || *p == '-')) p++;
+        if ((size_t)(p - start) == tlen && g_ascii_strncasecmp(start, tok, tlen) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int detect_prefer_rpm_from_os_release(const char *path) {
+    if (!path || !path[0]) return -1;
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    char line[512];
+    int saw_rpm = 0;
+    int saw_deb = 0;
+    while (fgets(line, sizeof(line), f)) {
+        const char *val = NULL;
+        if (strncmp(line, "ID=", 3) == 0) val = line + 3;
+        else if (strncmp(line, "ID_LIKE=", 8) == 0) val = line + 8;
+        if (!val) continue;
+        if (os_release_line_has_token(val, "fedora") ||
+            os_release_line_has_token(val, "rhel") ||
+            os_release_line_has_token(val, "centos") ||
+            os_release_line_has_token(val, "rocky") ||
+            os_release_line_has_token(val, "almalinux") ||
+            os_release_line_has_token(val, "suse") ||
+            os_release_line_has_token(val, "opensuse") ||
+            os_release_line_has_token(val, "mageia") ||
+            os_release_line_has_token(val, "openmandriva")) {
+            saw_rpm = 1;
+        }
+        if (os_release_line_has_token(val, "ubuntu") ||
+            os_release_line_has_token(val, "debian")) {
+            saw_deb = 1;
+        }
+    }
+    fclose(f);
+    if (saw_rpm && !saw_deb) return 1;
+    if (saw_deb) return 0;
+    return -1;
+}
+
+static int detect_prefer_rpm_package(void) {
+    const char *override = getenv("KEYKEY_PKG_FORMAT");
+    if (override && override[0]) {
+        if (!strcasecmp(override, "rpm")) return 1;
+        if (!strcasecmp(override, "deb")) return 0;
+    }
+    int from_os = detect_prefer_rpm_from_os_release("/etc/os-release");
+    if (from_os >= 0) return from_os;
+    if (access("/etc/redhat-release", F_OK) == 0 && access("/etc/debian_version", F_OK) != 0) {
+        return 1;
+    }
+    return 0;
+}
+
+static void format_release_asset_name(const char *ver, int prefer_rpm, const char *machine,
+                                      char *out, size_t out_len) {
+    int is_arm64 = (machine && (!strcmp(machine, "aarch64") || !strcmp(machine, "arm64")));
+    if (prefer_rpm) {
+        snprintf(out, out_len, "keykey-%s-1.%s.rpm", ver, is_arm64 ? "aarch64" : "x86_64");
+    } else {
+        snprintf(out, out_len, "keykey_%s_%s.deb", ver, is_arm64 ? "arm64" : "amd64");
+    }
 }
 
 static int copy_file_atomic_0644(const char *src_path, const char *dest_path) {
@@ -5298,7 +5371,7 @@ static int is_existing_dir(const char *path) {
 static void finish_verified_download_ex(PrefsApp *app, const char *sums_path, const char *deb_path,
                                         const char *override_dir, char *out_dest, size_t out_dest_len,
                                         int spawn_open) {
-    if (!is_safe_deb_asset_name(app->asset_name)) {
+    if (!is_safe_pkg_asset_name(app->asset_name)) {
         set_update_failed(app, "Invalid installer asset filename.");
         unlink(sums_path);
         unlink(deb_path);
@@ -5427,9 +5500,9 @@ static void apply_release_json(PrefsApp *app, const char *out) {
         return;
     }
     struct utsname u;
-    const char *arch = "amd64";
-    if (uname(&u) == 0 && (!strcmp(u.machine, "aarch64") || !strcmp(u.machine, "arm64"))) arch = "arm64";
-    snprintf(app->asset_name, sizeof(app->asset_name), "keykey_%s_%s.deb", ver, arch);
+    const char *machine = (uname(&u) == 0) ? u.machine : "x86_64";
+    format_release_asset_name(ver, detect_prefer_rpm_package(), machine,
+                              app->asset_name, sizeof(app->asset_name));
     find_release_asset(out, app->asset_name, app->pkg_url, sizeof(app->pkg_url));
     find_release_asset(out, "SHA256SUMS.txt", app->sums_url, sizeof(app->sums_url));
     app->update_kind = 3;
@@ -6393,28 +6466,67 @@ static int run_updater_selftest(void) {
         return 1;
     }
 
+    const char *prev_pkg_fmt = getenv("KEYKEY_PKG_FORMAT");
+    char saved_pkg_fmt[32] = {0};
+    if (prev_pkg_fmt) snprintf(saved_pkg_fmt, sizeof(saved_pkg_fmt), "%s", prev_pkg_fmt);
+
     struct utsname u;
-    const char *arch = "amd64";
-    if (uname(&u) == 0 && (!strcmp(u.machine, "aarch64") || !strcmp(u.machine, "arm64"))) arch = "arm64";
-    char want_asset[128];
-    snprintf(want_asset, sizeof(want_asset), "keykey_9.9.9_%s.deb", arch);
-    char json[1024];
+    const char *machine = (uname(&u) == 0) ? u.machine : "x86_64";
+    char want_deb[128], want_rpm[128];
+    format_release_asset_name("9.9.9", 0, machine, want_deb, sizeof(want_deb));
+    format_release_asset_name("9.9.9", 1, machine, want_rpm, sizeof(want_rpm));
+    char json[1536];
     snprintf(json, sizeof(json),
              "{\"tag_name\":\"v9.9.9\","
              "\"html_url\":\"https://github.com/keithligh/KeyKeyLinux/releases/tag/v9.9.9\","
              "\"assets\":["
              "{\"browser_download_url\":\"https://github.com/keithligh/KeyKeyLinux/releases/download/v9.9.9/%s\"},"
+             "{\"browser_download_url\":\"https://github.com/keithligh/KeyKeyLinux/releases/download/v9.9.9/%s\"},"
              "{\"browser_download_url\":\"https://github.com/keithligh/KeyKeyLinux/releases/download/v9.9.9/SHA256SUMS.txt\"}"
              "]}",
-             want_asset);
+             want_deb, want_rpm);
+
+    /* Verify live host /etc/os-release detection with KEYKEY_PKG_FORMAT unset. */
+    unsetenv("KEYKEY_PKG_FORMAT");
+    int host_prefer_rpm = detect_prefer_rpm_package();
+    PrefsApp live_app;
+    memset(&live_app, 0, sizeof(live_app));
+    snprintf(live_app.ui_lang_code, sizeof(live_app.ui_lang_code), "en");
+    apply_release_json(&live_app, json);
+    if (live_app.update_kind != 3 || strcmp(live_app.latest_ver, "9.9.9") != 0 ||
+        strcmp(live_app.asset_name, host_prefer_rpm ? want_rpm : want_deb) != 0 ||
+        !live_app.pkg_url[0] || !live_app.sums_url[0]) {
+        fprintf(stderr, "updater-selftest: live /etc/os-release release selection failed (prefer_rpm=%d got=%s)\n",
+                host_prefer_rpm, live_app.asset_name);
+        if (saved_pkg_fmt[0]) setenv("KEYKEY_PKG_FORMAT", saved_pkg_fmt, 1); else unsetenv("KEYKEY_PKG_FORMAT");
+        return 1;
+    }
+
+    setenv("KEYKEY_PKG_FORMAT", "deb", 1);
     memset(&app, 0, sizeof(app));
     snprintf(app.ui_lang_code, sizeof(app.ui_lang_code), "en");
     apply_release_json(&app, json);
     if (app.update_kind != 3 || strcmp(app.latest_ver, "9.9.9") != 0 ||
-        strcmp(app.asset_name, want_asset) != 0 || !app.pkg_url[0] || !app.sums_url[0]) {
-        fprintf(stderr, "updater-selftest: valid v9.9.9 release JSON parse failed\n");
+        strcmp(app.asset_name, want_deb) != 0 || !app.pkg_url[0] || !app.sums_url[0]) {
+        fprintf(stderr, "updater-selftest: valid v9.9.9 .deb release JSON parse failed\n");
+        if (saved_pkg_fmt[0]) setenv("KEYKEY_PKG_FORMAT", saved_pkg_fmt, 1); else unsetenv("KEYKEY_PKG_FORMAT");
         return 1;
     }
+
+    PrefsApp rpm_app;
+    setenv("KEYKEY_PKG_FORMAT", "rpm", 1);
+    memset(&rpm_app, 0, sizeof(rpm_app));
+    snprintf(rpm_app.ui_lang_code, sizeof(rpm_app.ui_lang_code), "en");
+    apply_release_json(&rpm_app, json);
+    if (rpm_app.update_kind != 3 || strcmp(rpm_app.latest_ver, "9.9.9") != 0 ||
+        strcmp(rpm_app.asset_name, want_rpm) != 0 || !rpm_app.pkg_url[0] || !rpm_app.sums_url[0]) {
+        fprintf(stderr, "updater-selftest: valid v9.9.9 .rpm release JSON parse failed (got=%s)\n", rpm_app.asset_name);
+        if (saved_pkg_fmt[0]) setenv("KEYKEY_PKG_FORMAT", saved_pkg_fmt, 1); else unsetenv("KEYKEY_PKG_FORMAT");
+        return 1;
+    }
+
+    if (saved_pkg_fmt[0]) setenv("KEYKEY_PKG_FORMAT", saved_pkg_fmt, 1); else unsetenv("KEYKEY_PKG_FORMAT");
+    const char *want_asset = want_deb;
 
     char tmp_root[] = "/tmp/keykey-upd-test-XXXXXX";
     if (!mkdtemp(tmp_root)) {
@@ -6501,6 +6613,41 @@ static int run_updater_selftest(void) {
     }
     unlink(out_dest);
 
+    /* Also verify RPM verified download staging end-to-end. */
+    dfd = open(deb_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (dfd < 0 || write(dfd, payload, strlen(payload)) != (ssize_t)strlen(payload) || close(dfd) != 0) {
+        if (dfd >= 0) close(dfd);
+        fprintf(stderr, "updater-selftest: could not write rpm fixture\n");
+        rmdir(dl_dir);
+        rmdir(tmp_root);
+        return 1;
+    }
+    sn = snprintf(sums_line, sizeof(sums_line), "%s  %s\n", digest, want_rpm);
+    if (sn <= 0 || (size_t)sn >= sizeof(sums_line) ||
+        kk_linux_write_atomic(sums_path, sums_line, (size_t)sn, 1) != 0) {
+        fprintf(stderr, "updater-selftest: could not write rpm sums fixture\n");
+        unlink(deb_path);
+        rmdir(dl_dir);
+        rmdir(tmp_root);
+        return 1;
+    }
+    out_dest[0] = 0;
+    finish_verified_download_ex(&rpm_app, sums_path, deb_path, dl_dir, out_dest, sizeof(out_dest), 0);
+    if (rpm_app.update_kind != 5 || !g_str_has_suffix(out_dest, ".rpm") ||
+        stat(out_dest, &st) != 0 || (st.st_mode & 0777) != 0644 ||
+        (size_t)st.st_size != strlen(payload) ||
+        access(deb_path, F_OK) == 0 || access(sums_path, F_OK) == 0) {
+        fprintf(stderr, "updater-selftest: valid verified RPM download staging failed (kind=%d dest=%s)\n",
+                rpm_app.update_kind, out_dest);
+        unlink(out_dest);
+        unlink(deb_path);
+        unlink(sums_path);
+        rmdir(dl_dir);
+        rmdir(tmp_root);
+        return 1;
+    }
+    unlink(out_dest);
+
     dfd = open(deb_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (dfd >= 0) {
         ssize_t wn = write(dfd, payload, strlen(payload));
@@ -6524,9 +6671,51 @@ static int run_updater_selftest(void) {
         return 1;
     }
 
+    /* Verify /etc/os-release parser token matching across synthetic distro fixtures. */
+    {
+        static const struct {
+            const char *name;
+            const char *content;
+            int expected;
+        } osrel_cases[] = {
+            {"fedora", "NAME=\"Fedora Linux\"\nID=fedora\nVERSION_ID=41\n", 1},
+            {"fedora-like", "ID=nobara\nID_LIKE=\"fedora\"\n", 1},
+            {"ubuntu", "NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\n", 0},
+            {"substring-guard", "ID=myfedora\nID_LIKE=arch\n", -1},
+        };
+        char osrel_path[256];
+        snprintf(osrel_path, sizeof(osrel_path), "%s/os-release", tmp_root);
+        for (size_t i = 0; i < sizeof(osrel_cases) / sizeof(osrel_cases[0]); i++) {
+            if (kk_linux_write_atomic(osrel_path, osrel_cases[i].content,
+                                      strlen(osrel_cases[i].content), 1) != 0) {
+                fprintf(stderr, "updater-selftest: could not write os-release fixture %s\n", osrel_cases[i].name);
+                unlink(osrel_path);
+                rmdir(dl_dir);
+                rmdir(tmp_root);
+                return 1;
+            }
+            int got = detect_prefer_rpm_from_os_release(osrel_path);
+            if (got != osrel_cases[i].expected) {
+                fprintf(stderr, "updater-selftest: os-release fixture %s got=%d want=%d\n",
+                        osrel_cases[i].name, got, osrel_cases[i].expected);
+                unlink(osrel_path);
+                rmdir(dl_dir);
+                rmdir(tmp_root);
+                return 1;
+            }
+        }
+        unlink(osrel_path);
+        if (detect_prefer_rpm_from_os_release(osrel_path) != -1) {
+            fprintf(stderr, "updater-selftest: missing os-release did not return -1\n");
+            rmdir(dl_dir);
+            rmdir(tmp_root);
+            return 1;
+        }
+    }
+
     rmdir(dl_dir);
     rmdir(tmp_root);
-    printf("updater-selftest OK\n");
+    printf("updater-selftest OK (host_pkg=%s)\n", host_prefer_rpm ? "rpm" : "deb");
     return 0;
 }
 

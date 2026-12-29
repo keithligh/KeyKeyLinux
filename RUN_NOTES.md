@@ -1,5 +1,12 @@
 # Engineering Run Notes
 
+## KKU-2026-12-29-V112 — Native Fedora Workstation `.rpm`, GLib NFC & v1.1.2
+
+- **Hypothesis:** Replacing the single version-pinned `libicu` NFC helper in `EngineRust/src/linux_text.c` with ABI-stable GLib `g_utf8_normalize` (`libglib-2.0.so.0`), adding native Fedora Workstation (GNOME + IBus) `.rpm` packaging (`Packaging/fedora/{keykey.spec,build-rpm.sh}`) derived from `KEYKEY_APP_VERSION` SSOT, adding runtime `/etc/os-release` `.deb`/`.rpm` selection in `keykey-preferences`, and adding non-blocking Fedora 41 `x86_64` + `aarch64` CI jobs ships Fedora Workstation `.rpm` packages with near-zero maintenance while keeping Ubuntu `.deb` Tier-1 untouched.
+- **Smoke:** `cargo test --manifest-path EngineRust/Cargo.toml --lib --offline` (`113` tests including `test_linux_glib_nfc_normalization_and_interior_nul`), `./Tools/build-linux.sh`, `Packaging/fedora/build-rpm.sh` + `dnf install` + `./Tools/smoke-linux.sh` inside Fedora 41, and clean rebuild + `./Packaging/ubuntu/build-deb.sh` + `dpkg -i` + `./Tools/smoke-linux.sh` inside Ubuntu 24.04 (including zero `libicu` linkage across all 5 binaries and dual `.deb` + `.rpm` `--updater-selftest`).
+- **Assurance receipt:** Hash-bound `receipts/keykey-1.1.2.{benchmark,assurance}.json` (`advisory_only: true`, `await_human_release_approval`).
+- **Decision:** Staged locally on `main`; awaiting local user testing and explicit human release approval before tagging or pushing.
+
 ## KKU-2026-12-29-V111 — Sync KeyKeyWin v1.1.1 (`970009f`) & native Linux IBus/atomic persistence hardening
 
 - **Hypothesis:** Syncing `KeyKeyWin@v1.1.1` (`970009f`) `EngineRust/` (`atomic_io.rs`, `OVIMGeneric` prefix-gap continuity & dead-key beep preservation, `BlendedMixed` TC2SC/passthrough bigram & digit resets, `user_db` dirty-queue coalescing & immutable URI reads, `kk_session_activate` reload deferral) while preserving Linux `linux_ffi.rs`/`kk_plist_*` shims, enforcing tracked-session reload deferral and `IBUS_INPUT_PURPOSE_PASSWORD` scrubbing/recovery/reset in `ibus_engine.c`, fixing multi-monitor/origin-zero caret anchoring in `keykey_ui.c`, unifying all C durable writes under `kk_linux_write_atomic` + parent-dir `fsync`, and bumping to `1.1.1` eliminates candidate-window disappearance, stale password lockouts, and partial-write hazards on Ubuntu.

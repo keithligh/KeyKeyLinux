@@ -3,7 +3,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-VERSION="1.1.1"
+VERSION="$(sed -n 's/^#define KEYKEY_APP_VERSION "\([^"]*\)"/\1/p' "$ROOT_DIR/Linux/src/keykey_prefs.c")"
+test -n "$VERSION" || { echo "Unable to read KEYKEY_APP_VERSION from Linux/src/keykey_prefs.c" >&2; exit 1; }
 ARCH="$(dpkg --print-architecture)"
 STAGE="$ROOT_DIR/dist/keykey_${VERSION}_${ARCH}"
 OUT="$ROOT_DIR/dist/keykey_${VERSION}_${ARCH}.deb"
@@ -75,7 +76,9 @@ mkdir -p "$ROOT_DIR/dist"
 dpkg-deb --root-owner-group --build "$STAGE" "$OUT"
 (
   cd "$ROOT_DIR/dist"
-  sha256sum keykey_"${VERSION}"_*.deb > SHA256SUMS.txt
+  shopt -s nullglob
+  pkgs=(keykey_"${VERSION}"_*.deb keykey-"${VERSION}"-*.rpm)
+  sha256sum "${pkgs[@]}" > SHA256SUMS.txt
   sha256sum -c SHA256SUMS.txt >/dev/null
 )
 echo "Built $OUT"

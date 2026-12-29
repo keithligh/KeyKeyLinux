@@ -20,7 +20,7 @@ fn main() {
     cc.arg(&obj);
 
     if let Ok(output) = Command::new("pkg-config")
-        .args(["--cflags", "icu-uc", "icu-i18n"])
+        .args(["--cflags", "glib-2.0"])
         .output()
     {
         if output.status.success() {
@@ -49,8 +49,6 @@ fn main() {
 
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-lib=static=kk_linux_text");
-    println!("cargo:rustc-link-lib=icuuc");
-    println!("cargo:rustc-link-lib=icui18n");
-    println!("cargo:rustc-link-lib=icudata");
+    println!("cargo:rustc-link-lib=glib-2.0");
     println!("cargo:rustc-link-lib=sqlite3");
 }

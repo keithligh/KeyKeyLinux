@@ -1,6 +1,6 @@
 # KeyKey Ubuntu Linux product plan
 
-KeyKey for Ubuntu is a native Linux IME. This plan lists the shared KeyKey feature set and the Linux surfaces that ship it. Platform plumbing uses IBus, GTK, and the `.deb` journey.
+KeyKey for Ubuntu is a native Linux IME. This plan lists the shared KeyKey feature set and the Linux surfaces that ship it. Platform plumbing uses IBus, GTK 3, ABI-stable GLib NFC (`libglib-2.0.so.0`, zero `libicu` SONAME pin), Ubuntu `.deb` (Tier-1), and Fedora Workstation (GNOME + IBus) `.rpm`.
 
 Status values: `present`, `partial`, `missing`, `platform`.
 
@@ -91,7 +91,7 @@ Ubuntu: present. `.cin` open-with is registered. Built-in tables have no `內建
 ### Appearance
 Orientation, theme Auto/Light/Dark/Classic, font size 10–32, named color presets plus hex, live candidate preview, floating bar, transparent bar, floating buffer, punctuation follows cursor, 750 ms toast, error sound, live typing sandbox.
 
-Ubuntu: present. Orientation uses a joined segmented control. Candidate font size is clamped to `11...32`. The vertical live preview highlight row uses `max(180, fontSize * 7.5)` width. Appearance copy uses Ubuntu names: `跟隨 Ubuntu 系統主題` and `橫式候選窗 (現代 Ubuntu)`. The sandbox is a normal text field. When settings are dirty, the Apply Now bar appears above the sandbox with the orange info icon. When KeyKey is the active IBus input source, typing goes through KeyKey: the sandbox committed `唔該` from `mgoi`. Apply normalizes candidate colors and removes legacy `BackgroundColor` / `TextColor`. A custom highlight, background, or text hex updates the preset combo to the `自訂 (#RRGGBB)` row. Apply writes the canonical color value back into the hex field. Choosing `跟隨主題預設` clears the hex field and restores the theme fallback swatch. Changing the UI language keeps the sandbox text. Apply while a composition is open refreshes the candidate panel, floating buffer, and inline preedit.
+Ubuntu: present. Orientation uses a joined segmented control. Candidate font size is clamped to `11...32`. The vertical live preview highlight row uses `max(180, fontSize * 7.5)` width. Appearance copy uses distro-neutral Linux names: `跟隨 Linux 系統主題` and `橫式候選窗 (現代 Linux)`. The sandbox is a normal text field. When settings are dirty, the Apply Now bar appears above the sandbox with the orange info icon. When KeyKey is the active IBus input source, typing goes through KeyKey: the sandbox committed `唔該` from `mgoi`. Apply normalizes candidate colors and removes legacy `BackgroundColor` / `TextColor`. A custom highlight, background, or text hex updates the preset combo to the `自訂 (#RRGGBB)` row. Apply writes the canonical color value back into the hex field. Choosing `跟隨主題預設` clears the hex field and restores the theme fallback swatch. Changing the UI language keeps the sandbox text. Apply while a composition is open refreshes the candidate panel, floating buffer, and inline preedit.
 
 ### Phrases
 Filter, Cantonese/Pinyin/Phonetic reading mode, autofill from lexicon (`@CANTO_SCHEME:scheme:char` in Cantonese mode, `@PINYIN:char` in Pinyin mode), add with scheme-prefix or `pinyin:` normalization, reject retired `粵簡:` / `ca:`, edit selected reading, delete, import, export, exclusions restore.
@@ -106,7 +106,7 @@ Ubuntu: present. Custom categories appear above built-in categories, built-in ro
 ### About
 Version, diagnostics (lexicon version, mmap, unigram/bigram counts, paths), manual update check, SHA-256 verified download against `SHA256SUMS.txt`, GitHub HTTPS allowlist, license and notices.
 
-Ubuntu: present. Check and SHA-256 download are implemented; a live GitHub release is required to exercise the download path. Checking shows Cancel, idle status is empty, diagnostics use the `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.1.1` version. The GitHub releases link is a leading caption link under the author row. Changing the UI language keeps the current update status and retranslates it. About notices load `LICENSE.txt` from the data directory first, and the View Notices button shares one horizontal row with the notices copy. A release that is not newer reports `目前已是最新版本`. Preferences load and save the `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key. Save failures show the red banner with the locale error text.
+Ubuntu / Fedora: present. Check and SHA-256 download are implemented for both `.deb` (`amd64`/`arm64`) and Fedora `.rpm` (`x86_64`/`aarch64`) selected automatically via `/etc/os-release` (verified via `--updater-selftest`); a live GitHub release is required to exercise the download path. Checking shows Cancel, idle status is empty, diagnostics use the `Lexicon:` line plus `User Data:`, and every failed check or verify path uses `檢查或驗證失敗：`. The About header and update check use the shared `1.1.2` version. The GitHub releases link is a leading caption link under the author row. Changing the UI language keeps the current update status and retranslates it. About notices load `LICENSE.txt` from the data directory first, and the View Notices button shares one horizontal row with the notices copy. A release that is not newer reports `目前已是最新版本`. Preferences load and save the `KeyboardFormShouldFollowCursor` key and drop the legacy `ShouldKeyboardFollowCursor` key. Save failures show the red banner with the locale error text.
 
 Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escape cancels, Return confirms OK, `--tab`, `--import-cin`, `--help`. Tab chips stay 74×46 and do not stretch across the window. A divider sits under the nine-tab strip and above the footer. Save failures show the red banner above the footer. Stepper labels include the live value once, including `候選字體大小： N pt`. Scrolling a Preferences page leaves combo values unchanged.
 
@@ -114,7 +114,7 @@ Window chrome: Cancel / Apply / OK, Apply only when dirty, Cancel reloads, Escap
 
 | Feature | Ubuntu |
 | :--- | :--- |
-| Desktop `.deb` install, first-run setup, `mgoi` → `唔該` | present: Start KeyKey follows `zh-HK`, `zh-CN`, and English; desktop launchers, the `.cin` MIME comment, and IBus component descriptions include `zh_HK`, `zh_TW`, and `zh_CN` |
+| Desktop `.deb` (Ubuntu LTS Tier-1) & `.rpm` (Fedora Workstation GNOME + IBus) install, first-run setup, `mgoi` → `唔該` | present: Start KeyKey follows `zh-HK`, `zh-CN`, and English; desktop launchers, the `.cin` MIME comment, and IBus component descriptions include `zh_HK`, `zh_TW`, and `zh_CN` |
 | Uninstall keeps user data unless purged | present |
 | IME process stays offline | present |
 | Shared `.plist` and `SmartMandarinUserData.db` user data | present |

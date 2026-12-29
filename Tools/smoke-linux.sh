@@ -192,10 +192,10 @@ grep -q 'kk-about-github' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "About Gi
 grep -q 'gtk_label_set_single_line_mode' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences tab titles can wrap"
 grep -q '#kk-tab label.*font-size: 11pt' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences tab titles are not the 11 pt size"
 grep -q '僅傳統 Big5 字集（預設）' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Character-set picker is missing the Traditional Big5 default label"
-grep -q '跟隨 Ubuntu 系統主題' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Appearance Auto theme still names macOS instead of Ubuntu"
+grep -q '跟隨 Linux 系統主題' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Appearance Auto theme still names macOS instead of Linux"
 grep -q 'Could not load the KeyKey lexicon' "$ROOT_DIR/Linux/src/keykey_pad.c" || fail "Typing pad lexicon error is not localized for English"
 grep -q '无法加载 KeyKey 词库' "$ROOT_DIR/Linux/src/keykey_pad.c" || fail "Typing pad lexicon error is not localized for zh-CN"
-grep -q '橫式候選窗 (現代 Ubuntu)' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Appearance horizontal candidate label still names macOS instead of Ubuntu"
+grep -q '橫式候選窗 (現代 Linux)' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Appearance horizontal candidate label still names macOS instead of Linux"
 grep -q 'loaded_primary' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences can overwrite a live input-method change"
 grep -q 'plist_monitor' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences does not watch live input-method changes"
 grep -q 'poll_prefs_plist' "$ROOT_DIR/Linux/src/keykey_prefs.c" || fail "Preferences does not poll the shared plist for live input-method changes"
@@ -295,7 +295,13 @@ grep -q 'Name\[zh_CN\]=KeyKey 打字练习' "$ROOT_DIR/Linux/data/keykey-pad.des
 grep -q 'xml:lang="zh_CN"' "$ROOT_DIR/Linux/data/keykey-cin.xml" || fail ".cin MIME comment is missing Simplified Chinese"
 test -f "$ROOT_DIR/build/locale/zh_HK/LC_MESSAGES/keykey.mo" || fail "zh_HK IBus catalog missing"
 test -f "$ROOT_DIR/build/locale/zh_CN/LC_MESSAGES/keykey.mo" || fail "zh_CN IBus catalog missing"
-zh_cn_desc="$(LANGUAGE=zh_CN LANG=C.UTF-8 TEXTDOMAINDIR="$ROOT_DIR/build/locale" gettext -d keykey "Cantonese-first Traditional Chinese input (Yale, Jyutping, Quick, Cangjie, Stroke, Pinyin, Phonetic, .cin)")"
+zh_cn_locale="C.UTF-8"
+if locale -a 2>/dev/null | grep -qiE '^zh_CN\.utf-?8$'; then
+  zh_cn_locale="zh_CN.UTF-8"
+elif locale -a 2>/dev/null | grep -qiE '^en_US\.utf-?8$'; then
+  zh_cn_locale="en_US.UTF-8"
+fi
+zh_cn_desc="$(LANGUAGE=zh_CN LC_ALL="$zh_cn_locale" LANG="$zh_cn_locale" TEXTDOMAINDIR="$ROOT_DIR/build/locale" gettext -d keykey "Cantonese-first Traditional Chinese input (Yale, Jyutping, Quick, Cangjie, Stroke, Pinyin, Phonetic, .cin)")"
 has "粤语优先" "$zh_cn_desc" || fail "zh_CN IBus description was not translated: $zh_cn_desc"
 grep -q 'fonts-hanazono' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "package does not depend on a CJK Extension B font"
 plane2_fonts="$(fc-list :charset=2011E family)"
@@ -356,10 +362,15 @@ fi
 grep -q '^Homepage: https://github.com/keithligh/KeyKeyLinux$' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "debian/control Homepage is not KeyKeyLinux"
 grep -q 'libc6 (>= 2.39)' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "debian/control is missing libc6 (>= 2.39) ABI floor"
 grep -q 'libgtk-3-0t64' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "debian/control is missing libgtk-3-0t64"
-grep -q 'libicu74' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "debian/control is missing libicu74"
-if grep -q 'libicu72' "$ROOT_DIR/Packaging/ubuntu/debian/control"; then
-  fail "debian/control still advertises incompatible libicu72 fallback"
+grep -q 'libglib2.0-0t64' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "debian/control is missing libglib2.0-0t64"
+if grep -q 'libicu' "$ROOT_DIR/Packaging/ubuntu/debian/control"; then
+  fail "debian/control still depends on version-fragile libicu"
 fi
+if ldd "$CLI" "$PREFS" "$PAD" "$SETUP" "$ENGINE" | grep -i 'libicu'; then
+  fail "Linux binaries still link version-fragile libicu"
+fi
+test -f "$ROOT_DIR/Packaging/fedora/keykey.spec" || fail "missing Packaging/fedora/keykey.spec"
+test -x "$ROOT_DIR/Packaging/fedora/build-rpm.sh" || fail "Packaging/fedora/build-rpm.sh is missing or not executable"
 grep -q 'curl' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "debian/control is missing curl for About updater"
 grep -q 'ca-certificates' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "debian/control is missing ca-certificates"
 grep -q 'xdg-utils' "$ROOT_DIR/Packaging/ubuntu/debian/control" || fail "debian/control is missing xdg-utils"

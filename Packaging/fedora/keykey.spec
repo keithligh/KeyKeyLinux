@@ -1,0 +1,126 @@
+%global debug_package %{nil}
+%global _build_id_links none
+
+Name:           keykey
+Version:        %{?_kk_version}%{!?_kk_version:1.1.2}
+Release:        1
+Summary:        KeyKey Cantonese-first Traditional Chinese IME (Fedora Workstation GNOME / IBus)
+License:        MIT AND CC0-1.0 AND CC-BY-4.0 AND Apache-2.0 AND Unicode-3.0
+URL:            https://github.com/keithligh/KeyKeyLinux
+
+Requires:       ibus
+Requires:       gtk3
+Requires:       glib2
+Requires:       sqlite-libs
+Requires:       libX11
+Requires:       libXi
+Requires:       xorg-x11-server-Xwayland
+Requires:       google-noto-sans-cjk-ttc-fonts
+Recommends:     unifont-ttf-fonts
+Requires:       curl
+Requires:       ca-certificates
+Requires:       xdg-utils
+
+%description
+KeyKey is an offline Cantonese-first Traditional Chinese IBus input method
+(Smart Cantonese NewYale default, Mixed Cangjie+Cantonese+EN, RelaxHK,
+NewYale, Quick/Cangjie 3 & 5, 5-Stroke, Orthodox Hanyu Pinyin, Smart and
+Traditional Phonetic, and custom .cin tables) with a floating status bar,
+candidate panel, symbol table, punctuation keyboard, and nine-tab GTK 3
+preferences app. Scoped for Fedora Workstation (GNOME + IBus).
+
+%install
+rm -rf %{buildroot}
+mkdir -p \
+  %{buildroot}%{_bindir} \
+  %{buildroot}%{_libexecdir} \
+  %{buildroot}%{_datadir}/keykey/Databases \
+  %{buildroot}%{_datadir}/keykey/DataTables \
+  %{buildroot}%{_datadir}/applications \
+  %{buildroot}%{_datadir}/ibus/component \
+  %{buildroot}%{_datadir}/icons/hicolor/scalable/apps \
+  %{buildroot}%{_sysconfdir}/xdg/autostart \
+  %{buildroot}%{_datadir}/doc/keykey \
+  %{buildroot}%{_datadir}/mime/packages \
+  %{buildroot}%{_datadir}/locale/zh_HK/LC_MESSAGES \
+  %{buildroot}%{_datadir}/locale/zh_TW/LC_MESSAGES \
+  %{buildroot}%{_datadir}/locale/zh_CN/LC_MESSAGES
+
+install -m 0755 "%{_kk_root}/build/keykey-cli" %{buildroot}%{_bindir}/keykey-cli
+install -m 0755 "%{_kk_root}/build/keykey-pad" %{buildroot}%{_bindir}/keykey-pad
+install -m 0755 "%{_kk_root}/build/keykey-preferences" %{buildroot}%{_bindir}/keykey-preferences
+install -m 0755 "%{_kk_root}/build/keykey-setup" %{buildroot}%{_bindir}/keykey-setup
+install -m 0755 "%{_kk_root}/build/ibus-engine-keykey" %{buildroot}%{_libexecdir}/ibus-engine-keykey
+install -m 0644 "%{_kk_root}/Databases/KeyKeyLexicon.klm" %{buildroot}%{_datadir}/keykey/Databases/KeyKeyLexicon.klm
+install -m 0644 "%{_kk_root}/DataTables/Relaxhk.cin" %{buildroot}%{_datadir}/keykey/DataTables/Relaxhk.cin
+install -m 0644 "%{_kk_root}/DataTables/NewYale.cin" %{buildroot}%{_datadir}/keykey/DataTables/NewYale.cin
+install -m 0644 "%{_kk_root}/LICENSE.txt" %{buildroot}%{_datadir}/keykey/LICENSE.txt
+install -m 0644 "%{_kk_root}/THIRD_PARTY_NOTICES.md" %{buildroot}%{_datadir}/keykey/THIRD_PARTY_NOTICES.md
+install -m 0644 "%{_kk_root}/Linux/data/keykey-setup.desktop" %{buildroot}%{_datadir}/applications/keykey-setup.desktop
+install -m 0644 "%{_kk_root}/Linux/data/keykey-pad.desktop" %{buildroot}%{_datadir}/applications/keykey-pad.desktop
+install -m 0644 "%{_kk_root}/Linux/data/keykey-preferences.desktop" %{buildroot}%{_datadir}/applications/keykey-preferences.desktop
+install -m 0644 "%{_kk_root}/Linux/data/keykey-setup-autostart.desktop" %{buildroot}%{_sysconfdir}/xdg/autostart/keykey-setup.desktop
+install -m 0644 "%{_kk_root}/Linux/data/keykey.svg" %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/keykey.svg
+install -m 0644 "%{_kk_root}/README.md" %{buildroot}%{_datadir}/doc/keykey/README.md
+install -m 0644 "%{_kk_root}/LICENSE" %{buildroot}%{_datadir}/doc/keykey/copyright
+install -m 0644 "%{_kk_root}/THIRD_PARTY_NOTICES.md" %{buildroot}%{_datadir}/doc/keykey/THIRD_PARTY_NOTICES.md
+install -m 0644 "%{_kk_root}/Linux/data/keykey-cin.xml" %{buildroot}%{_datadir}/mime/packages/keykey-cin.xml
+install -m 0644 "%{_kk_root}/build/locale/zh_HK/LC_MESSAGES/keykey.mo" %{buildroot}%{_datadir}/locale/zh_HK/LC_MESSAGES/keykey.mo
+install -m 0644 "%{_kk_root}/build/locale/zh_TW/LC_MESSAGES/keykey.mo" %{buildroot}%{_datadir}/locale/zh_TW/LC_MESSAGES/keykey.mo
+install -m 0644 "%{_kk_root}/build/locale/zh_CN/LC_MESSAGES/keykey.mo" %{buildroot}%{_datadir}/locale/zh_CN/LC_MESSAGES/keykey.mo
+sed "s|@LIBEXECDIR@|%{_libexecdir}|g" "%{_kk_root}/Linux/data/keykey.xml.in" > %{buildroot}%{_datadir}/ibus/component/keykey.xml
+
+sed -i 's/^Icon=.*/Icon=keykey/' \
+  %{buildroot}%{_datadir}/applications/keykey-pad.desktop \
+  %{buildroot}%{_datadir}/applications/keykey-preferences.desktop
+
+%post
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database -q %{_datadir}/applications || :
+fi
+if command -v update-mime-database >/dev/null 2>&1; then
+  update-mime-database %{_datadir}/mime >/dev/null 2>&1 || :
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  gtk-update-icon-cache -q %{_datadir}/icons/hicolor || :
+fi
+if command -v ibus >/dev/null 2>&1; then
+  ibus write-cache >/dev/null 2>&1 || :
+fi
+
+%postun
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database -q %{_datadir}/applications || :
+fi
+if command -v update-mime-database >/dev/null 2>&1; then
+  update-mime-database %{_datadir}/mime >/dev/null 2>&1 || :
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  gtk-update-icon-cache -q %{_datadir}/icons/hicolor || :
+fi
+if command -v ibus >/dev/null 2>&1; then
+  ibus write-cache >/dev/null 2>&1 || :
+fi
+
+%files
+%{_bindir}/keykey-cli
+%{_bindir}/keykey-pad
+%{_bindir}/keykey-preferences
+%{_bindir}/keykey-setup
+%{_libexecdir}/ibus-engine-keykey
+%{_datadir}/keykey/
+%{_datadir}/applications/keykey-setup.desktop
+%{_datadir}/applications/keykey-pad.desktop
+%{_datadir}/applications/keykey-preferences.desktop
+%config(noreplace) %{_sysconfdir}/xdg/autostart/keykey-setup.desktop
+%{_datadir}/icons/hicolor/scalable/apps/keykey.svg
+%{_datadir}/doc/keykey/
+%{_datadir}/mime/packages/keykey-cin.xml
+%{_datadir}/locale/zh_HK/LC_MESSAGES/keykey.mo
+%{_datadir}/locale/zh_TW/LC_MESSAGES/keykey.mo
+%{_datadir}/locale/zh_CN/LC_MESSAGES/keykey.mo
+%{_datadir}/ibus/component/keykey.xml
+
+%changelog
+* Tue Dec 29 2026 Keith Li <keith@keithli.com> - 1.1.2-1
+- Add native Fedora Workstation (GNOME + IBus) .rpm packaging and replace libicu NFC with ABI-stable GLib g_utf8_normalize

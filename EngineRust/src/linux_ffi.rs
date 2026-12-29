@@ -1,5 +1,5 @@
 //! Safe RAII Ubuntu/Linux FFI wrappers for inbox `libsqlite3`, POSIX
-//! `mmap` / `localtime_r`, and a small C shim for ICU NFC plus iconv
+//! `mmap` / `localtime_r`, and a small C shim for GLib NFC plus iconv
 //! CP950 / Big5-HKSCS.
 //!
 //! Zero external crates: drop-in `#[cfg(target_os = "linux")]` counterpart to
@@ -490,7 +490,7 @@ fn take_c_utf8(ptr: *mut c_char, len: usize) -> Option<String> {
     out
 }
 
-/// Normalizes a UTF-8 string to Unicode Normalization Form C (NFC) using ICU.
+/// Normalizes a UTF-8 string to Unicode Normalization Form C (NFC) using GLib.
 pub fn normalize_nfc(text: &str) -> String {
     if text.is_empty() || text.is_ascii() {
         return text.to_string();
@@ -771,5 +771,13 @@ mod tests {
         assert!(SqliteDb::open_readonly_immutable(Path::new("/a/測試/SmartMandarinUserData.db")).is_err());
         assert!(SqliteDb::open_readonly_immutable(Path::new(r"C:\測試\SmartMandarinUserData.db")).is_err());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_linux_glib_nfc_normalization_and_interior_nul() {
+        assert_eq!(normalize_nfc("e\u{0301}"), "\u{00E9}");
+        assert_eq!(normalize_nfc("o\u{0302}\u{0323}"), "\u{1ED9}");
+        assert_eq!(normalize_nfc("唔該"), "唔該");
+        assert_eq!(normalize_nfc("e\u{0301}\0a\u{0300}"), "\u{00E9}\0\u{00E0}");
     }
 }

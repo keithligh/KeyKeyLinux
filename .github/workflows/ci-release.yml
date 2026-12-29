@@ -37,7 +37,7 @@ jobs:
             libibus-1.0-dev \
             ibus \
             libsqlite3-dev \
-            libicu-dev \
+            libglib2.0-dev \
             libx11-dev \
             libxi-dev \
             fonts-noto-cjk \
@@ -75,13 +75,15 @@ jobs:
         run: |
           PREFS_VER="$(sed -n 's/^#define KEYKEY_APP_VERSION "\([^"]*\)"/\1/p' Linux/src/keykey_prefs.c)"
           CTRL_VER="$(sed -n 's/^Version: *//p' Packaging/ubuntu/debian/control)"
-          BUILD_VER="$(sed -n 's/^VERSION="\([^"]*\)"/\1/p' Packaging/ubuntu/build-deb.sh)"
           IBUS_VER="$(sed -n 's/.*<version>\([^<]*\)<\/version>.*/\1/p' Linux/data/keykey.xml.in)"
-          echo "Versions: prefs=$PREFS_VER control=$CTRL_VER build-deb=$BUILD_VER ibus=$IBUS_VER"
+          CARGO_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' EngineRust/Cargo.toml | head -n 1)"
+          SPEC_VER="$(sed -n 's/^Version:.*!?_kk_version:\([^}]*\)}.*/\1/p' Packaging/fedora/keykey.spec)"
+          echo "Versions: prefs=$PREFS_VER control=$CTRL_VER ibus=$IBUS_VER cargo=$CARGO_VER spec=$SPEC_VER"
           test -n "$PREFS_VER"
           test "$PREFS_VER" = "$CTRL_VER"
-          test "$PREFS_VER" = "$BUILD_VER"
           test "$PREFS_VER" = "$IBUS_VER"
+          test "$PREFS_VER" = "$CARGO_VER"
+          test "$PREFS_VER" = "$SPEC_VER"
           if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
             TAG_VER="${GITHUB_REF_NAME#v}"
             if [ "$TAG_VER" != "$PREFS_VER" ]; then
@@ -141,7 +143,7 @@ jobs:
             libibus-1.0-dev \
             ibus \
             libsqlite3-dev \
-            libicu-dev \
+            libglib2.0-dev \
             libx11-dev \
             libxi-dev \
             fonts-noto-cjk \
@@ -200,8 +202,115 @@ jobs:
             dist/keykey_*_arm64.deb
             dist/SHA256SUMS.txt
 
+  build-rpm-x86_64:
+    runs-on: ubuntu-24.04
+    container:
+      image: registry.fedoraproject.org/fedora:41
+    continue-on-error: true
+    env:
+      CARGO_TERM_COLOR: always
+      LANG: en_US.UTF-8
+      LC_MESSAGES: en_US.UTF-8
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Fedora 41 build, runtime, and smoke dependencies
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            gcc make pkgconf-pkg-config cargo rust \
+            gtk3-devel ibus-devel ibus sqlite-devel glib2-devel \
+            libX11-devel libXi-devel rpm-build gettext python3 \
+            xorg-x11-server-Xvfb dbus-x11 xorg-x11-xauth \
+            glibc-langpack-en glibc-langpack-zh \
+            desktop-file-utils shared-mime-info hicolor-icon-theme \
+            google-noto-sans-cjk-ttc-fonts unifont-ttf-fonts fontconfig \
+            curl ca-certificates xdg-utils \
+            weston xorg-x11-server-Xwayland xwininfo python3-gobject \
+            findutils diffutils
+          fc-cache -f
+
+      - name: Build binaries and Fedora x86_64 .rpm
+        run: |
+          ./Tools/build-linux.sh
+          ./Packaging/fedora/build-rpm.sh
+
+      - name: Run Linux smoke suite and verify SHA256SUMS.txt
+        run: |
+          unset LC_ALL
+          ./Tools/smoke-linux.sh
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+
+      - name: Verify clean .rpm installation via dnf
+        run: |
+          RPM_FILE="$(ls dist/keykey-*-1.x86_64.rpm | head -n 1)"
+          dnf install -y "./$RPM_FILE"
+          rpm -q keykey >/dev/null
+
+      - name: Upload Fedora x86_64 .rpm artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: keykey-rpm-x86_64
+          path: |
+            dist/keykey-*-1.x86_64.rpm
+
+  build-rpm-aarch64:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04-arm
+    container:
+      image: registry.fedoraproject.org/fedora:41
+    continue-on-error: true
+    env:
+      CARGO_TERM_COLOR: always
+      LANG: en_US.UTF-8
+      LC_MESSAGES: en_US.UTF-8
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Fedora 41 build, runtime, and smoke dependencies
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            gcc make pkgconf-pkg-config cargo rust \
+            gtk3-devel ibus-devel ibus sqlite-devel glib2-devel \
+            libX11-devel libXi-devel rpm-build gettext python3 \
+            xorg-x11-server-Xvfb dbus-x11 xorg-x11-xauth \
+            glibc-langpack-en glibc-langpack-zh \
+            desktop-file-utils shared-mime-info hicolor-icon-theme \
+            google-noto-sans-cjk-ttc-fonts unifont-ttf-fonts fontconfig \
+            curl ca-certificates xdg-utils \
+            weston xorg-x11-server-Xwayland xwininfo python3-gobject \
+            findutils diffutils
+          fc-cache -f
+
+      - name: Build binaries and Fedora aarch64 .rpm
+        run: |
+          ./Tools/build-linux.sh
+          ./Packaging/fedora/build-rpm.sh
+
+      - name: Run Linux smoke suite and verify SHA256SUMS.txt
+        run: |
+          unset LC_ALL
+          ./Tools/smoke-linux.sh
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+
+      - name: Verify clean .rpm installation via dnf
+        run: |
+          RPM_FILE="$(ls dist/keykey-*-1.aarch64.rpm | head -n 1)"
+          dnf install -y "./$RPM_FILE"
+          rpm -q keykey >/dev/null
+
+      - name: Upload Fedora aarch64 .rpm artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: keykey-rpm-aarch64
+          path: |
+            dist/keykey-*-1.aarch64.rpm
+
   publish-release:
-    needs: [ build-amd64, build-arm64 ]
+    needs: [ build-amd64, build-arm64, build-rpm-x86_64, build-rpm-aarch64 ]
     if: >-
       always() &&
       startsWith(github.ref, 'refs/tags/v') &&
@@ -212,19 +321,39 @@ jobs:
       contents: write
 
     steps:
-      - name: Download built .deb artifacts
+      - name: Download built .deb and .rpm artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: keykey-deb-*
+          pattern: keykey-*
           merge-multiple: true
           path: dist
+
+      - name: Retain existing release packages before checksum generation
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            while IFS= read -r name; do
+              case "$name" in
+                keykey_*.deb|keykey-*.rpm)
+                  if [[ ! -f "dist/$name" ]]; then
+                    gh release download "$TAG" --pattern "$name" --dir dist
+                  fi
+                  ;;
+              esac
+            done < <(gh release view "$TAG" --json assets --jq '.assets[].name')
+          fi
 
       - name: Generate unified bare-filename SHA256SUMS.txt
         run: |
           (
             cd dist
             rm -f SHA256SUMS.txt
-            sha256sum keykey_*.deb > SHA256SUMS.txt
+            shopt -s nullglob
+            files=(keykey_*.deb keykey-*.rpm)
+            sha256sum "${files[@]}" > SHA256SUMS.txt
             sha256sum -c SHA256SUMS.txt
           )
 
@@ -234,10 +363,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           TAG="${GITHUB_REF_NAME}"
+          shopt -s nullglob
+          assets=(dist/keykey_*.deb dist/keykey-*.rpm dist/SHA256SUMS.txt)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/keykey_*.deb dist/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" "${assets[@]}" --clobber
           else
-            gh release create "$TAG" dist/keykey_*.deb dist/SHA256SUMS.txt \
-              --title "KeyKey for Ubuntu ${TAG}" \
+            gh release create "$TAG" "${assets[@]}" \
+              --title "KeyKey for Linux ${TAG}" \
               --generate-notes
           fi

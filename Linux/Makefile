@@ -8,8 +8,9 @@ GTK_CFLAGS := $(shell pkg-config --cflags gtk+-3.0)
 GTK_LIBS := $(shell pkg-config --libs gtk+-3.0)
 IBUS_CFLAGS := $(shell pkg-config --cflags ibus-1.0)
 IBUS_LIBS := $(shell pkg-config --libs ibus-1.0)
-ICU_CFLAGS := $(shell pkg-config --cflags icu-uc icu-i18n)
-NATIVE_LIBS := -lsqlite3 -licuuc -licui18n -licudata -lm -ldl -lpthread
+GLIB_CFLAGS := $(shell pkg-config --cflags glib-2.0)
+GLIB_LIBS := $(shell pkg-config --libs glib-2.0)
+NATIVE_LIBS := -lsqlite3 $(GLIB_LIBS) -lm -ldl -lpthread
 
 .PHONY: all engine locales clean
 
@@ -26,14 +27,14 @@ locales: $(BUILD)
 
 engine: $(ENGINE_LIB)
 
-$(ENGINE_LIB): $(ENGINE)/src/atomic_io.rs $(ENGINE)/src/ffi.rs $(ENGINE)/src/engine.rs $(ENGINE)/src/plist.rs $(ENGINE)/src/linux_ffi.rs $(ENGINE)/src/cantonese.rs $(ENGINE)/src/cin.rs $(ENGINE)/src/hkscs.rs $(ENGINE)/src/pinyin.rs $(ENGINE)/src/mandarin.rs $(ENGINE)/src/tc2sc.rs $(ENGINE)/src/user_db.rs $(ENGINE)/src/viterbi.rs $(ENGINE)/src/klm.rs $(ENGINE)/src/lib.rs
+$(ENGINE_LIB): $(ENGINE)/src/atomic_io.rs $(ENGINE)/src/ffi.rs $(ENGINE)/src/engine.rs $(ENGINE)/src/plist.rs $(ENGINE)/src/linux_ffi.rs $(ENGINE)/src/linux_text.c $(ENGINE)/build.rs $(ENGINE)/src/cantonese.rs $(ENGINE)/src/cin.rs $(ENGINE)/src/hkscs.rs $(ENGINE)/src/pinyin.rs $(ENGINE)/src/mandarin.rs $(ENGINE)/src/tc2sc.rs $(ENGINE)/src/user_db.rs $(ENGINE)/src/viterbi.rs $(ENGINE)/src/klm.rs $(ENGINE)/src/lib.rs
 	cargo build --manifest-path $(ENGINE)/Cargo.toml --release --offline
 
 $(BUILD):
 	mkdir -p $(BUILD)
 
 $(BUILD)/linux_text.o: $(ENGINE)/src/linux_text.c | $(BUILD)
-	$(CC) $(CFLAGS) $(ICU_CFLAGS) -fPIC -c $< -o $@
+	$(CC) $(CFLAGS) $(GLIB_CFLAGS) -fPIC -c $< -o $@
 
 $(BUILD)/kk_core.o: src/kk_core.c include/keykey_linux.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@

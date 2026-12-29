@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libibus-1.0-dev \
     ibus \
     libsqlite3-dev \
-    libicu-dev \
+    libglib2.0-dev \
     libx11-dev \
     libxi-dev \
     fonts-noto-cjk \

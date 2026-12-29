@@ -1,8 +1,8 @@
 //! KeyKey 2026 Pure-Rust Linguistic Engine.
 //!
 //! Zero external crates: uses Rust `std` plus platform inbox libraries
-//! (Windows `winsqlite3.dll`, macOS `libsqlite3` / CoreFoundation, Ubuntu
-//! `libsqlite3` / ICU / iconv) and zero-copy memory-mapped lexicons
+//! (Windows `winsqlite3.dll`, macOS `libsqlite3` / CoreFoundation, Linux
+//! `libsqlite3` / GLib / iconv) and zero-copy memory-mapped lexicons
 //! (`KeyKeyLexicon.klm`).
 
 pub mod atomic_io;
