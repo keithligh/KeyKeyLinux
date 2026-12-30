@@ -2,6 +2,7 @@
 #include "keykey_ui.h"
 
 #include <cairo.h>
+#include <gio/gio.h>
 #include <gtk/gtk.h>
 #include <math.h>
 #include <pango/pangocairo.h>
@@ -127,18 +128,356 @@ static void popup_gear_menu(KkUiHost *ui, int use_click, int click_x, int click_
 static void refresh_bar(KkUiHost *ui);
 static void layout_bar(KkUiHost *ui, int *out_w, int *out_h);
 
-static int is_dark_theme(const KkAppearance *a) {
-    if (!strcasecmp(a->theme_mode, "Dark") || !strcasecmp(a->theme_mode, "Classic")) return 1;
-    if (!strcasecmp(a->theme_mode, "Light")) return 0;
+typedef struct {
+    KkUiThemeChangedFn cb;
+    void *user;
+} KkThemeWatcher;
+
+static int g_theme_mon_init = 0;
+static int g_portal_color_scheme = -1; /* -1 unknown/no-pref, 0 light, 1 dark */
+static int g_gnome_color_scheme = -1;  /* -1 unknown/default, 0 light, 1 dark */
+static int g_initial_gtk_prefer_dark = 0;
+static int g_syncing_gtk_prefer_dark = 0;
+static char g_saved_base_gtk_theme[128] = {0};
+static int g_overrode_gtk_theme_name = 0;
+static GDBusConnection *g_theme_bus = NULL;
+static guint g_portal_sub_id = 0;
+static GSettings *g_gnome_settings = NULL;
+static KkThemeWatcher *g_theme_watchers = NULL;
+static int g_theme_watcher_count = 0;
+static int g_theme_watcher_cap = 0;
+
+static int str_contains_dark_ci(const char *s) {
+    if (!s) return 0;
+    for (const char *p = s; *p; p++) {
+        if ((p[0] == 'd' || p[0] == 'D') &&
+            (p[1] == 'a' || p[1] == 'A') &&
+            (p[2] == 'r' || p[2] == 'R') &&
+            (p[3] == 'k' || p[3] == 'K')) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void notify_system_theme_watchers(void) {
+    for (int i = 0; i < g_theme_watcher_count; i++) {
+        if (g_theme_watchers[i].cb) {
+            g_theme_watchers[i].cb(g_theme_watchers[i].user);
+        }
+    }
+}
+
+static int parse_portal_color_scheme_variant(GVariant *val) {
+    if (!val) return -1;
+    GVariant *cur = g_variant_ref(val);
+    while (cur && g_variant_is_of_type(cur, G_VARIANT_TYPE_VARIANT)) {
+        GVariant *inner = g_variant_get_variant(cur);
+        g_variant_unref(cur);
+        cur = inner;
+    }
+    int out = -1;
+    if (cur && g_variant_is_of_type(cur, G_VARIANT_TYPE_UINT32)) {
+        guint32 scheme = g_variant_get_uint32(cur);
+        if (scheme == 1) out = 1;
+        else if (scheme == 2) out = 0;
+    }
+    if (cur) g_variant_unref(cur);
+    return out;
+}
+
+static int query_portal_color_scheme_once(GDBusConnection *bus) {
+    if (!bus) return -1;
+    GVariant *res = g_dbus_connection_call_sync(
+        bus,
+        "org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.Settings",
+        "ReadOne",
+        g_variant_new("(ss)", "org.freedesktop.appearance", "color-scheme"),
+        NULL,
+        G_DBUS_CALL_FLAGS_NONE,
+        200,
+        NULL,
+        NULL);
+    if (!res) {
+        res = g_dbus_connection_call_sync(
+            bus,
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Settings",
+            "Read",
+            g_variant_new("(ss)", "org.freedesktop.appearance", "color-scheme"),
+            NULL,
+            G_DBUS_CALL_FLAGS_NONE,
+            200,
+            NULL,
+            NULL);
+    }
+    if (!res) return -1;
+    int out = -1;
+    if (g_variant_is_of_type(res, G_VARIANT_TYPE_TUPLE) && g_variant_n_children(res) >= 1) {
+        GVariant *child = g_variant_get_child_value(res, 0);
+        out = parse_portal_color_scheme_variant(child);
+        if (child) g_variant_unref(child);
+    }
+    g_variant_unref(res);
+    return out;
+}
+
+static void on_portal_setting_changed(GDBusConnection *conn, const gchar *sender_name,
+                                      const gchar *object_path, const gchar *interface_name,
+                                      const gchar *signal_name, GVariant *parameters,
+                                      gpointer user_data) {
+    (void)conn; (void)sender_name; (void)object_path;
+    (void)interface_name; (void)signal_name; (void)user_data;
+    if (!parameters || !g_variant_is_of_type(parameters, G_VARIANT_TYPE("(ssv)"))) return;
+    const gchar *ns = NULL;
+    const gchar *key = NULL;
+    GVariant *val = NULL;
+    g_variant_get(parameters, "(&s&sv)", &ns, &key, &val);
+    if (ns && key &&
+        !strcmp(ns, "org.freedesktop.appearance") &&
+        !strcmp(key, "color-scheme")) {
+        int next = parse_portal_color_scheme_variant(val);
+        if (next != g_portal_color_scheme) {
+            g_portal_color_scheme = next;
+            notify_system_theme_watchers();
+        }
+    }
+    if (val) g_variant_unref(val);
+}
+
+static int read_gnome_color_scheme(GSettings *gs) {
+    if (!gs) return -1;
+    gchar *scheme = g_settings_get_string(gs, "color-scheme");
+    int out = -1;
+    if (scheme) {
+        if (!strcmp(scheme, "prefer-dark")) out = 1;
+        else if (!strcmp(scheme, "prefer-light")) out = 0;
+        g_free(scheme);
+    }
+    return out;
+}
+
+static void on_gnome_color_scheme_changed(GSettings *gs, gchar *key, gpointer user_data) {
+    (void)key; (void)user_data;
+    g_gnome_color_scheme = read_gnome_color_scheme(gs);
+    notify_system_theme_watchers();
+}
+
+static void on_gtk_theme_name_notify(GObject *obj, GParamSpec *pspec, gpointer user_data) {
+    (void)pspec; (void)user_data;
+    if (g_syncing_gtk_prefer_dark) return;
+    if (obj) {
+        gchar *cur = NULL;
+        g_object_get(obj, "gtk-theme-name", &cur, NULL);
+        if (cur && cur[0]) {
+            snprintf(g_saved_base_gtk_theme, sizeof(g_saved_base_gtk_theme), "%s", cur);
+            g_overrode_gtk_theme_name = 0;
+        }
+        g_free(cur);
+    }
+    notify_system_theme_watchers();
+}
+
+static void ensure_system_theme_monitor(void) {
+    if (g_theme_mon_init) return;
+    g_theme_mon_init = 1;
+
+    GtkSettings *settings = gtk_settings_get_default();
+    if (settings) {
+        gboolean init_dark = FALSE;
+        gchar *init_theme = NULL;
+        g_object_get(settings, "gtk-application-prefer-dark-theme", &init_dark,
+                     "gtk-theme-name", &init_theme, NULL);
+        g_initial_gtk_prefer_dark = init_dark ? 1 : 0;
+        if (init_theme && init_theme[0]) {
+            snprintf(g_saved_base_gtk_theme, sizeof(g_saved_base_gtk_theme), "%s", init_theme);
+        }
+        g_free(init_theme);
+        g_signal_connect(settings, "notify::gtk-theme-name", G_CALLBACK(on_gtk_theme_name_notify), NULL);
+    }
+
+    g_theme_bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+    if (g_theme_bus) {
+        g_portal_color_scheme = query_portal_color_scheme_once(g_theme_bus);
+        g_portal_sub_id = g_dbus_connection_signal_subscribe(
+            g_theme_bus,
+            NULL,
+            "org.freedesktop.portal.Settings",
+            "SettingChanged",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.appearance",
+            G_DBUS_SIGNAL_FLAGS_NONE,
+            on_portal_setting_changed,
+            NULL,
+            NULL);
+    }
+
+    GSettingsSchemaSource *src = g_settings_schema_source_get_default();
+    GSettingsSchema *schema = src ? g_settings_schema_source_lookup(src, "org.gnome.desktop.interface", TRUE) : NULL;
+    if (schema) {
+        if (g_settings_schema_has_key(schema, "color-scheme")) {
+            g_gnome_settings = g_settings_new_full(schema, NULL, NULL);
+            if (g_gnome_settings) {
+                g_gnome_color_scheme = read_gnome_color_scheme(g_gnome_settings);
+                g_signal_connect(g_gnome_settings, "changed::color-scheme",
+                                 G_CALLBACK(on_gnome_color_scheme_changed), NULL);
+                if (g_settings_schema_has_key(schema, "gtk-theme")) {
+                    g_signal_connect(g_gnome_settings, "changed::gtk-theme",
+                                     G_CALLBACK(on_gnome_color_scheme_changed), NULL);
+                }
+            }
+        }
+        g_settings_schema_unref(schema);
+    }
+}
+
+int kk_ui_system_prefers_dark(void) {
+    const char *override = getenv("KEYKEY_SYSTEM_COLOR_SCHEME");
+    if (override && override[0]) {
+        if (!strcasecmp(override, "prefer-dark") || !strcasecmp(override, "dark") || !strcmp(override, "1")) {
+            return 1;
+        }
+        if (!strcasecmp(override, "prefer-light") || !strcasecmp(override, "light") || !strcmp(override, "0")) {
+            return 0;
+        }
+    }
+    ensure_system_theme_monitor();
+    if (g_portal_color_scheme == 1) return 1;
+    if (g_portal_color_scheme == 0) return 0;
+    if (g_gnome_color_scheme == 1) return 1;
+    if (g_gnome_color_scheme == 0) return 0;
+
     GtkSettings *settings = gtk_settings_get_default();
     gchar *name = NULL;
-    gboolean prefer_dark = FALSE;
-    if (settings) {
-        g_object_get(settings, "gtk-theme-name", &name, "gtk-application-prefer-dark-theme", &prefer_dark, NULL);
+    if (g_overrode_gtk_theme_name && g_saved_base_gtk_theme[0]) {
+        if (str_contains_dark_ci(g_saved_base_gtk_theme)) return 1;
+    } else {
+        if (settings) {
+            g_object_get(settings, "gtk-theme-name", &name, NULL);
+        }
+        int name_dark = str_contains_dark_ci(name);
+        g_free(name);
+        if (name_dark) return 1;
     }
-    int dark = prefer_dark || (name && (strstr(name, "dark") || strstr(name, "Dark")));
-    g_free(name);
-    return dark;
+    return g_initial_gtk_prefer_dark ? 1 : 0;
+}
+
+int kk_ui_gtk_chrome_is_dark(void) {
+    GdkScreen *screen = gdk_screen_get_default();
+    if (!screen) return 0;
+    GtkStyleContext *ctx = gtk_style_context_new();
+    GtkWidgetPath *path = gtk_widget_path_new();
+    gtk_widget_path_append_type(path, GTK_TYPE_WINDOW);
+    gtk_style_context_set_screen(ctx, screen);
+    gtk_style_context_set_path(ctx, path);
+    gtk_style_context_add_class(ctx, "background");
+    GdkRGBA bg = {1.0, 1.0, 1.0, 1.0};
+    if (!gtk_style_context_lookup_color(ctx, "theme_bg_color", &bg)) {
+        gtk_style_context_lookup_color(ctx, "theme_base_color", &bg);
+    }
+    gtk_widget_path_unref(path);
+    g_object_unref(ctx);
+    double lum = 0.2126 * bg.red + 0.7152 * bg.green + 0.0722 * bg.blue;
+    return lum < 0.5;
+}
+
+static int find_sibling_dark_gtk3_theme(const char *base, char *out, size_t out_len) {
+    if (!base || !base[0] || !out || out_len == 0) return 0;
+    if (str_contains_dark_ci(base)) return 0;
+    const char *home = g_get_home_dir();
+    const char *suffixes[2] = {"-dark", "-Dark"};
+    const char *roots[3] = {NULL, NULL, "/usr/share/themes"};
+    char local_share[512] = {0};
+    char dot_themes[512] = {0};
+    if (home && home[0]) {
+        snprintf(local_share, sizeof(local_share), "%s/.local/share/themes", home);
+        snprintf(dot_themes, sizeof(dot_themes), "%s/.themes", home);
+        roots[0] = local_share;
+        roots[1] = dot_themes;
+    }
+    for (int s = 0; s < 2; s++) {
+        char cand[160];
+        snprintf(cand, sizeof(cand), "%s%s", base, suffixes[s]);
+        for (int r = 0; r < 3; r++) {
+            if (!roots[r] || !roots[r][0]) continue;
+            char css_path[768];
+            snprintf(css_path, sizeof(css_path), "%s/%s/gtk-3.0/gtk.css", roots[r], cand);
+            if (g_file_test(css_path, G_FILE_TEST_IS_REGULAR)) {
+                snprintf(out, out_len, "%s", cand);
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+void kk_ui_sync_gtk_dark_theme(int prefer_dark) {
+    ensure_system_theme_monitor();
+    GtkSettings *settings = gtk_settings_get_default();
+    if (!settings) return;
+    gboolean want = prefer_dark ? TRUE : FALSE;
+    g_syncing_gtk_prefer_dark = 1;
+    if (want) {
+        g_object_set(settings, "gtk-application-prefer-dark-theme", TRUE, NULL);
+        if (!kk_ui_gtk_chrome_is_dark()) {
+            char dark_theme[160] = {0};
+            if (!find_sibling_dark_gtk3_theme(g_saved_base_gtk_theme, dark_theme, sizeof(dark_theme))) {
+                snprintf(dark_theme, sizeof(dark_theme), "Adwaita");
+            }
+            g_object_set(settings,
+                         "gtk-theme-name", dark_theme,
+                         "gtk-application-prefer-dark-theme", TRUE,
+                         NULL);
+            g_overrode_gtk_theme_name = 1;
+        }
+    } else {
+        if (g_overrode_gtk_theme_name && g_saved_base_gtk_theme[0]) {
+            g_object_set(settings, "gtk-theme-name", g_saved_base_gtk_theme, NULL);
+            g_overrode_gtk_theme_name = 0;
+        }
+        g_object_set(settings, "gtk-application-prefer-dark-theme", FALSE, NULL);
+    }
+    g_syncing_gtk_prefer_dark = 0;
+}
+
+void kk_ui_watch_system_theme(KkUiThemeChangedFn cb, void *user) {
+    if (!cb) return;
+    ensure_system_theme_monitor();
+    for (int i = 0; i < g_theme_watcher_count; i++) {
+        if (g_theme_watchers[i].cb == cb && g_theme_watchers[i].user == user) return;
+    }
+    if (g_theme_watcher_count >= g_theme_watcher_cap) {
+        int next_cap = g_theme_watcher_cap ? g_theme_watcher_cap * 2 : 8;
+        KkThemeWatcher *grown = (KkThemeWatcher *)realloc(g_theme_watchers, (size_t)next_cap * sizeof(KkThemeWatcher));
+        if (!grown) return;
+        g_theme_watchers = grown;
+        g_theme_watcher_cap = next_cap;
+    }
+    g_theme_watchers[g_theme_watcher_count].cb = cb;
+    g_theme_watchers[g_theme_watcher_count].user = user;
+    g_theme_watcher_count++;
+}
+
+void kk_ui_unwatch_system_theme(KkUiThemeChangedFn cb, void *user) {
+    for (int i = 0; i < g_theme_watcher_count; i++) {
+        if (g_theme_watchers[i].cb == cb && g_theme_watchers[i].user == user) {
+            for (int j = i + 1; j < g_theme_watcher_count; j++) {
+                g_theme_watchers[j - 1] = g_theme_watchers[j];
+            }
+            g_theme_watcher_count--;
+            return;
+        }
+    }
+}
+
+static int is_dark_theme(const KkAppearance *a) {
+    if (!a) return kk_ui_system_prefers_dark();
+    if (!strcasecmp(a->theme_mode, "Dark") || !strcasecmp(a->theme_mode, "Classic")) return 1;
+    if (!strcasecmp(a->theme_mode, "Light")) return 0;
+    return kk_ui_system_prefers_dark();
 }
 
 static int parse_candidate_color(const char *raw, Rgba *out) {
@@ -1945,11 +2284,27 @@ static void on_keymap_state_changed(GdkKeymap *km, gpointer data) {
     }
 }
 
+static void on_ui_host_system_theme_changed(void *user) {
+    KkUiHost *ui = (KkUiHost *)user;
+    if (!ui) return;
+    kk_ui_sync_gtk_dark_theme(is_dark_theme(&ui->appearance));
+    refresh_bar(ui);
+    if (ui->cand_area) gtk_widget_queue_draw(ui->cand_area);
+    if (ui->buffer_area) gtk_widget_queue_draw(ui->buffer_area);
+    if (ui->tooltip_area) gtk_widget_queue_draw(ui->tooltip_area);
+    if (ui->toast_area) gtk_widget_queue_draw(ui->toast_area);
+    if (ui->reading_cover_area) gtk_widget_queue_draw(ui->reading_cover_area);
+    if (ui->symbol_area) gtk_widget_queue_draw(ui->symbol_area);
+    if (ui->punct_area) gtk_widget_queue_draw(ui->punct_area);
+}
+
 KkUiHost *kk_ui_create(KkLinuxSession *sess, const KkUiCallbacks *cb) {
     KkUiHost *ui = (KkUiHost *)calloc(1, sizeof(KkUiHost));
     ui->sess = sess;
     if (cb) ui->cb = *cb;
     kk_linux_get_appearance(sess, &ui->appearance);
+    kk_ui_sync_gtk_dark_theme(is_dark_theme(&ui->appearance));
+    kk_ui_watch_system_theme(on_ui_host_system_theme_changed, ui);
     if (sess) sess->caps_lock_on = kk_ui_hw_caps_lock_on();
     ui->css = gtk_css_provider_new();
 
@@ -2032,6 +2387,7 @@ KkUiHost *kk_ui_create(KkLinuxSession *sess, const KkUiCallbacks *cb) {
 
 void kk_ui_destroy(KkUiHost *ui) {
     if (!ui) return;
+    kk_ui_unwatch_system_theme(on_ui_host_system_theme_changed, ui);
     if (ui->keymap_handler_id) {
         GdkDisplay *display = gdk_display_get_default();
         GdkKeymap *km = display ? gdk_keymap_get_for_display(display) : NULL;
@@ -2065,6 +2421,7 @@ void kk_ui_destroy(KkUiHost *ui) {
 
 void kk_ui_refresh_appearance(KkUiHost *ui) {
     kk_linux_get_appearance(ui->sess, &ui->appearance);
+    kk_ui_sync_gtk_dark_theme(is_dark_theme(&ui->appearance));
     if (ui->sess) {
         ui->sess->caps_lock_on = kk_ui_hw_caps_lock_on();
         if (ui->appearance.caps_lock_alphanumeric) {

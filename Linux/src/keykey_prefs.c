@@ -39,6 +39,7 @@ typedef struct {
     GtkWidget *apply_btn;
     GtkWidget *update_status;
     GtkWidget *update_spinner;
+    GtkWidget *about_title;
     int dirty;
     int suppress;
 
@@ -5203,7 +5204,7 @@ static void refresh_update_status_text(PrefsApp *app) {
         case 3:
             snprintf(text, sizeof(text), prefs_t(app, "發現新版本：v%s", "发现新版本：v%s", "New version available: v%s"),
                      app->latest_ver[0] ? app->latest_ver : app->update_detail);
-            set_update_status(app, text, "#6c3483");
+            set_update_status(app, text, kk_ui_system_prefers_dark() ? "#c4b5fd" : "#6c3483");
             break;
         case 4:
             set_update_status(app, prefs_t(app, "正在下載並驗證 SHA-256...", "正在下载并验证 SHA-256...", "Downloading and verifying SHA-256..."), NULL);
@@ -5844,15 +5845,9 @@ static GtkWidget *build_about(PrefsApp *app) {
     gtk_box_pack_start(GTK_BOX(about_head), emblem, FALSE, FALSE, 0);
     GtkWidget *about_text = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
     GtkWidget *about_title = gtk_label_new(NULL);
+    app->about_title = about_title;
     {
-        GtkSettings *settings = gtk_settings_get_default();
-        gchar *theme_name = NULL;
-        gboolean prefer_dark = FALSE;
-        if (settings) {
-            g_object_get(settings, "gtk-theme-name", &theme_name, "gtk-application-prefer-dark-theme", &prefer_dark, NULL);
-        }
-        int dark = prefer_dark || (theme_name && (strstr(theme_name, "dark") || strstr(theme_name, "Dark")));
-        g_free(theme_name);
+        int dark = kk_ui_system_prefers_dark();
         gtk_label_set_markup(GTK_LABEL(about_title),
                              dark ? "<span weight=\"bold\" foreground=\"#c4b5fd\">KeyKey  " KEYKEY_APP_VERSION "</span>"
                                   : "<span weight=\"bold\" foreground=\"#581c87\">KeyKey  " KEYKEY_APP_VERSION "</span>");
@@ -6261,6 +6256,94 @@ static gboolean prefs_sync_selftest_reload_write(gpointer data) {
     return FALSE;
 }
 
+static void on_prefs_system_theme_changed(void *user) {
+    PrefsApp *app = (PrefsApp *)user;
+    int dark = kk_ui_system_prefers_dark();
+    kk_ui_sync_gtk_dark_theme(dark);
+    if (!app) return;
+    if (app->about_title && GTK_IS_LABEL(app->about_title)) {
+        gtk_label_set_markup(GTK_LABEL(app->about_title),
+                             dark ? "<span weight=\"bold\" foreground=\"#c4b5fd\">KeyKey  " KEYKEY_APP_VERSION "</span>"
+                                  : "<span weight=\"bold\" foreground=\"#581c87\">KeyKey  " KEYKEY_APP_VERSION "</span>");
+    }
+    if (app->update_kind == 3) {
+        refresh_update_status_text(app);
+    }
+    if (app->preview_area) {
+        refresh_preview(app);
+    }
+}
+
+typedef struct {
+    int stage;
+    int ok;
+} PortalThemeTestState;
+
+static gboolean on_portal_test_timeout(gpointer data) {
+    PortalThemeTestState *st = (PortalThemeTestState *)data;
+    st->ok = 0;
+    gtk_main_quit();
+    return G_SOURCE_REMOVE;
+}
+
+static void on_portal_test_theme_changed(void *user) {
+    PortalThemeTestState *st = (PortalThemeTestState *)user;
+    int dark = kk_ui_system_prefers_dark();
+    kk_ui_sync_gtk_dark_theme(dark);
+    KkAppearance a;
+    memset(&a, 0, sizeof(a));
+    snprintf(a.theme_mode, sizeof(a.theme_mode), "Auto");
+    unsigned r = 0, g = 0, b = 0;
+    kk_ui_palette_rgb(&a, "background", &r, &g, &b);
+    GtkSettings *settings = gtk_settings_get_default();
+    gboolean prefer_dark = FALSE;
+    if (settings) g_object_get(settings, "gtk-application-prefer-dark-theme", &prefer_dark, NULL);
+
+    if (st->stage == 0 && dark == 0 && !prefer_dark && !kk_ui_gtk_chrome_is_dark() && r > 200) {
+        st->stage = 1;
+        printf("STAGE1_LIGHT\n");
+        fflush(stdout);
+    } else if (st->stage == 1 && dark == 1 && prefer_dark && kk_ui_gtk_chrome_is_dark() && r < 60) {
+        st->stage = 2;
+        st->ok = 1;
+        gtk_main_quit();
+    }
+}
+
+static int run_theme_portal_selftest(int *argc, char ***argv) {
+    unsetenv("KEYKEY_SYSTEM_COLOR_SCHEME");
+    gtk_init(argc, argv);
+    int init_dark = kk_ui_system_prefers_dark();
+    kk_ui_sync_gtk_dark_theme(init_dark);
+    KkAppearance a;
+    memset(&a, 0, sizeof(a));
+    snprintf(a.theme_mode, sizeof(a.theme_mode), "Auto");
+    unsigned r = 0, g = 0, b = 0;
+    kk_ui_palette_rgb(&a, "background", &r, &g, &b);
+    GtkSettings *settings = gtk_settings_get_default();
+    gboolean prefer_dark = FALSE;
+    if (settings) g_object_get(settings, "gtk-application-prefer-dark-theme", &prefer_dark, NULL);
+    if (init_dark != 1 || !prefer_dark || !kk_ui_gtk_chrome_is_dark() || r >= 60) {
+        fprintf(stderr, "theme-portal-selftest: initial portal dark state failed (dark=%d prefer=%d chrome_dark=%d r=%u)\n",
+                init_dark, (int)prefer_dark, kk_ui_gtk_chrome_is_dark(), r);
+        return 1;
+    }
+    PortalThemeTestState st = {0, 0};
+    kk_ui_watch_system_theme(on_portal_test_theme_changed, &st);
+    guint tid = g_timeout_add(5000, on_portal_test_timeout, &st);
+    printf("READY\n");
+    fflush(stdout);
+    gtk_main();
+    g_source_remove(tid);
+    kk_ui_unwatch_system_theme(on_portal_test_theme_changed, &st);
+    if (!st.ok) {
+        fprintf(stderr, "theme-portal-selftest: timed out waiting for SettingChanged transitions (stage=%d)\n", st.stage);
+        return 1;
+    }
+    printf("theme-portal-selftest OK\n");
+    return 0;
+}
+
 static int run_prefs_sync_selftest(PrefsApp *app) {
     {
         char ann[128];
@@ -6359,6 +6442,55 @@ static int run_prefs_sync_selftest(PrefsApp *app) {
                 fprintf(stderr, "prefs-sync-selftest: could not restore pre-Issue41 preferences\n");
                 return 1;
             }
+        }
+        /* Issue #1: Verify Auto theme follows system color-scheme without self-latching GTK prefer-dark. */
+        {
+            const char *prev_env = getenv("KEYKEY_SYSTEM_COLOR_SCHEME");
+            char saved_env[64] = {0};
+            if (prev_env) snprintf(saved_env, sizeof(saved_env), "%s", prev_env);
+            KkAppearance ta;
+            memset(&ta, 0, sizeof(ta));
+            unsigned r = 0, g = 0, b = 0;
+            GtkSettings *settings = gtk_settings_get_default();
+            gboolean prefer_dark = FALSE;
+
+            setenv("KEYKEY_SYSTEM_COLOR_SCHEME", "prefer-dark", 1);
+            kk_ui_sync_gtk_dark_theme(kk_ui_system_prefers_dark());
+            snprintf(ta.theme_mode, sizeof(ta.theme_mode), "Auto");
+            kk_ui_palette_rgb(&ta, "background", &r, &g, &b);
+            if (settings) g_object_get(settings, "gtk-application-prefer-dark-theme", &prefer_dark, NULL);
+            if (kk_ui_system_prefers_dark() != 1 || !prefer_dark || !kk_ui_gtk_chrome_is_dark() || r >= 60) {
+                fprintf(stderr, "prefs-sync-selftest: Issue #1 Auto dark theme failed (dark=%d prefer=%d chrome_dark=%d r=%u)\n",
+                        kk_ui_system_prefers_dark(), (int)prefer_dark, kk_ui_gtk_chrome_is_dark(), r);
+                return 1;
+            }
+            snprintf(ta.theme_mode, sizeof(ta.theme_mode), "Light");
+            kk_ui_palette_rgb(&ta, "background", &r, &g, &b);
+            if (r <= 200) {
+                fprintf(stderr, "prefs-sync-selftest: Explicit Light theme did not override system dark (r=%u)\n", r);
+                return 1;
+            }
+
+            setenv("KEYKEY_SYSTEM_COLOR_SCHEME", "prefer-light", 1);
+            kk_ui_sync_gtk_dark_theme(kk_ui_system_prefers_dark());
+            snprintf(ta.theme_mode, sizeof(ta.theme_mode), "Auto");
+            kk_ui_palette_rgb(&ta, "background", &r, &g, &b);
+            if (settings) g_object_get(settings, "gtk-application-prefer-dark-theme", &prefer_dark, NULL);
+            if (kk_ui_system_prefers_dark() != 0 || prefer_dark || kk_ui_gtk_chrome_is_dark() || r <= 200) {
+                fprintf(stderr, "prefs-sync-selftest: Issue #1 Auto light theme self-latched dark (dark=%d prefer=%d chrome_dark=%d r=%u)\n",
+                        kk_ui_system_prefers_dark(), (int)prefer_dark, kk_ui_gtk_chrome_is_dark(), r);
+                return 1;
+            }
+            snprintf(ta.theme_mode, sizeof(ta.theme_mode), "Dark");
+            kk_ui_palette_rgb(&ta, "background", &r, &g, &b);
+            if (r >= 60) {
+                fprintf(stderr, "prefs-sync-selftest: Explicit Dark theme did not override system light (r=%u)\n", r);
+                return 1;
+            }
+
+            if (prev_env) setenv("KEYKEY_SYSTEM_COLOR_SCHEME", saved_env, 1);
+            else unsetenv("KEYKEY_SYSTEM_COLOR_SCHEME");
+            kk_ui_sync_gtk_dark_theme(kk_ui_system_prefers_dark());
         }
     }
     remember_plist_mtime(app);
@@ -6828,11 +6960,13 @@ int main(int argc, char **argv) {
         if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
             printf("Usage: keykey-preferences [--tab NAME] [--import-cin FILE] [--dump-ux]\n"
                    "       keykey-preferences --prefs-sync-selftest\n"
+                   "       keykey-preferences --theme-portal-selftest\n"
                    "       keykey-preferences --updater-selftest\n");
             return 0;
         }
         if (!strcmp(argv[i], "--dump-ux")) return dump_ux();
         if (!strcmp(argv[i], "--updater-selftest")) return run_updater_selftest();
+        if (!strcmp(argv[i], "--theme-portal-selftest")) return run_theme_portal_selftest(&argc, &argv);
         if (!strcmp(argv[i], "--prefs-sync-selftest")) sync_selftest = 1;
         if (!strcmp(argv[i], "--tab") && i + 1 < argc) open_tab = argv[++i];
         else if (!strcmp(argv[i], "--import-cin") && i + 1 < argc) import_cin = argv[++i];
@@ -6842,6 +6976,7 @@ int main(int argc, char **argv) {
     if (!g_getenv("GTK_IM_MODULE")) g_setenv("GTK_IM_MODULE", "ibus", FALSE);
     if (!g_getenv("XMODIFIERS")) g_setenv("XMODIFIERS", "@im=ibus", FALSE);
     gtk_init(&argc, &argv);
+    kk_ui_sync_gtk_dark_theme(kk_ui_system_prefers_dark());
     /* GtkEntry caches placeholder layout on first size request, so install CSS first. */
     {
         GtkCssProvider *css = gtk_css_provider_new();
@@ -6858,7 +6993,7 @@ int main(int argc, char **argv) {
             "#kk-tab:checked { background-color: rgba(53, 132, 228, 0.18); border-radius: 7px; }"
             "#kk-tab:checked label { font-weight: 600; font-size: 11pt; color: @theme_fg_color; }"
             "#kk-bordered-list {"
-            "  border: 1px solid rgba(60, 60, 67, 0.22);"
+            "  border: 1px solid alpha(@theme_fg_color, 0.22);"
             "  border-radius: 6px;"
             "  background-color: @theme_base_color;"
             "}"
@@ -6872,8 +7007,8 @@ int main(int argc, char **argv) {
             "#kk-w160 { min-width: 160px; }"
             "#kk-w240 { min-width: 240px; }"
             "#kk-w340 { min-width: 340px; }"
-            /* Placeholders use secondary gray, not theme warning orange. */
-            "@define-color placeholder_text_color rgba(60, 60, 67, 0.55);"
+            /* Placeholders use theme-relative secondary gray so Light and Dark modes both stay legible. */
+            "@define-color placeholder_text_color alpha(@theme_fg_color, 0.52);"
             "#kk-about-github { padding: 0; min-height: 0; }"
             "#kk-about-github label { font-size: 10pt; }"
             /* Mixed readings such as 粵:zan,hai need a CJK face; Inter alone draws tofu. */
@@ -6998,6 +7133,7 @@ int main(int argc, char **argv) {
             set_prefs_error(&app, err);
         }
     }
+    kk_ui_watch_system_theme(on_prefs_system_theme_changed, &app);
     if (sync_selftest) {
         exit_code = run_prefs_sync_selftest(&app);
     } else {
@@ -7022,6 +7158,7 @@ int main(int argc, char **argv) {
         sync_generic_stroke_visibility(&app);
         gtk_main();
     }
+    kk_ui_unwatch_system_theme(on_prefs_system_theme_changed, &app);
     free(app.custom_assoc_text);
     free(app.custom_en_text);
     snip_clear_all(&app);

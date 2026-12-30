@@ -1,5 +1,6 @@
 /* KeyKey first-run setup: get a desktop user typing with as little ceremony as possible. */
 #include "keykey_linux.h"
+#include "keykey_ui.h"
 
 #include <gtk/gtk.h>
 #include <stdio.h>
@@ -15,6 +16,7 @@ typedef struct {
     GtkWidget *source_status;
     GtkWidget *try_status;
     GtkWidget *hint;
+    GtkCssProvider *css;
     int first_run;
     char ui_lang[16];
 } SetupApp;
@@ -72,7 +74,7 @@ static void load_setup_language(SetupApp *app) {
     fclose(f);
 }
 
-static const char *SETUP_CSS =
+static const char *SETUP_CSS_LIGHT =
     "window { background: #f6f1ea; }"
     ".kk-title { font-size: 26px; font-weight: 700; color: #2b1840; }"
     ".kk-lead { font-size: 15px; color: #4a3a58; }"
@@ -81,6 +83,25 @@ static const char *SETUP_CSS =
     ".kk-wait { color: #8a5a00; font-weight: 700; }"
     ".kk-bad { color: #a12626; font-weight: 700; }"
     "button.kk-primary { background: #5b2d86; color: white; font-weight: 700; padding: 8px 16px; }";
+
+static const char *SETUP_CSS_DARK =
+    "window { background: #1e1d24; }"
+    ".kk-title { font-size: 26px; font-weight: 700; color: #e9d5ff; }"
+    ".kk-lead { font-size: 15px; color: #cbd5e1; }"
+    ".kk-card { background: #2a2933; border-radius: 12px; padding: 14px; }"
+    ".kk-ok { color: #4ade80; font-weight: 700; }"
+    ".kk-wait { color: #fbbf24; font-weight: 700; }"
+    ".kk-bad { color: #f87171; font-weight: 700; }"
+    "button.kk-primary { background: #7c3aed; color: white; font-weight: 700; padding: 8px 16px; }";
+
+static void apply_setup_theme(void *user) {
+    SetupApp *app = (SetupApp *)user;
+    int dark = kk_ui_system_prefers_dark();
+    kk_ui_sync_gtk_dark_theme(dark);
+    if (app && app->css) {
+        gtk_css_provider_load_from_data(app->css, dark ? SETUP_CSS_DARK : SETUP_CSS_LIGHT, -1, NULL);
+    }
+}
 
 static int command_exists(const char *name) {
     char *path = g_find_program_in_path(name);
@@ -298,10 +319,11 @@ int main(int argc, char **argv) {
     app.first_run = first_run;
     load_setup_language(&app);
 
-    GtkCssProvider *css = gtk_css_provider_new();
-    gtk_css_provider_load_from_data(css, SETUP_CSS, -1, NULL);
+    app.css = gtk_css_provider_new();
+    apply_setup_theme(&app);
+    kk_ui_watch_system_theme(apply_setup_theme, &app);
     gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
-                                              GTK_STYLE_PROVIDER(css),
+                                              GTK_STYLE_PROVIDER(app.css),
                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 
     app.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
@@ -365,5 +387,7 @@ int main(int argc, char **argv) {
     refresh_status(&app);
     gtk_widget_show_all(app.window);
     gtk_main();
+    kk_ui_unwatch_system_theme(apply_setup_theme, &app);
+    if (app.css) g_object_unref(app.css);
     return 0;
 }

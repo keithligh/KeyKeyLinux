@@ -124,6 +124,7 @@ fi
 %changelog
 * Wed Dec 30 2026 Keith Li <keith@keithli.com> - 1.1.3-1
 - Sync upstream KeyKeyWin v1.1.3: BlendedMixed Layer 3.5 post-exact 3..4-key Cangjie prefix completions and Issue #41 non-destructive InitialInputMode lock + hint under Caps Lock toggle
+- Fix Linux Auto dark theme on Fedora/GNOME 42+ via GIO XDG Desktop Portal and GSettings color-scheme live monitoring (Issue #1)
 
 * Wed Dec 30 2026 Keith Li <keith@keithli.com> - 1.1.2-1
 - Sync upstream KeyKeyWin v1.1.2: opt-in Shift+Space full-width toggle with held-Shift rollover guard, neutral [A] Caps Lock indicator + tooltip, and Caps Lock + Shift 2x2 trap elimination

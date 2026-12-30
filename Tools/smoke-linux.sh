@@ -883,4 +883,98 @@ PY
   fi
 fi
 
+# Issue #1: Verify live XDG Desktop Portal org.freedesktop.appearance color-scheme ReadOne/Read + SettingChanged
+if command -v dbus-run-session >/dev/null 2>&1 && command -v xvfb-run >/dev/null 2>&1 && python3 -c "import gi; gi.require_version('Gio', '2.0')" >/dev/null 2>&1; then
+  portal_out="$(dbus-run-session -- xvfb-run -a python3 - "$ROOT_DIR/build/keykey-preferences" <<'PY' 2>&1
+import subprocess, sys, threading
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+
+prefs_bin = sys.argv[1]
+XML = """
+<node>
+  <interface name="org.freedesktop.portal.Settings">
+    <method name="Read">
+      <arg type="s" name="namespace" direction="in"/>
+      <arg type="s" name="key" direction="in"/>
+      <arg type="v" name="value" direction="out"/>
+    </method>
+    <method name="ReadOne">
+      <arg type="s" name="namespace" direction="in"/>
+      <arg type="s" name="key" direction="in"/>
+      <arg type="v" name="value" direction="out"/>
+    </method>
+    <signal name="SettingChanged">
+      <arg type="s" name="namespace"/>
+      <arg type="s" name="key"/>
+      <arg type="v" name="value"/>
+    </signal>
+  </interface>
+</node>
+"""
+
+state = {"scheme": 1, "rc": 1, "out": ""}
+node_info = Gio.DBusNodeInfo.new_for_xml(XML)
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+loop = GLib.MainLoop()
+
+def on_method_call(conn, sender, path, iface, method, params, invocation):
+    ns, key = params.unpack()
+    if ns == "org.freedesktop.appearance" and key == "color-scheme":
+        if method == "ReadOne":
+            invocation.return_value(GLib.Variant("(v)", (GLib.Variant("u", state["scheme"]),)))
+        else:
+            invocation.return_value(GLib.Variant("(v)", (GLib.Variant("v", GLib.Variant("u", state["scheme"])),)))
+        return
+    invocation.return_dbus_error("org.freedesktop.portal.Error.NotFound", "missing")
+
+reg_id = bus.register_object("/org/freedesktop/portal/desktop", node_info.interfaces[0], on_method_call, None, None)
+
+def emit_scheme(val):
+    state["scheme"] = val
+    bus.emit_signal(
+        None,
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.Settings",
+        "SettingChanged",
+        GLib.Variant("(ssv)", ("org.freedesktop.appearance", "color-scheme", GLib.Variant("u", val))),
+    )
+    return False
+
+def run_child():
+    proc = subprocess.Popen(
+        [prefs_bin, "--theme-portal-selftest"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    lines = []
+    for line in proc.stdout:
+        s = line.strip()
+        lines.append(s)
+        if s == "READY":
+            GLib.idle_add(emit_scheme, 2)
+        elif s == "STAGE1_LIGHT":
+            GLib.idle_add(emit_scheme, 1)
+    proc.wait(timeout=10)
+    state["rc"] = proc.returncode
+    state["out"] = "\n".join(lines)
+    GLib.idle_add(loop.quit)
+
+def on_name_acquired(conn, name):
+    threading.Thread(target=run_child, daemon=True).start()
+
+own_id = Gio.bus_own_name_on_connection(bus, "org.freedesktop.portal.Desktop", Gio.BusNameOwnerFlags.NONE, on_name_acquired, None)
+GLib.timeout_add(12000, lambda: (loop.quit(), False)[1])
+loop.run()
+Gio.bus_unown_name(own_id)
+bus.unregister_object(reg_id)
+print(state["out"])
+if state["rc"] != 0 or "theme-portal-selftest OK" not in state["out"]:
+    sys.exit(1)
+PY
+)" || fail "XDG Desktop Portal color-scheme smoke failed: $portal_out"
+fi
+
 echo "SMOKE OK"
