@@ -18,7 +18,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.1.2"
+#define KEYKEY_APP_VERSION "1.1.3"
 
 typedef struct {
     char name[128];
@@ -48,6 +48,7 @@ typedef struct {
     GtkWidget *mods_box;
     GtkWidget *primary;
     GtkWidget *initial_mode;
+    GtkWidget *initial_mode_caps_hint;
     GtkWidget *ui_lang;
     char ui_lang_code[16];
     GtkWidget *ok_btn;
@@ -1197,6 +1198,7 @@ static void refresh_update_status_text(PrefsApp *app);
 static void on_shift_toggle(GtkToggleButton *button, gpointer data);
 static void on_commit_raw_ascii(GtkToggleButton *button, gpointer data);
 static void on_caps_lock_toggle(GtkToggleButton *button, gpointer data);
+static void refresh_initial_mode_control_state(PrefsApp *app);
 static void on_apply(GtkButton *b, gpointer data);
 static gboolean on_about_emblem(GtkWidget *widget, cairo_t *cr, gpointer data);
 static void on_tab_clicked(GtkButton *btn, gpointer data);
@@ -1456,6 +1458,7 @@ static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
     refresh_assoc_status(app);
     refresh_english_status(app);
     refresh_phrase_mode_label(app);
+    refresh_initial_mode_control_state(app);
     refresh_update_status_text(app);
     restore_update_controls(app, live);
     if (live->snip_sel >= 0) app->snip_sel = live->snip_sel;
@@ -2183,6 +2186,7 @@ static void load_all(PrefsApp *app) {
     load_snips(app);
     refresh_snips(app);
     refresh_preview(app);
+    refresh_initial_mode_control_state(app);
     app->dirty = 0;
     app->suppress = 0;
     if (app->apply_btn) {
@@ -4139,11 +4143,23 @@ static GtkWidget *build_general(PrefsApp *app) {
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->initial_mode), "Chinese", prefs_t(app, "中文", "中文", "Chinese"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->initial_mode), "English", prefs_t(app, "英文", "英文", "English"));
     labeled_row(grid, 1, prefs_t(app, "啟動預設模式：", "启动默认模式：", "Initial Input Mode:"), app->initial_mode);
+    app->initial_mode_caps_hint = gtk_label_new(prefs_t(app,
+        "已啟用 Caps Lock 切換中／英文：啟動模式跟隨鍵盤 Caps Lock 燈號（燈滅＝中文，燈亮＝英文），此選項暫時鎖定。",
+        "已启用 Caps Lock 切换中／英文：启动模式跟随键盘 Caps Lock 指示灯（灯灭＝中文，灯亮＝英文），此选项暂时锁定。",
+        "Caps Lock toggle is active: startup mode follows the keyboard Caps Lock state (OFF = Chinese, ON = English), so this setting is locked."));
+    gtk_label_set_line_wrap(GTK_LABEL(app->initial_mode_caps_hint), TRUE);
+    gtk_label_set_line_wrap_mode(GTK_LABEL(app->initial_mode_caps_hint), PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_xalign(GTK_LABEL(app->initial_mode_caps_hint), 0.0f);
+    gtk_widget_set_hexpand(app->initial_mode_caps_hint, TRUE);
+    gtk_widget_set_halign(app->initial_mode_caps_hint, GTK_ALIGN_FILL);
+    gtk_widget_set_opacity(app->initial_mode_caps_hint, 0.55);
+    gtk_widget_set_no_show_all(app->initial_mode_caps_hint, TRUE);
+    gtk_grid_attach(GTK_GRID(grid), app->initial_mode_caps_hint, 1, 2, 1, 1);
     app->ui_lang = combo(app);
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->ui_lang), "zh-HK", "繁體中文");
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->ui_lang), "zh-CN", "简体中文");
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->ui_lang), "en", "English");
-    labeled_row(grid, 2, prefs_t(app, "介面語言：", "界面语言：", "UI Language:"), app->ui_lang);
+    labeled_row(grid, 3, prefs_t(app, "介面語言：", "界面语言：", "UI Language:"), app->ui_lang);
     g_signal_connect(app->ui_lang, "changed", G_CALLBACK(on_ui_lang_changed), app);
     gtk_box_pack_start(GTK_BOX(mode), grid, FALSE, FALSE, 0);
     app->simplified = check(prefs_t(app, "簡體中文輸出 (OpenCC)", "简体中文输出 (OpenCC)", "Simplified Chinese Output (OpenCC)"), app);
@@ -6039,9 +6055,22 @@ static void on_commit_raw_ascii(GtkToggleButton *button, gpointer data) {
     g_syncing_mode_toggles = 0;
 }
 
+static void refresh_initial_mode_control_state(PrefsApp *app) {
+    if (!app) return;
+    int caps_on = app->caps_lock && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->caps_lock));
+    if (app->initial_mode) {
+        gtk_widget_set_sensitive(app->initial_mode, !caps_on);
+    }
+    if (app->initial_mode_caps_hint) {
+        gtk_widget_set_visible(app->initial_mode_caps_hint, caps_on);
+    }
+}
+
 static void on_caps_lock_toggle(GtkToggleButton *button, gpointer data) {
     PrefsApp *app = (PrefsApp *)data;
-    if (!app || app->suppress || g_syncing_mode_toggles) return;
+    if (!app) return;
+    refresh_initial_mode_control_state(app);
+    if (app->suppress || g_syncing_mode_toggles) return;
     if (!gtk_toggle_button_get_active(button)) return;
     g_syncing_mode_toggles = 1;
     if (app->shift_toggle) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->shift_toggle), FALSE);
@@ -6293,6 +6322,43 @@ static int run_prefs_sync_selftest(PrefsApp *app) {
             a.toggle_full_width_with_shift_space != 0) {
             fprintf(stderr, "prefs-sync-selftest: ToggleFullWidthWithShiftSpace=false did not persist/reload\n");
             return 1;
+        }
+        /* v1.1.3 (Issue #41): Caps Lock toggle non-destructively locks InitialInputMode & shows hint. */
+        {
+            char orig_mode[32];
+            snprintf(orig_mode, sizeof(orig_mode), "%s", combo_id(app->initial_mode));
+            int orig_caps = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->caps_lock));
+            int orig_shift = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->shift_toggle));
+            combo_set(app->initial_mode, "English");
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->caps_lock), TRUE);
+            if (gtk_widget_get_sensitive(app->initial_mode) ||
+                !app->initial_mode_caps_hint ||
+                !gtk_widget_get_visible(app->initial_mode_caps_hint) ||
+                strcmp(combo_id(app->initial_mode), "English") != 0) {
+                fprintf(stderr, "prefs-sync-selftest: Caps Lock toggle did not lock InitialInputMode with hint\n");
+                return 1;
+            }
+            if (!save_all(app) || kk_linux_get_appearance(&app->sess, &a) != 0 ||
+                !a.caps_lock_alphanumeric || strcmp(a.initial_input_mode, "English") != 0) {
+                fprintf(stderr, "prefs-sync-selftest: InitialInputMode was not preserved in plist under Caps Lock toggle\n");
+                return 1;
+            }
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->shift_toggle), TRUE);
+            if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->caps_lock)) ||
+                !gtk_widget_get_sensitive(app->initial_mode) ||
+                gtk_widget_get_visible(app->initial_mode_caps_hint) ||
+                strcmp(combo_id(app->initial_mode), "English") != 0) {
+                fprintf(stderr, "prefs-sync-selftest: Shift toggle did not unlock InitialInputMode and hide hint\n");
+                return 1;
+            }
+            combo_set(app->initial_mode, orig_mode[0] ? orig_mode : "Chinese");
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->shift_toggle), orig_shift);
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->caps_lock), orig_caps);
+            refresh_initial_mode_control_state(app);
+            if (!save_all(app)) {
+                fprintf(stderr, "prefs-sync-selftest: could not restore pre-Issue41 preferences\n");
+                return 1;
+            }
         }
     }
     remember_plist_mtime(app);

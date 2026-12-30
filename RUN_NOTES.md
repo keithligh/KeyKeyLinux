@@ -1,5 +1,12 @@
 # Engineering Run Notes
 
+## KKU-2026-12-30-V113 — Sync KeyKeyWin v1.1.3 (`d83420c` / `2e30c18`), `BlendedMixed` Layer 3.5 Cangjie prefix tail & Issue #41 Caps Lock startup lock
+
+- **Hypothesis:** Syncing `KeyKeyWin@v1.1.3` (`d83420c` / `2e30c18`) shared core (`EngineRust/src/{engine.rs,klm.rs,bin/cooker.rs}`, `EngineRust/Cargo.{toml,lock}`, `Tools/BuildDatabase.py`), implementing Issue #41 GTK 3 Preferences non-destructive `InitialInputMode` disable + localized explanation hint under `EnablesCapsLockAsAlphanumericModeToggle` along with startup/UI hardware Caps Lock sync, and shipping bilingual `Packaging/ReleaseNotes.md` wired into `.github/workflows/ci-release.yml` aligns `KeyKeyLinux` with `KeyKeyWin v1.1.3` with zero FFI/plist/KLM schema changes.
+- **Smoke:** `cargo test --manifest-path EngineRust/Cargo.toml --lib --offline` (including `test_v113_blended_mixed_post_exact_cangjie_prefix_tail`), `./Tools/build-linux.sh`, `./Packaging/ubuntu/build-deb.sh`, `./Packaging/fedora/build-rpm.sh`, dual-distro install (`dpkg -i` on Ubuntu 24.04 + `dnf upgrade`/`reinstall` on Fedora 41), `--parity-selftest` & `--prefs-sync-selftest` `v1.1.3` assertions, live XFCE desktop GUI verification, and `./Tools/smoke-linux.sh` (`SMOKE OK` on both Ubuntu 24.04 and Fedora 41).
+- **Assurance receipt:** Hash-bound `receipts/keykey-1.1.3.{benchmark,assurance}.json` (`advisory_only: true`, `await_human_release_approval`).
+- **Decision:** Staged locally on `main`; awaiting local user testing and explicit human approval before tagging or pushing.
+
 ## KKU-2026-12-30-V112 — Sync KeyKeyWin v1.1.2 (`6dfd8ce`), neutral `[ A ]` Caps Lock indicator, `Caps Lock + Shift` 2x2 guard & opt-in `Shift + Space`
 
 - **Hypothesis:** Syncing `KeyKeyWin@v1.1.2` (`6dfd8ce`) `EngineRust/` (`ToggleFullWidthWithShiftSpace` default `false` + trailing `encode_appearance` byte) and `Tools/BuildDatabase.py`, implementing native Linux IBus / GTK 3 / Preferences parity (neutral `[ A ]` Floating Bar & GNOME Top-Bar indicator with localized `"Caps Lock"` tooltip and click recovery, `Caps Lock + Shift` 2x2 guard, opt-in `ToggleFullWidthWithShiftSpace` checkbox + dynamic `(Shift+Space)` menu labels + combined L/R `Shift` rollover guard, and `[半/全]` Quick Start copy), and bumping version metadata to `1.1.2` eliminates all three mode-switching traps while staying aligned with upstream `KeyKeyWin v1.1.2`.

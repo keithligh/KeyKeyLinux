@@ -126,6 +126,53 @@ int main(int argc, char **argv) {
     }
 
     if (parity_selftest) {
+        /* v1.1.3 (Issue #41): Before any shared input mode is seeded, verify preserved
+         * InitialInputMode=English does NOT seed alphanumeric=1 when Caps Lock toggle is ON,
+         * and DOES seed alphanumeric=1 when Caps Lock toggle is OFF. */
+        {
+            char caps_dir[] = "/tmp/keykey-v113-caps-XXXXXX";
+            if (!mkdtemp(caps_dir)) {
+                fprintf(stderr, "parity-selftest: cannot create temp dir for v1.1.3 CapsLock startup check\n");
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            char plist_f[256];
+            snprintf(plist_f, sizeof(plist_f), "%s/com.keykeywin.KeyKey.plist", caps_dir);
+            int ok = 0;
+            KkLinuxSession s_seed;
+            if (kk_linux_session_open(&s_seed, data_dir, caps_dir) == 0) {
+                KkPlist *pg = kk_linux_plist_open(&s_seed, NULL);
+                kk_linux_plist_set(pg, "InitialInputMode", "English");
+                kk_linux_plist_set_bool(pg, "EnablesCapsLockAsAlphanumericModeToggle", 1);
+                kk_linux_plist_write(pg);
+                kk_linux_plist_close(pg);
+                kk_linux_session_close(&s_seed);
+
+                KkLinuxSession s_caps;
+                if (kk_linux_session_open(&s_caps, data_dir, caps_dir) == 0) {
+                    int caps_alpha = s_caps.alphanumeric;
+                    KkPlist *pg2 = kk_linux_plist_open(&s_caps, NULL);
+                    kk_linux_plist_set_bool(pg2, "EnablesCapsLockAsAlphanumericModeToggle", 0);
+                    kk_linux_plist_write(pg2);
+                    kk_linux_plist_close(pg2);
+                    kk_linux_session_close(&s_caps);
+
+                    KkLinuxSession s_eng;
+                    if (kk_linux_session_open(&s_eng, data_dir, caps_dir) == 0) {
+                        int eng_alpha = s_eng.alphanumeric;
+                        kk_linux_session_close(&s_eng);
+                        ok = (caps_alpha == 0 && eng_alpha == 1);
+                    }
+                }
+            }
+            unlink(plist_f);
+            rmdir(caps_dir);
+            if (!ok) {
+                fprintf(stderr, "parity-selftest: v1.1.3 InitialInputMode vs CapsLock startup guard failed\n");
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+        }
         kk_linux_set_primary_im(&sess, "SmartCantonese");
         KkPlist *g = kk_linux_plist_open(&sess, NULL);
         char *around[1] = { "AssociatedPhrase" };
@@ -1978,6 +2025,184 @@ int main(int argc, char **argv) {
             }
             kk_linux_session_close(&sb);
             kk_linux_session_close(&sa);
+        }
+        /* v1.1.3: Verify BlendedMixed Layer 3.5 post-exact 3..4-key Cangjie prefix tail,
+         * post-香 bigram exclusion on `tlw`, Layer 1b 6-item cap on `abc`, and `but -> 但係`. */
+        {
+            char bm_dir[] = "/tmp/keykey-v113-bm-XXXXXX";
+            if (!mkdtemp(bm_dir)) {
+                fprintf(stderr, "parity-selftest: cannot create temp dir for v1.1.3 BlendedMixed check\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            KkLinuxSession bm;
+            if (kk_linux_session_open(&bm, data_dir, bm_dir) != 0) {
+                fprintf(stderr, "parity-selftest: cannot open v1.1.3 BlendedMixed session\n");
+                rmdir(bm_dir);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            bm.alphanumeric = 0;
+            bm.full_width = 0;
+            kk_linux_set_primary_im(&bm, "BlendedMixed");
+            KkPlist *bmg = kk_linux_plist_open(&bm, "BlendedMixed");
+            kk_linux_plist_set(bmg, "CangjieGeneration", "5");
+            kk_linux_plist_write(bmg);
+            kk_linux_plist_close(bmg);
+            kk_linux_reload(&bm);
+            kk_session_clear(bm.session);
+            kk_session_activate(bm.session, bm.runtime);
+
+            KkSnapshot bsnap;
+            kk_snapshot_init(&bsnap);
+            int bm_ok = 1;
+
+            /* 1. `rrr`: #1 品 + all 9 BIG5-HKSCS completions + rrrd (+木) · 倉 + trailing rrr (EN) */
+            const char *rrr = "rrr";
+            for (const char *p = rrr; *p; p++) kk_linux_handle_key(&bm, (unsigned char)*p, 0, 0, &bsnap);
+            if (!bsnap.candidate_visible || bsnap.candidate_count < 2 ||
+                strcmp(bsnap.candidates[0], "品") != 0 || bsnap.page_count < 2) {
+                fprintf(stderr, "parity-selftest: v1.1.3 BlendedMixed 'rrr' failed #1 品 / pagination check\n");
+                bm_ok = 0;
+            }
+            if (bm_ok) {
+                int found_zo_ann = 0;
+                const char *want[10] = { "品", "喿", "噪", "𠻝", "嘽", "碞", "㗊", "㗁", "喦", "嵒" };
+                int seen[10] = {0};
+                int saw_trailing_en = 0;
+                for (uint32_t pg = 0; pg < bsnap.page_count; pg++) {
+                    if (pg > 0) kk_linux_handle_key(&bm, 0xff56 /* Page_Down */, 0, 0, &bsnap);
+                    for (uint32_t i = 0; i < bsnap.candidate_count; i++) {
+                        for (int k = 0; k < 10; k++) {
+                            if (strcmp(bsnap.candidates[i], want[k]) == 0) seen[k] = 1;
+                        }
+                        if (strcmp(bsnap.candidates[i], "喿") == 0 &&
+                            i < bsnap.candidate_annotation_count && bsnap.candidate_annotations[i] &&
+                            strcmp(bsnap.candidate_annotations[i], "rrrd (+木) · 倉") == 0) {
+                            found_zo_ann = 1;
+                        }
+                    }
+                    if (pg + 1 == bsnap.page_count && bsnap.candidate_count > 0 &&
+                        strcmp(bsnap.candidates[bsnap.candidate_count - 1], "rrr") == 0 &&
+                        bsnap.candidate_annotation_count == bsnap.candidate_count &&
+                        bsnap.candidate_annotations[bsnap.candidate_count - 1] &&
+                        strcmp(bsnap.candidate_annotations[bsnap.candidate_count - 1], "EN") == 0) {
+                        saw_trailing_en = 1;
+                    }
+                }
+                for (int k = 0; k < 10; k++) {
+                    if (!seen[k]) {
+                        fprintf(stderr, "parity-selftest: v1.1.3 BlendedMixed 'rrr' missing completion %s\n", want[k]);
+                        bm_ok = 0;
+                    }
+                }
+                if (!found_zo_ann || !saw_trailing_en) {
+                    fprintf(stderr, "parity-selftest: v1.1.3 BlendedMixed 'rrr' annotation/EN check failed (zo=%d en=%d)\n",
+                            found_zo_ann, saw_trailing_en);
+                    bm_ok = 0;
+                }
+            }
+            kk_linux_handle_key(&bm, 0xff1b /* Escape */, 0, 0, &bsnap);
+            if (bm_ok) {
+                for (const char *p = rrr; *p; p++) kk_linux_handle_key(&bm, (unsigned char)*p, 0, 0, &bsnap);
+                kk_linux_handle_key(&bm, 0xff0d /* Return */, 0, 0, &bsnap);
+                if (!bsnap.committed_text || strcmp(bsnap.committed_text, "rrr") != 0) {
+                    fprintf(stderr, "parity-selftest: v1.1.3 BlendedMixed 'rrr'+Enter did not commit 'rrr'\n");
+                    bm_ok = 0;
+                }
+            }
+            if (bm_ok) {
+                for (const char *p = rrr; *p; p++) kk_linux_handle_key(&bm, (unsigned char)*p, 0, 0, &bsnap);
+                kk_linux_handle_key(&bm, ' ', 0, 0, &bsnap);
+                if (!bsnap.committed_text || strcmp(bsnap.committed_text, "品") != 0) {
+                    fprintf(stderr, "parity-selftest: v1.1.3 BlendedMixed 'rrr'+Space did not commit '品'\n");
+                    bm_ok = 0;
+                }
+            }
+
+            /* 2. `tlw`: #1 苖, #2 銅鑼灣 ahead of Layer 3.5 tail even after committing `香` (`hda `). */
+            if (bm_ok) {
+                const char *heung = "hda ";
+                for (const char *p = heung; *p; p++) kk_linux_handle_key(&bm, (unsigned char)*p, 0, 0, &bsnap);
+                const char *tlw = "tlw";
+                for (const char *p = tlw; *p; p++) kk_linux_handle_key(&bm, (unsigned char)*p, 0, 0, &bsnap);
+                if (!bsnap.candidate_visible || bsnap.candidate_count < 2 ||
+                    strcmp(bsnap.candidates[0], "苖") != 0 ||
+                    strcmp(bsnap.candidates[1], "銅鑼灣") != 0) {
+                    fprintf(stderr, "parity-selftest: v1.1.3 BlendedMixed 'tlw' order mismatch (#1=%s #2=%s)\n",
+                            bsnap.candidate_count > 0 ? bsnap.candidates[0] : "",
+                            bsnap.candidate_count > 1 ? bsnap.candidates[1] : "");
+                    bm_ok = 0;
+                }
+                kk_linux_handle_key(&bm, 0xff1b, 0, 0, &bsnap);
+            }
+
+            /* 3. `tmb` (`cj_exact_count == 0` in real lexicon): Layer 1b stays capped at 6 ` · 倉` items. */
+            if (bm_ok) {
+                const char *tmb = "tmb";
+                for (const char *p = tmb; *p; p++) kk_linux_handle_key(&bm, (unsigned char)*p, 0, 0, &bsnap);
+                int cj_pref_cnt = 0;
+                for (uint32_t pg = 0; pg < bsnap.page_count; pg++) {
+                    if (pg > 0) kk_linux_handle_key(&bm, 0xff56, 0, 0, &bsnap);
+                    for (uint32_t i = 0; i < bsnap.candidate_annotation_count; i++) {
+                        if (bsnap.candidate_annotations[i] &&
+                            strstr(bsnap.candidate_annotations[i], " · 倉") != NULL) {
+                            cj_pref_cnt++;
+                        }
+                    }
+                }
+                if (cj_pref_cnt != 6) {
+                    fprintf(stderr, "parity-selftest: v1.1.3 BlendedMixed 'tmb' expected 6 CJ prefix hits, got %d\n",
+                            cj_pref_cnt);
+                    bm_ok = 0;
+                }
+                kk_linux_handle_key(&bm, 0xff1b, 0, 0, &bsnap);
+            }
+
+            /* 4. `but`: BIG5-HKSCS default surfaces `但係` (`but · 英譯`) on Page 1 right after 6 Layer 1b CJ hits. */
+            if (bm_ok) {
+                const char *but = "but";
+                for (const char *p = but; *p; p++) kk_linux_handle_key(&bm, (unsigned char)*p, 0, 0, &bsnap);
+                int found_but = 0;
+                if (bsnap.candidate_visible && bsnap.candidate_count >= 7 &&
+                    bsnap.candidate_annotation_count == bsnap.candidate_count &&
+                    strcmp(bsnap.candidates[6], "但係") == 0 &&
+                    bsnap.candidate_annotations[6] &&
+                    strcmp(bsnap.candidate_annotations[6], "but · 英譯") == 0) {
+                    found_but = 1;
+                    for (uint32_t i = 0; i < 6; i++) {
+                        if (!bsnap.candidate_annotations[i] ||
+                            strstr(bsnap.candidate_annotations[i], " · 倉") == NULL) {
+                            found_but = 0;
+                            break;
+                        }
+                    }
+                }
+                if (!found_but) {
+                    fprintf(stderr, "parity-selftest: v1.1.3 BlendedMixed 'but' did not surface 但係 (but · 英譯) at #7 after 6 CJ hits\n");
+                    bm_ok = 0;
+                }
+                kk_linux_handle_key(&bm, 0xff1b, 0, 0, &bsnap);
+            }
+
+            kk_snapshot_free(&bsnap);
+            kk_linux_session_close(&bm);
+            {
+                char p[320];
+                snprintf(p, sizeof(p), "%s/com.keykeywin.KeyKey.plist", bm_dir); unlink(p);
+                snprintf(p, sizeof(p), "%s/com.keykeywin.KeyKey.BlendedMixed.plist", bm_dir); unlink(p);
+                snprintf(p, sizeof(p), "%s/KeyKeyUser.db", bm_dir); unlink(p);
+                snprintf(p, sizeof(p), "%s/KeyKeyUser.db-wal", bm_dir); unlink(p);
+                snprintf(p, sizeof(p), "%s/KeyKeyUser.db-shm", bm_dir); unlink(p);
+                rmdir(bm_dir);
+            }
+            if (!bm_ok) {
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
         }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);

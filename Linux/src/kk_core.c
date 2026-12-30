@@ -623,6 +623,7 @@ int kk_linux_session_open(KkLinuxSession *sess, const char *data_dir, const char
     kk_runtime_check_reload(sess->runtime, 1, 1);
     KkAppearance appearance;
     if (kk_linux_get_appearance(sess, &appearance) == 0 &&
+        !appearance.caps_lock_alphanumeric &&
         !strcmp(appearance.initial_input_mode, "English")) {
         sess->alphanumeric = 1;
     }

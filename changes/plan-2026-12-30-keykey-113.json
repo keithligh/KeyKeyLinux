@@ -1,0 +1,25 @@
+{
+  "plan_id": "KKU-2026-12-30-V113",
+  "service": "keykey",
+  "created_date": "2026-12-30",
+  "package": {
+    "kind": "deb",
+    "arch": "amd64",
+    "filename": "keykey_1.1.3_amd64.deb"
+  },
+  "ux": {
+    "ssot": "KeyKey",
+    "preferences_tabs": 9,
+    "floating_bar": true,
+    "candidate_panel": true,
+    "symbol_panel": true,
+    "punctuation_keyboard": true,
+    "atomic_port": true
+  },
+  "verification": {
+    "smoke_required": true,
+    "human_release_approval_required": true
+  },
+  "results_summary": "Synced KeyKeyWin v1.1.3 (d83420c / 2e30c18) EngineRust (collect_blended_cangjie_prefix_hits single-owner helper, BlendedMixed Layer 3.5 post-exact 3..4-key Cangjie prefix tail, Step 5 bigram guard) and Tools/BuildDatabase.py, implemented Issue #41 non-destructive InitialInputMode lock and localized wrapping hint under EnablesCapsLockAsAlphanumericModeToggle plus runtime Caps Lock startup/UI alignment, added bilingual Packaging/ReleaseNotes.md wired into CI releases, and verified across Rust, Ubuntu 24.04 .deb, Fedora 41 .rpm, and live XFCE desktop GUI.",
+  "decision": "Awaiting explicit human approval before tagging, pushing, or publishing a GitHub Release."
+}

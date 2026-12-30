@@ -36,5 +36,5 @@ Non-obvious Linux/Ubuntu platform invariants proven empirically in this reposito
 
 ## 7. Upstream `KeyKeyWin` Version Ceiling Invariant — Downstream Never Leads
 
-- **Truth:** `KeyKeyWin` is the sole version leader across the 3-OS KeyKey family (`KeyKeyWin`, `KeyKeyMac`, `KeyKeyLinux`). Downstream repositories (`KeyKeyMac`, `KeyKeyLinux`) must never increment their version number above upstream `https://github.com/keithligh/KeyKeyWin`'s latest `v*` release tag (e.g. `v1.1.2`); Linux-only packaging or bugfix updates stay at the current upstream-aligned version.
+- **Truth:** `KeyKeyWin` is the sole version leader across the 3-OS KeyKey family (`KeyKeyWin`, `KeyKeyMac`, `KeyKeyLinux`). Downstream repositories (`KeyKeyMac`, `KeyKeyLinux`) must never increment their version number above upstream `https://github.com/keithligh/KeyKeyWin`'s latest `v*` release tag (e.g. `v1.1.3`); Linux-only packaging or bugfix updates stay at the current upstream-aligned version.
 - **Reader:** `.github/workflows/ci-release.yml`

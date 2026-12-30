@@ -9323,6 +9323,8 @@ impl EngineSession {
         let mut items: Vec<BlendedCandidate> = Vec::new();
         let mut text_to_idx: std::collections::HashMap<String, usize> =
             std::collections::HashMap::new();
+        let mut cj_exact_count = 0usize;
+        let mut cj_prefix_tail_start: Option<usize> = None;
 
         // 1. Unified Cangjie layer (`倉`): preferred CJ3/CJ5 exact match locked at #1,
         //    sibling-generation exact matches immediately behind with per-table `dynamic_key`,
@@ -9382,7 +9384,6 @@ impl EngineSession {
                 }
             }
         } else if !is_non_zx_z {
-            let mut cj_exact_count = 0usize;
             for (mod_id, cin_opt, cfg_ref) in [
                 (pri_mod_id, &pri_cin, &pri_cfg),
                 (sec_mod_id, &sec_cin, &sec_cfg),
@@ -9403,98 +9404,19 @@ impl EngineSession {
                     }
                 }
             }
-            // Dual-code Cangjie prefix completion with dynamic remaining-radical hint
-            // (e.g., `grmb` -> `頡 (grmbc (+金) · 倉)`, `dllm` -> `蠶 (dllmi (+戈) · 倉)`).
+            // Layer 1b: Dual-code Cangjie prefix completion with dynamic remaining-radical hint
+            // when no exact Cangjie code matches yet (e.g., `grmb` -> `頡 (grmbc (+金) · 倉)`,
+            // `dllm` -> `蠶 (dllmi (+戈) · 倉)`), capped at 6 results.
             if cj_exact_count == 0 && pat.len() >= 3 && pat.len() <= 4 {
-                let mut pref_hits: Vec<(usize, u8, String, String, String)> = Vec::new();
-                for (gen_rank, cin_opt) in [(0u8, &pri_cin), (1u8, &sec_cin)] {
-                    let Some(ref cin) = cin_opt else {
-                        continue;
-                    };
-                    let mut seen_len4: HashSet<String> = HashSet::new();
-                    let mut seen_len5: HashSet<String> = HashSet::new();
-                    for (k, vals) in cin.entries.range(pat.clone()..) {
-                        if !k.starts_with(&pat) {
-                            break;
-                        }
-                        if k.len() <= pat.len()
-                            || k.len() > 5
-                            || !k.bytes().all(|b| (b'a'..=b'y').contains(&b))
-                        {
-                            continue;
-                        }
-                        let is_len4 = k.len() == 4;
-                        let bucket_full = if is_len4 {
-                            seen_len4.len() >= 12
-                        } else {
-                            seen_len5.len() >= 12
-                        };
-                        if bucket_full {
-                            if pat.len() == 4 || (seen_len4.len() >= 12 && seen_len5.len() >= 12) {
-                                break;
-                            }
-                            continue;
-                        }
-                        let rem_rads: String = k[pat.len()..]
-                            .chars()
-                            .map(|rc| {
-                                let s = rc.to_string();
-                                cin.keynames.get(&s).cloned().unwrap_or(s)
-                            })
-                            .collect();
-                        let bucket = if is_len4 {
-                            &mut seen_len4
-                        } else {
-                            &mut seen_len5
-                        };
-                        for v in vals {
-                            if EngineRuntime::matches_encoding_filter(&bcfg.use_encoding, v)
-                                && bucket.insert(v.clone())
-                            {
-                                pref_hits.push((
-                                    k.len(),
-                                    gen_rank,
-                                    k.clone(),
-                                    v.clone(),
-                                    rem_rads.clone(),
-                                ));
-                                if bucket.len() >= 12 {
-                                    break;
-                                }
-                            }
-                        }
-                        if (pat.len() == 4 && seen_len5.len() >= 12)
-                            || (seen_len4.len() >= 12 && seen_len5.len() >= 12)
-                        {
-                            break;
-                        }
-                    }
-                }
-                pref_hits.sort_by(|a, b| {
-                    a.0.cmp(&b.0)
-                        .then_with(|| a.1.cmp(&b.1))
-                        .then_with(|| a.2.cmp(&b.2))
-                });
-                let mut pref_added = 0usize;
-                for (_, _, k, v, rem_rads) in pref_hits {
-                    if pref_added >= 6 {
-                        break;
-                    }
-                    if !text_to_idx.contains_key(&v) {
-                        text_to_idx.insert(v.clone(), items.len());
-                        let ann = if rem_rads.is_empty() {
-                            format!("{k} · 倉")
-                        } else {
-                            format!("{k} (+{rem_rads}) · 倉")
-                        };
-                        items.push(BlendedCandidate {
-                            text: v,
-                            annotation: ann,
-                            dynamic_key: None,
-                        });
-                        pref_added += 1;
-                    }
-                }
+                Self::collect_blended_cangjie_prefix_hits(
+                    &pat,
+                    &bcfg.use_encoding,
+                    &pri_cin,
+                    &sec_cin,
+                    6,
+                    &mut text_to_idx,
+                    &mut items,
+                );
             }
         }
 
@@ -9638,6 +9560,31 @@ impl EngineSession {
                 });
             }
 
+            // 3.5. Post-Cantonese/English dual-code Cangjie `3..4`-key prefix completion tail
+            //      when an exact Cangjie character already exists (e.g., `rrr` -> `#1 品`, followed
+            //      by `喿 (+木)`, `噪 (+木)`, `𠻝 (+竹)`, `嘽 (+十)`, `碞 (+口)`, `㗊 (+口)`,
+            //      `㗁 (+尸)`, `喦 (+山)`, `嵒 (+山)`), capped at 12 and strictly placed AFTER
+            //      Cantonese (`粵`) / English (`英譯`) so `#1` exact CJ and `#2+` Cantonese/English
+            //      (e.g., `tlw -> 苖, 銅鑼灣`) are never displaced.
+            if !has_wc
+                && !is_zx_punct
+                && !is_non_zx_z
+                && cj_exact_count > 0
+                && pat.len() >= 3
+                && pat.len() <= 4
+            {
+                cj_prefix_tail_start = Some(items.len());
+                Self::collect_blended_cangjie_prefix_hits(
+                    &pat,
+                    &bcfg.use_encoding,
+                    &pri_cin,
+                    &sec_cin,
+                    12,
+                    &mut text_to_idx,
+                    &mut items,
+                );
+            }
+
             // 4. Literal English candidate (`EN`) for true 中英混打.
             if pat.len() >= 2 && !text_to_idx.contains_key(&pat) {
                 items.push(BlendedCandidate {
@@ -9648,7 +9595,8 @@ impl EngineSession {
             }
         }
 
-        // 5. Context-aware `#2+` bigram boost (never mutates locked Slot #1 or trailing `EN`).
+        // 5. Context-aware `#2+` bigram boost (never mutates locked Slot #1, Layer 3.5 Cangjie
+        //    prefix-completion tail, or trailing `EN`).
         //    Uses unfiltered `adjacent_prev_raw_text` so TC2SC does not break Traditional LM lookups
         //    and intervening passthrough input / clear / activate properly invalidates stale context.
         let en_tail_idx = if items.last().map(|it| it.annotation == "EN").unwrap_or(false) {
@@ -9656,7 +9604,8 @@ impl EngineSession {
         } else {
             items.len()
         };
-        if en_tail_idx > 2 && !self.adjacent_prev_raw_text.is_empty() {
+        let rank_end_idx = cj_prefix_tail_start.unwrap_or(en_tail_idx).min(en_tail_idx);
+        if rank_end_idx > 2 && !self.adjacent_prev_raw_text.is_empty() {
             let mut bigram_scores: std::collections::HashMap<String, f32> =
                 std::collections::HashMap::new();
             let last_char_owned: Option<String> = if self.adjacent_prev_raw_text.chars().count() > 1 {
@@ -9700,12 +9649,12 @@ impl EngineSession {
                 }
             }
             if !bigram_scores.is_empty()
-                && items[1..en_tail_idx]
+                && items[1..rank_end_idx]
                     .iter()
                     .any(|it| bigram_scores.contains_key(&it.text))
             {
                 let mut ranked: Vec<(bool, f32, usize, BlendedCandidate)> = items
-                    .drain(1..en_tail_idx)
+                    .drain(1..rank_end_idx)
                     .enumerate()
                     .map(|(idx, it)| {
                         let sc = bigram_scores.get(&it.text).copied();
@@ -9738,6 +9687,109 @@ impl EngineSession {
         self.cand_sel_keys = bcfg.selection_keys;
         self.cand_page = 0;
         self.cand_highlight = 0;
+    }
+
+    /// Single-owner dual-code Cangjie (`3..=4`-key) prefix collector for `BlendedMixed`.
+    /// Shared by Layer 1b (`cj_exact_count == 0`, `max_added = 6`) and Layer 3.5
+    /// (`cj_exact_count > 0`, `max_added = 12` appended after Cantonese/English and before `EN`).
+    fn collect_blended_cangjie_prefix_hits(
+        pat: &str,
+        use_encoding: &str,
+        pri_cin: &Option<Arc<CinTable>>,
+        sec_cin: &Option<Arc<CinTable>>,
+        max_added: usize,
+        text_to_idx: &mut std::collections::HashMap<String, usize>,
+        items: &mut Vec<BlendedCandidate>,
+    ) {
+        let mut pref_hits: Vec<(usize, u8, String, String, String)> = Vec::new();
+        for (gen_rank, cin_opt) in [(0u8, pri_cin), (1u8, sec_cin)] {
+            let Some(ref cin) = cin_opt else {
+                continue;
+            };
+            let mut seen_len4: HashSet<String> = HashSet::new();
+            let mut seen_len5: HashSet<String> = HashSet::new();
+            for (k, vals) in cin.entries.range(pat.to_string()..) {
+                if !k.starts_with(pat) {
+                    break;
+                }
+                if k.len() <= pat.len()
+                    || k.len() > 5
+                    || !k.bytes().all(|b| (b'a'..=b'y').contains(&b))
+                {
+                    continue;
+                }
+                let is_len4 = k.len() == 4;
+                let bucket_full = if is_len4 {
+                    seen_len4.len() >= 12
+                } else {
+                    seen_len5.len() >= 12
+                };
+                if bucket_full {
+                    if pat.len() == 4 || (seen_len4.len() >= 12 && seen_len5.len() >= 12) {
+                        break;
+                    }
+                    continue;
+                }
+                let rem_rads: String = k[pat.len()..]
+                    .chars()
+                    .map(|rc| {
+                        let s = rc.to_string();
+                        cin.keynames.get(&s).cloned().unwrap_or(s)
+                    })
+                    .collect();
+                let bucket = if is_len4 {
+                    &mut seen_len4
+                } else {
+                    &mut seen_len5
+                };
+                for v in vals {
+                    if EngineRuntime::matches_encoding_filter(use_encoding, v)
+                        && bucket.insert(v.clone())
+                    {
+                        pref_hits.push((
+                            k.len(),
+                            gen_rank,
+                            k.clone(),
+                            v.clone(),
+                            rem_rads.clone(),
+                        ));
+                        if bucket.len() >= 12 {
+                            break;
+                        }
+                    }
+                }
+                if (pat.len() == 4 && seen_len5.len() >= 12)
+                    || (seen_len4.len() >= 12 && seen_len5.len() >= 12)
+                {
+                    break;
+                }
+            }
+        }
+        pref_hits.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.2.cmp(&b.2))
+        });
+        let mut pref_added = 0usize;
+        for (_, _, k, v, rem_rads) in pref_hits {
+            if pref_added >= max_added {
+                break;
+            }
+            if !text_to_idx.contains_key(&v) {
+                text_to_idx.insert(v.clone(), items.len());
+                let ann = if rem_rads.is_empty() {
+                    format!("{k} · 倉")
+                } else {
+                    format!("{k} (+{rem_rads}) · 倉")
+                };
+                items.push(BlendedCandidate {
+                    text: v,
+                    annotation: ann,
+                    dynamic_key: None,
+                });
+                pref_added += 1;
+            }
+        }
     }
 
     fn handle_blended_mixed_key(
@@ -19815,6 +19867,171 @@ abc 乙
         assert_eq!(after_bg.candidates[1], "靄", "bigram target 靄 must rise to #2 after 香");
         assert_eq!(after_bg.candidates.last().map(|s| s.as_str()), Some("oi"));
         assert_eq!(after_bg.candidate_annotations.last().map(|s| s.as_str()), Some("EN"));
+
+        sess.deactivate(&mut rt);
+        drop(rt);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_v113_blended_mixed_post_exact_cangjie_prefix_tail() {
+        let root = std::env::temp_dir().join(format!(
+            "kk_v113_blended_prefix_tail_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let data_dir = root.join("data");
+        let db_dir = data_dir.join("Databases");
+        let user_dir = root.join("user");
+        fs::create_dir_all(&db_dir).unwrap();
+        fs::create_dir_all(&user_dir).unwrap();
+
+        let cj5_cin = CinTable::parse_str(
+            "Generic-cj5-hk-cin",
+            "%gen_inp\n%ename cj5\n%cname 倉頡五代\n%selkey 123456789\n\
+             %keyname begin\na 日\nb 月\nc 金\nd 木\ne 水\nf 火\ng 土\nh 竹\ni 戈\nj 十\nk 大\nl 中\nm 一\nn 弓\no 人\np 心\nq 手\nr 口\ns 尸\nt 廿\nu 山\nv 女\nw 田\nx 難\ny 卜\n%keyname end\n\
+             %chardef begin\n\
+             rrr 品\nrrrd 喿\nrrrd 噪\nrrrh 𠻝\nrrrj 嘽\nrrrr 碞\nrrrr 㗊\nrrrs 㗁\nrrru 喦\nrrru 嵒\n\
+             tlw 苖\ntlwc 黄\ntlwv 蔞\n\
+             abcaa 一\nabcab 二\nabcac 三\nabcad 四\nabcae 五\nabcaf 六\nabcag 七\nabcah 八\nabcai 九\nabcaj 十\nabcak 百\nabcal 千\nabcd 測\n\
+             %chardef end\n",
+        )
+        .unwrap();
+        let cj3_cin = CinTable::parse_str(
+            "Generic-cj-cin",
+            "%gen_inp\n%ename cj\n%cname 倉頡三代\n%selkey 123456789\n\
+             %keyname begin\na 日\nb 月\nc 金\nd 木\ne 水\nf 火\ng 土\nh 竹\ni 戈\nj 十\nk 大\nl 中\nm 一\nn 弓\no 人\np 心\nq 手\nr 口\ns 尸\nt 廿\nu 山\nv 女\nw 田\nx 難\ny 卜\n%keyname end\n\
+             %chardef begin\n\
+             rrr 品\nrrrd 喿\nrrrd 噪\nrrrj 嘽\nrrrr 碞\nrrru 喦\nrrru 嵒\n\
+             tlw 苖\ntlwc 黄\n\
+             %chardef end\n",
+        )
+        .unwrap();
+        let mut unigrams: BTreeMap<String, Vec<(String, f32, f32)>> = BTreeMap::new();
+        unigrams.insert(
+            "@CI:tlw".to_string(),
+            vec![("銅鑼灣\t1".to_string(), -2.0f32, 0.0f32)],
+        );
+        unigrams.insert(
+            "@E:but".to_string(),
+            vec![("但係".to_string(), -1.5f32, 0.0f32)],
+        );
+        let klm_bytes = crate::klm::build_klm_bytes(&crate::klm::KlmBuildInput {
+            version: "1.1.3-test".to_string(),
+            unigrams,
+            bigrams: vec![("香".to_string(), "@C:wong".to_string(), "黄".to_string(), -0.10)],
+            bpmf_fwd: BTreeMap::new(),
+            bpmf_rev: BTreeMap::new(),
+            assoc: BTreeMap::new(),
+            tc2sc_stage0: BTreeMap::new(),
+            tc2sc_stage1: BTreeMap::new(),
+            system_cins: vec![cj3_cin, cj5_cin],
+            canned_messages_xml: String::new(),
+        })
+        .unwrap();
+        fs::write(db_dir.join("KeyKeyLexicon.klm"), klm_bytes).unwrap();
+
+        fs::write(
+            user_dir.join("com.keykeywin.KeyKey.plist"),
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <plist version=\"1.0\"><dict>\n\
+             <key>PrimaryInputMethod</key><string>BlendedMixed</string>\n\
+             </dict></plist>\n",
+        )
+        .unwrap();
+        fs::write(
+            user_dir.join("com.keykeywin.KeyKey.BlendedMixed.plist"),
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <plist version=\"1.0\"><dict>\n\
+             <key>CangjieGeneration</key><string>5</string>\n\
+             </dict></plist>\n",
+        )
+        .unwrap();
+
+        let mut rt = EngineRuntime::initialize(data_dir, user_dir, "zh-HK".to_string()).unwrap();
+        let mut sess = EngineSession::new();
+        sess.activate(&mut rt);
+
+        let type_str = |sess: &mut EngineSession, rt: &mut EngineRuntime, s: &str| {
+            for b in s.bytes() {
+                let st = sess.handle_ov_key(rt, b as u32, 0, "");
+                assert!(st.handled, "key '{}' should be handled in BlendedMixed", b as char);
+            }
+        };
+
+        // 1. `rrr`: exact `#1 品` stays locked, Layer 3.5 appends all 9 BIG5-HKSCS prefix completions
+        //    (up to cap 12, never truncated at 6), trailing `"rrr"` (`EN`) stays last,
+        //    `Enter` commits `"rrr"` directly from Page 1, and `Space` commits `"品"`.
+        type_str(&mut sess, &mut rt, "rrr");
+        let rrr_snap = sess.snapshot(&rt, false);
+        assert_eq!(rrr_snap.all_candidates.first().map(|s| s.as_str()), Some("品"));
+        for expected in ["品", "喿", "噪", "𠻝", "嘽", "碞", "㗊", "㗁", "喦", "嵒"] {
+            assert!(
+                rrr_snap.all_candidates.iter().any(|c| c == expected),
+                "BlendedMixed 'rrr' must surface BIG5-HKSCS completion {expected}; got {:?}",
+                rrr_snap.all_candidates
+            );
+        }
+        assert_eq!(rrr_snap.all_candidates.last().map(|s| s.as_str()), Some("rrr"));
+        let idx_zo = rrr_snap.candidates.iter().position(|c| c == "喿").unwrap();
+        assert_eq!(rrr_snap.candidate_annotations[idx_zo], "rrrd (+木) · 倉");
+        let ent = sess.handle_ov_key(&mut rt, KEY_RETURN, 0, "");
+        assert_eq!(ent.committed_text, "rrr", "Enter from Page 1 must still commit raw ASCII 'rrr'");
+
+        type_str(&mut sess, &mut rt, "rrr");
+        let pg2 = sess.handle_ov_key(&mut rt, KEY_PAGE_DOWN, 0, "");
+        assert_eq!(pg2.candidates.last().map(|s| s.as_str()), Some("rrr"));
+        assert_eq!(pg2.candidate_annotations.last().map(|s| s.as_str()), Some("EN"));
+        sess.handle_ov_key(&mut rt, KEY_ESC, 0, "");
+
+        type_str(&mut sess, &mut rt, "rrr");
+        let sp = sess.handle_ov_key(&mut rt, KEY_SPACE, 0, "");
+        assert_eq!(sp.committed_text, "品", "Space must still commit locked #1 exact Cangjie '品'");
+
+        // 2. `tlw`: `#1 苖` (exact CJ) and `#2 銅鑼灣` (Cantonese @CI:) strictly precede Layer 3.5 prefix tail,
+        //    even when a strong preceding bigram (`香 -> 黄`) matches a Layer 3.5 prefix completion.
+        type_str(&mut sess, &mut rt, "tlw");
+        let tlw_snap = sess.snapshot(&rt, false);
+        assert_eq!(tlw_snap.all_candidates.get(0).map(|s| s.as_str()), Some("苖"));
+        assert_eq!(tlw_snap.all_candidates.get(1).map(|s| s.as_str()), Some("銅鑼灣"));
+        let idx_wong = tlw_snap.all_candidates.iter().position(|c| c == "黄").unwrap();
+        let idx_lau = tlw_snap.all_candidates.iter().position(|c| c == "蔞").unwrap();
+        assert!(idx_wong > 1 && idx_lau > 1, "Layer 3.5 CJ prefix tail must stay after Cantonese 銅鑼灣");
+        assert_eq!(tlw_snap.all_candidates.last().map(|s| s.as_str()), Some("tlw"));
+        sess.handle_ov_key(&mut rt, KEY_ESC, 0, "");
+
+        sess.finalize_commit(&mut rt, "香");
+        type_str(&mut sess, &mut rt, "tlw");
+        let tlw_bg_snap = sess.snapshot(&rt, false);
+        assert_eq!(tlw_bg_snap.all_candidates.get(0).map(|s| s.as_str()), Some("苖"));
+        assert_eq!(
+            tlw_bg_snap.all_candidates.get(1).map(|s| s.as_str()),
+            Some("銅鑼灣"),
+            "Layer 3.5 prefix completion '黄' must NOT be hoisted ahead of Cantonese '銅鑼灣' by Step 5 bigram boost"
+        );
+        let idx_wong_bg = tlw_bg_snap.all_candidates.iter().position(|c| c == "黄").unwrap();
+        assert!(idx_wong_bg > 1);
+        sess.handle_ov_key(&mut rt, KEY_ESC, 0, "");
+
+        // 3. `abc` (`cj_exact_count == 0`): Layer 1b stays strictly capped at 6 results (no Layer 3.5 trigger).
+        type_str(&mut sess, &mut rt, "abc");
+        let abc_snap = sess.snapshot(&rt, false);
+        let abc_cj_count = abc_snap
+            .candidate_annotations
+            .iter()
+            .filter(|a| a.ends_with(" · 倉"))
+            .count();
+        assert_eq!(abc_cj_count, 6, "Layer 1b (cj_exact_count == 0) must keep its 6-item cap");
+        sess.handle_ov_key(&mut rt, KEY_ESC, 0, "");
+
+        // 4. `but`: BIG5-HKSCS default stays intact and surfaces `但係`.
+        type_str(&mut sess, &mut rt, "but");
+        let but_snap = sess.snapshot(&rt, false);
+        assert_eq!(but_snap.all_candidates.first().map(|s| s.as_str()), Some("但係"));
+        sess.handle_ov_key(&mut rt, KEY_ESC, 0, "");
 
         sess.deactivate(&mut rt);
         drop(rt);

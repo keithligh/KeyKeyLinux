@@ -1923,7 +1923,18 @@ static void on_keymap_state_changed(GdkKeymap *km, gpointer data) {
     KkUiHost *ui = (KkUiHost *)data;
     if (!ui || !ui->sess) return;
     int now_caps = km && gdk_keymap_get_caps_lock_state(km) ? 1 : 0;
-    if (now_caps == ui->sess->caps_lock_on) return;
+    int alpha_changed = 0;
+    if (ui->appearance.caps_lock_alphanumeric) {
+        int idle = !ui->sess->session ||
+                   (!kk_session_is_composing(ui->sess->session) &&
+                    !kk_session_is_candidate_visible(ui->sess->session));
+        if (idle && ui->sess->alphanumeric != now_caps) {
+            ui->sess->alphanumeric = now_caps;
+            kk_linux_share_input_mode(ui->sess);
+            alpha_changed = 1;
+        }
+    }
+    if (now_caps == ui->sess->caps_lock_on && !alpha_changed) return;
     ui->sess->caps_lock_on = now_caps;
     if (!now_caps && ui->tip_is_caps_lock) {
         kk_ui_dismiss_tooltip(ui);
@@ -2054,6 +2065,18 @@ void kk_ui_destroy(KkUiHost *ui) {
 
 void kk_ui_refresh_appearance(KkUiHost *ui) {
     kk_linux_get_appearance(ui->sess, &ui->appearance);
+    if (ui->sess) {
+        ui->sess->caps_lock_on = kk_ui_hw_caps_lock_on();
+        if (ui->appearance.caps_lock_alphanumeric) {
+            int idle = !ui->sess->session ||
+                       (!kk_session_is_composing(ui->sess->session) &&
+                        !kk_session_is_candidate_visible(ui->sess->session));
+            if (idle && ui->sess->alphanumeric != ui->sess->caps_lock_on) {
+                ui->sess->alphanumeric = ui->sess->caps_lock_on;
+                kk_linux_share_input_mode(ui->sess);
+            }
+        }
+    }
     refresh_bar(ui);
     gtk_widget_queue_draw(ui->cand_area);
     gtk_widget_queue_draw(ui->buffer_area);
