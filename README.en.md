@@ -3,15 +3,14 @@
   <h1>KeyKey for Ubuntu</h1>
   <p>
     <strong>The classic KeyKey typing soul, reborn natively for Ubuntu Linux.</strong><br />
-    A Cantonese-first <strong>Traditional Chinese IME suite</strong>, combining continuous <strong>Smart Cantonese</strong> with <strong>Mixed (Cangjie + Cantonese + EN)</strong>, <strong>Quick &amp; Cangjie (3代 &amp; 5代)</strong>, <strong>5-Stroke</strong>, <strong>Orthodox Hanyu Pinyin (HK Traditional)</strong>, <strong>Phonetic (注音)</strong>, 1-click <strong><code>.cin</code> import</strong>, and an instant, 100% offline <strong>pure-Rust</strong> engine.<br />
-    <sub>經典 KeyKey 打字手感，為 Ubuntu Linux 原生重鑄（amd64 + arm64）。粵語優先，齊備混合輸入、速成、倉頡、五筆畫、正統漢語拼音、注音與自訂 <code>.cin</code> 全套繁體中文輸入法。</sub>
+    <strong>Cantonese-focused, while shipping a complete 12-mode Traditional Chinese IME suite</strong>: continuous <strong>Smart Cantonese</strong>, <strong>Blended Mixed</strong>, <strong>RelaxHK</strong>, <strong>NewYale</strong>, <strong>Quick 3 &amp; 5 (HK)</strong>, <strong>Cangjie 3 &amp; 5 (HK)</strong>, <strong>5-Stroke</strong>, <strong>Orthodox Hanyu Pinyin (HK Traditional)</strong>, <strong>Smart &amp; Traditional Phonetic (Bopomofo)</strong>, plus 1-click <strong><code>.cin</code> custom table import</strong> — all powered by an instant, 100% offline <strong>pure-Rust</strong> engine.
   </p>
 
   <table>
     <tr>
       <td align="center">
         🖥️🍎 <strong>Available Across Windows 11, macOS &amp; Ubuntu Linux!</strong> Need Windows or Mac? Get <strong><a href="https://github.com/keithligh/KeyKeyWin">KeyKey for Windows 11 (<code>KeyKeyWin</code>) →</a></strong> &nbsp;|&nbsp; <strong><a href="https://github.com/keithligh/KeyKeyMac">KeyKey for macOS (<code>KeyKeyMac</code>) →</a></strong><br />
-        <sub>Same pure-Rust engine, 12 input methods, <code>.plist</code> settings &amp; SQLite user phrase database across all three platforms &nbsp;·&nbsp; Powered by <a href="https://github.com/keithligh/NewYale"><strong>NewYale (新耶魯)</strong></a></sub>
+        <sub>Same pure-Rust engine, 12 input methods, <code>.plist</code> settings &amp; SQLite user phrase database across all three platforms &nbsp;·&nbsp; Powered by <a href="https://github.com/keithligh/NewYale"><strong>NewYale</strong></a></sub>
       </td>
     </tr>
   </table>
@@ -36,6 +35,7 @@
   </p>
 
   <p>
+    <a href="#already-built-in-popular-features-at-a-glance"><strong>Popular Features</strong></a> &nbsp;·&nbsp;
     <a href="#download-and-install"><strong>Download &amp; Install</strong></a> &nbsp;·&nbsp;
     <a href="#orthodox-hanyu-pinyin-aligned-with-hong-kong-education-standards"><strong>Hanyu Pinyin (HK Education)</strong></a> &nbsp;·&nbsp;
     <a href="#windows-macos-editions-and-newyale-ecosystem"><strong>Windows, macOS &amp; NewYale</strong></a> &nbsp;·&nbsp;
@@ -57,6 +57,22 @@
 
 <br />
 
+## Already Built In: Popular Features at a Glance
+
+The features users ask for most are **already built into `KeyKeyLinux` (`v1.1.4`)** through the shared Windows, macOS, and Linux pure-Rust core (`EngineRust/`), 100% offline with zero third-party plugins:
+
+1. **All 12 Traditional Chinese IMEs + Custom `.cin`:** Alongside **Smart Cantonese**, **Blended Mixed**, **RelaxHK**, and **NewYale**, KeyKey natively supports **Quick 3**, **Quick 5 (HK)**, **Cangjie 3**, **Cangjie 5 (HK)**, **5-Stroke**, **Orthodox Hanyu Pinyin (HK Traditional)**, **Smart Phonetic (Bopomofo)**, **Traditional Phonetic (Bopomofo)**, and 1-click custom `.cin` table import on Linux (`IBus + GTK 3`, both **X11 and Wayland**).
+2. **Type English, Output Chinese:** Open Linux GTK `keykey-preferences` (`Preferences → General` or `Preferences → Cangjie/Quick`) and check **"English-to-Cantonese/Traditional translation candidates"** (to enable English-to-Cantonese and Traditional Chinese translation). It works across **Quick, Cangjie, Smart Cantonese, Hanyu Pinyin, and 5-Stroke** (and is always active in Blended Mixed) — type `apple → 蘋果`, `forget → 唔記得`, `but → 但係`, or `lift → 𨋢` to see `· 英譯` tagged candidates backed by **2,000+ built-in offline entries**, plus **custom English word-table import** (`Import...` → `~/.local/share/KeyKey/CustomEnglishTranslation.txt`, UTF-8, UTF-16, or Big5).
+3. **Blended Mixed (Badge `混`):** Dual-code **Cangjie 3 + Hong Kong Cangjie 5** without mode switching (configurable Gen 3 or Gen 5 priority, including post-exact 3–4 key prefix completions and remaining-radical hints like `喿 (+木)` and `頡 (+金)`), spoken Cantonese (following your Smart Cantonese scheme), offline English translations (`· 英譯`), and seamless URLs, emails, and ASCII/numeric tokens (`www.gov.hk`, `gpt4`, `12:30`), with `Enter` committing raw English anytime.
+4. **Associated Phrases & Opt-In Spacebar Page-Cycling (`v1.1.4`):** Enable **"Enable Associated Phrases (Shift + 1..9)"** in **Preferences → General** or **Preferences → Cangjie/Quick** for built-in **Cantonese Everyday (Default)** and **Traditional Written Chinese** lexicons, **custom phrase-table import** (`CustomAssociatedPhrases.txt`), and opt-in **"Space cycles associated phrase pages (multi-page)"** (`AssociatedPhraseSpacePages`, default off; single-page popups still dismiss and pass `Space` through cleanly).
+5. **Inline Cantonese Jyutping + Tone Annotations (`v1.1.4`):** Enable opt-in **"Show Cantonese Jyutping + tone next to candidates (e.g. hoeng1 gong2)"** (`ShowCantonesePronunciation`, default off) in **Preferences → Cantonese** across all 5 Cantonese input schemes in both vertical and horizontal layouts, with context-aware homograph disambiguation (`haang → 行 haang4` vs `hong → 行 hong4`) and compound changed-tone `pinjam` (`阿爸阿媽 aa3 baa4 aa3 maa1`), coexisting with `· 英譯` while keeping committed text clean.
+6. **Native Linux Desktop Integration:** Automatic GNOME 42+ / XDG Desktop Portal dark-theme following (plus Light, Dark, and Classic KeyKey Purple Dark themes), native X11 & Wayland IBus + GTK 3 overlays, full GNOME Top-Bar IBus menu, automatic password-field scrubbing (`IBUS_INPUT_PURPOSE_PASSWORD`), and conflict-free opt-in shortcuts (bare `Shift`, `Caps Lock`, `Shift + Space`, and backtick `` ` `` are disabled by default).
+
+> [!TIP]
+> Want to preview the native Linux GTK Preferences tabs and candidate popups? Jump to the **[Visual Tour](#visual-tour)** below, or inspect the **[full 12-mode Input Methods table](#input-methods-and-everyday-shortcuts)**.
+
+---
+
 ## Our Story
 
 **KeyKey for Ubuntu (`KeyKeyLinux`) is built out of love — bringing the sister edition of [`KeyKeyWin`](https://github.com/keithligh/KeyKeyWin) and [`KeyKeyMac`](https://github.com/keithligh/KeyKeyMac) natively to Ubuntu Linux (`amd64` & `arm64`).** For nearly two decades, countless people loved classic KeyKey, not for gimmicks or bloat, but because it stayed out of your way: instant response, a clean floating bar, thoughtful candidate ordering, and effortless `.cin` tables that felt like second nature.
@@ -73,8 +89,8 @@ It is also built to **preserve the living art of 「我手寫我口」 (*writing
 
 ## Fast, Familiar, Cantonese-First Traditional Chinese Suite
 
-- **Type Cantonese the way Hong Kong actually speaks:** Write full multi-syllable phrases naturally in **Smart Cantonese** (**NewYale** multi-habit default, **Yale**, **Sidney Lau (`劉錫祥`)**, **EduHK (`教院拼音`)**, and **LSHK Jyutping** always last), switch to Keith Li's bundled personal **RelaxHK Cantonese (`鬆馳耶魯`)** `.cin` (`11,671` entries), or use the bundled multi-habit **NewYale Cantonese (`新耶魯`)** single-character `.cin` (from [`keithligh/NewYale`](https://github.com/keithligh/NewYale), `179,651` entries).
-- **Every Hong Kong & classic KeyKey mode ready out of the box:** Switch instantly between classic **Quick 3 (`速成三代`)**, **Cangjie 3 (`倉頡三代`)**, **Quick 5 (HK)**, **Cangjie 5 (HK)**, **Mixed (`BlendedMixed`, badge `混`: Cangjie + Cantonese + English translation)**, **5-Stroke (`五筆畫`)** (simultaneous `hspnz` + `wsadz` + `jklui`, plus opt-in G6/T5 `uiojkl` and G6 one-handed Numpad modes), **Orthodox Hanyu Pinyin (`漢語拼音`)**, **Smart Phonetic (`好打注音`)**, and **Traditional Phonetic**, with an opt-in global **offline English-to-Cantonese/Traditional translation** toggle (`but → 但係`, `forget → 唔記得`, `lift → 𨋢`, plus custom `CustomEnglishTranslation.txt` import) in **Preferences → General**, preserving authentic Hong Kong Traditional glyphs (`裏`, `着`, `羣`, `啓`, `峯`, `污`, `衞`, `綫`, `邨`, `滙`, `恒`, `麪`, `菓`, `鈎`) and HKSCS Plane-2 characters (`𨋢`) with zero Private Use Area "tofu" boxes.
+- **Type Cantonese the way Hong Kong actually speaks:** Write full multi-syllable phrases naturally in **Smart Cantonese** (**NewYale** multi-habit default, **Yale**, **Sidney Lau**, **EduHK**, and **LSHK Jyutping** always last), switch to Keith Li's bundled personal **RelaxHK Cantonese** `.cin` (`11,671` entries), or use the bundled multi-habit **NewYale Cantonese** single-character `.cin` (from [`keithligh/NewYale`](https://github.com/keithligh/NewYale), `179,651` entries).
+- **Every Hong Kong & classic KeyKey mode ready out of the box:** Switch instantly between classic **Quick 3**, **Cangjie 3**, **Quick 5 (HK)**, **Cangjie 5 (HK)**, **Blended Mixed (badge `混`: Cangjie + Cantonese + English translation)**, **5-Stroke** (simultaneous `hspnz` + `wsadz` + `jklui`, plus opt-in G6/T5 `uiojkl` and G6 one-handed Numpad modes), **Orthodox Hanyu Pinyin (HK Traditional)**, **Smart Phonetic**, and **Traditional Phonetic**, with an opt-in global **offline English-to-Cantonese/Traditional translation** toggle (`apple → 蘋果`, `but → 但係`, `forget → 唔記得`, `lift → 𨋢`, plus custom `CustomEnglishTranslation.txt` import) in **Preferences → General**, preserving authentic Hong Kong Traditional glyphs (`裏`, `着`, `羣`, `啓`, `峯`, `污`, `衞`, `綫`, `邨`, `滙`, `恒`, `麪`, `菓`, `鈎`) and HKSCS Plane-2 characters (`𨋢`) with zero Private Use Area "tofu" boxes.
 - **1-Click `.cin` custom tables:** Import UTF-8, UTF-16, or Big5/CP950 `.cin` tables in **Preferences → Generic** (or double-click `.cin` files directly in Files via registered MIME association) with atomic persistence and live dynamic candidate ordering.
 - **Native Linux Desktop (Ubuntu `.deb` + Fedora Workstation `.rpm`, `amd64`/`x86_64` & `arm64`/`aarch64`, X11 & Wayland), 100% offline IME engine:** Crisp GTK 3 + Cairo rendering in *Linux System Auto*, *Light*, *Dark*, or *Classic KeyKey Purple Dark*; full GNOME Top-Bar IBus property menu (switch sub-IMs, toggle modes, change reverse lookup, or restore the Floating Bar even when hidden); automatic password-field scrubbing (`IBUS_INPUT_PURPOSE_PASSWORD`); smooth across Firefox, Chrome, LibreOffice, VS Code, JetBrains IDEs, and Terminal, with **zero cloud typing calls, zero telemetry, zero ads, and 100% Windows ↔ macOS ↔ Linux `.plist` & SQLite compatibility**.
 
@@ -99,9 +115,9 @@ While KeyKey for Ubuntu remains Cantonese-first with **Smart Cantonese (`NewYale
 
 | Package | Description | Size |
 | :--- | :--- | ---: |
-| **[`keykey_1.1.4_amd64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey_1.1.4_amd64.deb)** | **Ubuntu Recommended:** Native 64-bit Intel / AMD Ubuntu desktop `.deb` package | `~29.4 MiB` |
-| **[`keykey_1.1.4_arm64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey_1.1.4_arm64.deb)** | **Ubuntu ARM64:** Native ARM64 `.deb` for ARM laptops/workstations, Raspberry Pi 5, and Apple Silicon Ubuntu VMs | `~29.3 MiB` |
-| **[`keykey-1.1.4-1.x86_64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey-1.1.4-1.x86_64.rpm)** | **Fedora Workstation (GNOME + IBus):** Native 64-bit Intel / AMD `.rpm` package | `~14.6 MiB` |
+| **[`keykey_1.1.4_amd64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey_1.1.4_amd64.deb)** | **Ubuntu Recommended:** Native 64-bit Intel / AMD Ubuntu desktop `.deb` package | `~21.9 MiB` |
+| **[`keykey_1.1.4_arm64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey_1.1.4_arm64.deb)** | **Ubuntu ARM64:** Native ARM64 `.deb` for ARM laptops/workstations, Raspberry Pi 5, and Apple Silicon Ubuntu VMs | `~22.4 MiB` |
+| **[`keykey-1.1.4-1.x86_64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey-1.1.4-1.x86_64.rpm)** | **Fedora Workstation (GNOME + IBus):** Native 64-bit Intel / AMD `.rpm` package | `~14.7 MiB` |
 | **[`keykey-1.1.4-1.aarch64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey-1.1.4-1.aarch64.rpm)** | **Fedora Workstation ARM64 (GNOME + IBus):** Native `aarch64` `.rpm` package | `~14.5 MiB` |
 | [All Releases (`v1.1.4`)](https://github.com/keithligh/KeyKeyLinux/releases/latest) | Release notes & [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/SHA256SUMS.txt) (`.deb` + `.rpm` SHA-256 verification digests) | - |
 
@@ -182,21 +198,21 @@ Every screenshot below is captured directly from KeyKey for Ubuntu's production 
   <tr>
     <td width="50%" align="center">
       <img src="docs/assets/prefs-cantonese.png" alt="KeyKey for Ubuntu Smart Cantonese Settings Tab" width="100%" /><br />
-      <sub><strong>Smart Cantonese (<code>智慧粵語</code>):</strong> NewYale (default) / Yale / Sidney Lau / EduHK / Jyutping, Hong Kong lazy-sound fuzzy mergers, initial abbreviations &amp; configurable <code>Space</code> key.</sub>
+      <sub><strong>Smart Cantonese (<code>Cantonese</code>):</strong> NewYale (default), Yale, Sidney Lau, EduHK, and Jyutping schemes, Hong Kong lazy-sound tolerance, abbreviations, configurable <code>Space</code> key, and <code>v1.1.4</code> inline Jyutping + tone annotations.</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/assets/prefs-cangjie.png" alt="KeyKey for Ubuntu Cangjie and Quick 3 and 5 Settings Tab" width="100%" /><br />
-      <sub><strong>Cangjie &amp; Quick (<code>3代 / 5代</code>):</strong> Independent Classic Gen 3 and Hong Kong Gen 5 settings, paired <code>*</code> / <code>?</code> wildcards, punctuation width &amp; <code>BIG5-HKSCS</code> filtering.</sub>
+      <sub><strong>Cangjie &amp; Quick (<code>Cangjie/Quick</code>):</strong> Independent Gen 3 and Hong Kong Gen 5 settings, <code>*</code> / <code>?</code> wildcards, <code>BIG5-HKSCS</code> filtering, Blended Mixed generation priority, English translation, and Associated Phrases Spacebar paging.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <img src="docs/assets/prefs-generic-cin.png" alt="KeyKey for Ubuntu Unified Generic and Custom .cin Tab" width="100%" /><br />
-      <sub><strong>Generic Shape &amp; Custom <code>.cin</code> Manager:</strong> Built-in RelaxHK, NewYale &amp; HK shape modules alongside 1-click <code>.cin</code> import, auto-compose fidelity &amp; dynamic MRU frequency ranking.</sub>
+      <sub><strong>Generic Shape &amp; Custom <code>.cin</code> Manager (<code>Generic</code>):</strong> Built-in RelaxHK, NewYale &amp; HK shape modules alongside 1-click <code>.cin</code> import, auto-compose fidelity &amp; dynamic MRU frequency ranking.</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/assets/prefs-appearance.png" alt="KeyKey for Ubuntu Appearance and Live Candidate Preview Tab" width="100%" /><br />
-      <sub><strong>Appearance &amp; Live Preview:</strong> Switch between Linux System Auto, Light, Dark, and Classic KeyKey Purple themes, vertical/horizontal candidates, custom colors &amp; live Cairo preview.</sub>
+      <sub><strong>Appearance &amp; Live Preview (<code>Appearance</code>):</strong> Automatic GNOME / XDG Desktop Portal dark-theme following, Light, Dark, and Classic KeyKey Purple themes, vertical/horizontal candidates, custom colors &amp; live Cairo preview.</sub>
     </td>
   </tr>
 </table>
@@ -207,21 +223,21 @@ Every screenshot below is captured directly from KeyKey for Ubuntu's production 
 
 ### 12 Built-In Input Methods + Unlimited Custom `.cin` Tables
 
-| Input Method | Badge | Highlights & Key Capabilities |
-| :--- | :---: | :--- |
-| **Smart Cantonese (`智慧粵語`)** | `粵` | Continuous multi-syllable Viterbi engine supporting **NewYale** multi-habit (default), **Yale**, **Sidney Lau**, **EduHK**, and **LSHK Jyutping** (always last); built-in 1-hop spoken lazy-sound tolerance in NewYale; live `1–9, 0` selection; progressive phrase selection; 10-second reverse lookup tooltip. |
-| **RelaxHK Cantonese (`鬆馳耶魯`)** | `鬆` | Keith Li's personal Yale-derived Cantonese `.cin` table (`DataTables/Relaxhk.cin`, `11,671` entries) bundled verbatim with relaxed `懶音` tolerance, prefix-gap continuity (`cheu`/`cheun` → `cheung`), Space paging, and MRU ordering. |
-| **NewYale Cantonese (`新耶魯`)** | `耶` | Bundled multi-habit Hong Kong Cantonese single-character `.cin` (`DataTables/NewYale.cin` from [`keithligh/NewYale`](https://github.com/keithligh/NewYale), `179,651` entries) preserving exact-key homophone buckets up to `4,096`. |
-| **Quick 3 (`速成三代`)** | `速` | Classic KeyKey Quick 3 (`BIG5-HKSCS` default filter), curated-base NFC deduplication, zero PUA tofu glyphs, and independent `3代` preferences. |
-| **Cangjie 3 (`倉頡三代`)** | `倉` | Classic KeyKey Cangjie 3 (`BIG5-HKSCS` default filter) matching traditional leading-candidate order with zero PUA tofu glyphs. |
-| **Quick 5 HK (`速成五代（香港）`)** | `速` | Authentic Hong Kong 5th-gen Quick with recent-frequency ranking, classic `z*` punctuation priority, HK standard glyphs, and HKSCS coverage. |
-| **Cangjie 5 HK (`倉頡五代（香港）`)** | `倉` | Hong Kong Cangjie 5 preserving HK glyph shapes (`裏`, `着`, `羣`, `啓`, `邨`, `滙`, `恒`, `麪`) and paired `<head>*<tail>` wildcards. |
-| **Mixed (`BlendedMixed`)** | `混` | Simultaneous CJ3 + HK CJ5 dual-code Cangjie (configurable priority with `(+radical)` hints), continuous Cantonese (following your Smart Cantonese scheme), offline English-to-Cantonese/Traditional translation (`igp`/`iogp → 應`, `tlw → 苖 / 銅鑼灣`, `but → 但係`, `forget → 唔記得`, `lift → 𨋢`), and seamless URL/email/number typing with source tags (`倉` / `粵` / `英譯` / `EN`) and raw-English commit on `Enter`; global English translation and custom `CustomEnglishTranslation.txt` can also be enabled across all Latin-key IMEs in **Preferences → General**. |
-| **5-Stroke (`五筆畫`)** | `筆` | Supports standard `hspnz`, HK Cantonese `wsadz`, and right-hand `jklui` (`o` = `*` wildcard) simultaneously, plus opt-in G6/T5 **`uiojkl`** (`l` = `*`) and **G6 one-handed Numpad mode** (`78945 = 一丨丿丶乛`, `6 = *`, `.` delete/unlock, `0` lock for `1–9`, `+ / -` page) in **Preferences → Generic → 5-Stroke**. |
-| **Hanyu Pinyin (`漢語拼音`)** | `拼` | Orthodox Traditional Chinese Putonghua Hanyu Pinyin aligned with Hong Kong education standards (`全拼` single characters and 2–4 syllable vocabulary, strict `ü → v`, `'` divider, `kTGHZ2013` Putonghua readings + `kHKGlyph` HK forms, `Tab` tone cycling, opt-in `1–5` numeric tone-drill mode, Reverse Lookup, and User Phrase Editor support). |
-| **Smart Phonetic (`好打注音`)** | `注` | Continuous Traditional Chinese Bopomofo Viterbi engine backed by 2026 McBopomofo + OpenFormosa corpus, with `BopomofoCorrection`. |
-| **Traditional Phonetic (`傳統注音`)** | `注` | Classic character-by-character Bopomofo with 5 keyboard layouts and optional Big5 filter. |
-| **Custom `.cin` Tables (`自訂碼表`)** | `泛` | Import UTF-8, UTF-16, or Big5/CP950 `.cin` tables in **Preferences → Generic** (or double-click `.cin` files) with live auto-compose, HKSCS Plane-2 (`𨋢`), and dynamic frequency ordering. |
+| # | Input Method | Badge | Highlights & Key Capabilities |
+| :---: | :--- | :---: | :--- |
+| 1 | **Smart Cantonese** | `粵` | Continuous multi-syllable Viterbi engine supporting **NewYale** multi-habit (default), **Yale**, **Sidney Lau**, **EduHK**, and **LSHK Jyutping** (always last); built-in 1-hop spoken lazy-sound tolerance in NewYale; live `1–9, 0` selection; progressive phrase selection; 10-second reverse lookup tooltip; and `v1.1.4` opt-in inline Jyutping + tone annotations (`hoeng1 gong2`). |
+| 2 | **Blended Mixed** | `混` | Simultaneous CJ3 + HK CJ5 dual-code Cangjie (configurable priority with post-exact 3–4 key prefix completions and remaining-radical hints like `喿 (+木)` and `頡 (+金)`), continuous Cantonese (following your Smart Cantonese scheme), offline English-to-Cantonese/Traditional translation (`apple → 蘋果`, `but → 但係`, `forget → 唔記得`, `lift → 𨋢`), and seamless URL, email, and ASCII/numeric typing (`www.gov.hk`, `gpt4`, `12:30`) with source tags (`倉` / `粵` / `英譯` / `EN`) and raw-English commit on `Enter`. |
+| 3 | **RelaxHK Cantonese** | `鬆` | Keith Li's personal Yale-derived Cantonese `.cin` table (`DataTables/Relaxhk.cin`, `11,671` entries) bundled verbatim with relaxed lazy-sound tolerance, prefix-gap continuity (`cheu`/`cheun` → `cheung`), Space paging, and MRU ordering. |
+| 4 | **NewYale Cantonese** | `耶` | Bundled multi-habit Hong Kong Cantonese single-character `.cin` (`DataTables/NewYale.cin` from [`keithligh/NewYale`](https://github.com/keithligh/NewYale), `179,651` entries) preserving exact-key homophone buckets up to `4,096`. |
+| 5 | **Quick 3** | `速` | Classic KeyKey Quick 3 (`BIG5-HKSCS` default filter), curated-base NFC deduplication, zero PUA tofu glyphs, independent Gen 3 preferences, and shared Associated Phrases and English-translation support. |
+| 6 | **Cangjie 3** | `倉` | Classic KeyKey Cangjie 3 (`BIG5-HKSCS` default filter) matching traditional leading-candidate order, `*` / `?` wildcard support, and zero PUA tofu glyphs. |
+| 7 | **Quick 5 (HK)** | `速` | Authentic Hong Kong 5th-gen Quick with recent-frequency ranking, classic `z*` punctuation priority, HK standard glyphs, HKSCS coverage, and Associated Phrases Spacebar paging. |
+| 8 | **Cangjie 5 (HK)** | `倉` | Hong Kong Cangjie 5 preserving HK glyph shapes (`裏`, `着`, `羣`, `啓`, `邨`, `滙`, `恒`, `麪`) and paired `<head>*<tail>` wildcards. |
+| 9 | **5-Stroke** | `筆` | Supports standard `hspnz`, HK Cantonese `wsadz`, and right-hand `jklui` (`o` = `*` wildcard) simultaneously, plus opt-in G6/T5 **`uiojkl`** (`l` = `*`) and **G6 one-handed Numpad mode** (`78945 = 一丨丿丶乛`, `6 = *`, `.` delete/unlock, `0` lock for `1–9`, `+ / -` page) in **Preferences → Generic → 5-Stroke**. |
+| 10 | **Orthodox Hanyu Pinyin (HK Traditional)** | `拼` | Orthodox Traditional Chinese Putonghua Hanyu Pinyin aligned with Hong Kong education standards (full-syllable single characters and 2–4 syllable vocabulary, strict `ü → v`, `'` divider, `kTGHZ2013` Putonghua readings + `kHKGlyph` HK forms, `Tab` tone cycling, opt-in `1–5` numeric tone-drill mode, Reverse Lookup, and User Phrase Editor support). |
+| 11 | **Smart Phonetic (Bopomofo)** | `注` | Continuous Traditional Chinese Bopomofo Viterbi engine backed by 2026 McBopomofo + OpenFormosa corpus, with `BopomofoCorrection`. |
+| 12 | **Traditional Phonetic (Bopomofo)** | `注` | Classic character-by-character Bopomofo with 5 keyboard layouts and optional Big5 or extended Unicode filter. |
+| + | **Custom `.cin` Tables** | `泛` | Import UTF-8, UTF-16, or Big5/CP950 `.cin` tables in **Preferences → Generic** (or double-click `.cin` files) with live auto-compose, HKSCS Plane-2 (`𨋢`), and dynamic frequency ordering. |
 
 ### Everyday Ubuntu Linux Keyboard Shortcuts
 

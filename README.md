@@ -3,8 +3,7 @@
   <h1>KeyKey for Ubuntu</h1>
   <p>
     <strong>經典 KeyKey 打字靈魂，為 Ubuntu Linux 原生重鑄。</strong><br />
-    以<strong>粵語輸入優先</strong>的全套<strong>繁體中文輸入法</strong>：內建連續整句<strong>智慧粵語</strong>，同時齊備<strong>混合輸入（倉頡＋粵語＋英譯）</strong>、<strong>速成／倉頡（3代與5代）</strong>、<strong>五筆畫</strong>、<strong>正統漢語拼音（香港繁體）</strong>、<strong>好打／傳統注音</strong>、一鍵匯入 <strong><code>.cin</code> 自訂碼表</strong>，以及零外部依賴、完全離線的<strong>純 Rust 引擎</strong>。<br />
-    <sub>The classic KeyKey typing soul, reborn natively for Ubuntu Linux (amd64 + arm64). Cantonese-first, full Traditional Chinese IME suite.</sub>
+    以<strong>粵語輸入優先</strong>，同時齊備<strong>全套 12 種繁體中文輸入法</strong>：內建連續整句<strong>智慧粵語</strong>、<strong>混合輸入（倉頡＋粵語＋英譯）</strong>、<strong>鬆馳耶魯</strong>、<strong>新耶魯</strong>、<strong>速成（三代及五代香港）</strong>、<strong>倉頡（三代及五代香港）</strong>、<strong>五筆畫</strong>、<strong>正統漢語拼音（香港繁體）</strong>、<strong>好打注音</strong>與<strong>傳統注音</strong>，另支援一鍵匯入 <strong><code>.cin</code> 自訂碼表</strong>，全套由零外部依賴、完全離線的<strong>純 Rust 引擎</strong>驅動。
   </p>
 
   <table>
@@ -36,6 +35,7 @@
   </p>
 
   <p>
+    <a href="#熱門功能一覽現已內建"><strong>熱門功能一覽</strong></a> &nbsp;·&nbsp;
     <a href="#下載及安裝"><strong>下載及安裝</strong></a> &nbsp;·&nbsp;
     <a href="#支援香港教育標準的正統漢語拼音輸入法"><strong>漢語拼音（香港教育標準）</strong></a> &nbsp;·&nbsp;
     <a href="#windowsmacos-版本與新耶魯生態"><strong>跨平台與新耶魯</strong></a> &nbsp;·&nbsp;
@@ -56,6 +56,22 @@
 </div>
 
 <br />
+
+## 熱門功能一覽（現已內建）
+
+大家最常查詢的實用功能全部已經透過 Windows、macOS 與 Linux 共用的純 Rust 核心（`EngineRust/`）**原裝內建於 `KeyKeyLinux`（`v1.1.4`）**，100% 完全離線，毋須額外外掛：
+
+1. **全套 12 種繁體中文輸入法 ＋ 自訂 `.cin` 碼表：** 除**智慧粵語**、**混合輸入**、**鬆馳耶魯**與**新耶魯**外，原生完整支援**速成三代**、**速成五代（香港）**、**倉頡三代**、**倉頡五代（香港）**、**五筆畫**、**正統漢語拼音（香港繁體）**、**好打注音**、**傳統注音**與一鍵匯入自訂 `.cin` 碼表，讓慣用各類繁體輸入法的用家在 Linux（`IBus + GTK 3`，同時支援 **X11 與 Wayland**）一樣順手使用。
+2. **入英出中／粵（打英文直出粵語與繁體中文）：** 於 Linux GTK 偏好設定（`keykey-preferences`）打開 **「偏好設定 → 一般」** 或 **「偏好設定 → 倉頡/速成」**，勾選 **「打英文單字直出粵語／繁體翻譯候選（如 but → 但係、forget → 唔記得、lift → 𨋢）」** 即可全域啟用；同時支援**速成、倉頡、智慧粵語、漢語拼音及五筆畫**（混合輸入則預設常駐開啟）。輸入 `apple → 蘋果`、`forget → 唔記得`、`but → 但係`、`lift → 𨋢` 即於候選窗顯示附帶 `· 英譯` 標籤的譯詞；內建超過 **2,000 筆離線詞條**，並可於同頁點按 **「匯入詞表...」** 匯入自訂英譯詞表（`~/.local/share/KeyKey/CustomEnglishTranslation.txt`，支援 UTF-8、UTF-16 與 Big5）。
+3. **混合輸入（徽章 `混`）：** 免切換同時支援**倉頡三代＋香港五代雙碼輸入**（可自訂優先世代，並於精確碼後提供 3–4 碼前綴補完及剩餘字根提示，例如 `喿 (+木)`、`頡 (+金)`）、**口語粵語輸入**（沿用智慧粵語拼音方案）、**離線英譯候選**（`· 英譯`），以及無縫輸入網址、電郵、英數混合詞與時間數字（如 `www.gov.hk`、`gpt4`、`12:30`），按 `Enter` 隨時送出英文原文。
+4. **聯想詞與選用「空白鍵翻頁」（`v1.1.4`）：** 於 **「偏好設定 → 一般」** 或 **「偏好設定 → 倉頡/速成」** 開啟 **「啟用聯想詞 (Shift + 1..9)」**，內建**廣東話口語優先（預設）**與**傳統書面語**兩套詞庫，支援匯入自訂聯想詞表（`CustomAssociatedPhrases.txt`），並新增選用 **「按空白鍵翻頁聯想詞（多頁時翻至下一頁）」**（`AssociatedPhraseSpacePages`，預設關閉；多頁聯想詞可按空白鍵循環翻頁，單頁聯想詞或停用時則維持關閉聯想窗並直接輸入空白）。
+5. **候選字詞旁顯示粵拼與聲調（`v1.1.4`）：** 於 **「偏好設定 → 粵語」** 勾選選用 **「候選字詞旁顯示粵拼與聲調（如 hoeng1 gong2）」**（`ShowCantonesePronunciation`，預設關閉），同時支援直式與橫式候選窗及全部 5 種粵語方案（新耶魯、耶魯、劉錫祥、教院、粵拼），自動辨別破音字（例如 `haang → 行 haang4`、`hong → 行 hong4`）與複合詞變調（例如 `阿爸阿媽 aa3 baa4 aa3 maa1`），可與 `· 英譯` 並存，同時保持送出文字乾淨不含拼音標註。
+6. **原生 Linux 桌面深度整合：** 透過 XDG Desktop Portal 與 GNOME `GSettings` 自動跟隨系統深色／淺色主題（另備淺色、深色與經典 KeyKey 紫黑主題），完整支援 **X11 與 Wayland** 下的 IBus + GTK 3 浮動視窗、GNOME 頂部列完整輸入法選單、密碼欄位自動清除保護，以及預設零衝突的安全快捷鍵（單按 `Shift`、`Caps Lock`、`Shift + Space` 與反引號 `` ` `` 預設均停用，不干擾 IDE、Markdown 或終端機）。
+
+> [!TIP]
+> 想先看實際 Linux GTK 偏好設定與候選視窗畫面？可跳至下方 **[介面與工具預覽](#介面與工具預覽)**，或直接瀏覽 **[12 種內建輸入法完整列表](#內建輸入法與常用快捷鍵)**。
+
+---
 
 ## 初心與理念
 
@@ -99,9 +115,9 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
 
 | 系統／安裝檔案 | 說明 | 檔案大小 |
 | :--- | :--- | ---: |
-| **[`keykey_1.1.4_amd64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey_1.1.4_amd64.deb)** | **Ubuntu 推薦：** 64 位元 Intel / AMD 桌面及手提電腦原生 Ubuntu `.deb` 安裝包 | `~29.4 MiB` |
-| **[`keykey_1.1.4_arm64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey_1.1.4_arm64.deb)** | **Ubuntu ARM64：** 適用於 ARM 筆電／工作站、Raspberry Pi 5 及 Apple Silicon Ubuntu 虛擬機 | `~29.3 MiB` |
-| **[`keykey-1.1.4-1.x86_64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey-1.1.4-1.x86_64.rpm)** | **Fedora Workstation（GNOME + IBus）：** 64 位元 Intel / AMD 原生 `.rpm` 安裝包 | `~14.6 MiB` |
+| **[`keykey_1.1.4_amd64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey_1.1.4_amd64.deb)** | **Ubuntu 推薦：** 64 位元 Intel / AMD 桌面及手提電腦原生 Ubuntu `.deb` 安裝包 | `~21.9 MiB` |
+| **[`keykey_1.1.4_arm64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey_1.1.4_arm64.deb)** | **Ubuntu ARM64：** 適用於 ARM 筆電／工作站、Raspberry Pi 5 及 Apple Silicon Ubuntu 虛擬機 | `~22.4 MiB` |
+| **[`keykey-1.1.4-1.x86_64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey-1.1.4-1.x86_64.rpm)** | **Fedora Workstation（GNOME + IBus）：** 64 位元 Intel / AMD 原生 `.rpm` 安裝包 | `~14.7 MiB` |
 | **[`keykey-1.1.4-1.aarch64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey-1.1.4-1.aarch64.rpm)** | **Fedora Workstation ARM64（GNOME + IBus）：** 原生 `aarch64` `.rpm` 安裝包 | `~14.5 MiB` |
 | [所有版本（`v1.1.4`）](https://github.com/keithligh/KeyKeyLinux/releases/latest) | 版本更新紀錄與 [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/SHA256SUMS.txt)（`.deb` + `.rpm` SHA-256 校驗值） | - |
 
@@ -182,11 +198,11 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
   <tr>
     <td width="50%" align="center">
       <img src="docs/assets/prefs-cantonese.png" alt="KeyKey for Ubuntu 智慧粵語設定分頁" width="100%" /><br />
-      <sub><strong>智慧粵語（<code>粵語</code>）：</strong>切換新耶魯（預設）／耶魯／劉錫祥／教院／粵拼、香港懶音容錯、首字母簡拼／混拼與空白鍵功能設定。</sub>
+      <sub><strong>智慧粵語（<code>粵語</code>）：</strong>切換新耶魯（預設）／耶魯／劉錫祥／教院／粵拼、香港懶音容錯、首字母簡拼／混拼、空白鍵功能與 <code>v1.1.4</code> 候選字詞旁顯示粵拼與聲調選項。</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/assets/prefs-cangjie.png" alt="KeyKey for Ubuntu 倉頡與速成五代及三代設定分頁" width="100%" /><br />
-      <sub><strong>倉頡與速成（<code>3代 / 5代</code>）：</strong>獨立管理經典三代與香港五代設定、萬用字元（<code>*</code> / <code>?</code>）、標點寬度及 <code>BIG5-HKSCS</code> 常用字集過濾。</sub>
+      <sub><strong>倉頡與速成（<code>倉頡/速成</code>）：</strong>獨立管理經典三代與香港五代設定、萬用字元（<code>*</code> / <code>?</code>）、<code>BIG5-HKSCS</code> 篩選、混合輸入世代優先、英譯候選與聯想詞空白鍵翻頁。</sub>
     </td>
   </tr>
   <tr>
@@ -196,7 +212,7 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
     </td>
     <td width="50%" align="center">
       <img src="docs/assets/prefs-appearance.png" alt="KeyKey for Ubuntu 外觀主題與即時候選字預覽分頁" width="100%" /><br />
-      <sub><strong>外觀與即時預覽（<code>外觀</code>）：</strong>自由切換跟隨 Linux 系統主題、淺／深色與經典 KeyKey 紫黑配色、直／橫式候選窗、自訂色彩與即時 Cairo 預覽。</sub>
+      <sub><strong>外觀與即時預覽（<code>外觀</code>）：</strong>支援 GNOME／XDG Portal 自動跟隨深色主題、淺／深色與經典 KeyKey 紫黑配色、直／橫式候選窗、自訂色彩與即時 Cairo 預覽。</sub>
     </td>
   </tr>
 </table>
@@ -207,19 +223,21 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
 
 ### 12 種內建輸入法 + 無限擴充自訂 `.cin` 碼表
 
-| 輸入法 | 徽章 | 特色與核心能力 |
-| :--- | :---: | :--- |
-| **智慧粵語（`SmartCantonese`）** | `粵` | 連續多音節 Viterbi 引擎，支援**新耶魯（預設）**、**耶魯**、**劉錫祥**、**教院**及**香港粵拼（永遠排最後）**；預設新耶魯內建單步口語懶音容錯、每鍵即時 `1–9, 0` 選字、漸進選詞與 10 秒反查提示。 |
-| **鬆馳耶魯（`RelaxHK`）** | `鬆` | 作者 Keith Li 基於耶魯個人修訂的 `.cin` 碼表（`DataTables/Relaxhk.cin`，`11,671` 筆，原封隨附），支援寬鬆懶音拼法、前綴補完連貫（`cheu`/`cheun` → `cheung`）與常用字置頂（MRU）。 |
-| **新耶魯（`NewYale`）** | `耶` | 隨附跨習慣香港粵語單字 `.cin`（`DataTables/NewYale.cin`，源自 [`keithligh/NewYale`](https://github.com/keithligh/NewYale)，`179,651` 筆），保留高達 `4,096` 筆精確同音字候選。 |
-| **速成三代／倉頡三代** | `速`／`倉` | 經典 KeyKey 三代速成與倉頡（預設 `BIG5-HKSCS` 字集），經 NFC 去重與零 PUA 豆腐字處理，具獨立三代偏好設定。 |
-| **速成五代（香港）** | `速` | 正宗香港五代速成，支援動態常用字置頂、經典 `z*` 標點優先、香港標準字形與 HKSCS。 |
-| **倉頡五代（香港）** | `倉` | 香港倉頡五代，保留香港字形寫法（`裏`、`着`、`羣`、`啓`、`邨`、`滙`、`恒`、`麪`）與 `<首碼>*<尾碼>` 萬用字元。 |
-| **混合輸入（倉頡＋粵語＋英譯）（`BlendedMixed`）** | `混` | 免切換同時輸入三代＋香港五代雙碼倉頡（可選優先世代並附 `(+字根)` 餘碼提示）、粵語連續拼音（沿用智慧粵語方案）、英文直譯粵語／繁體（如 `igp`/`iogp → 應`、`tlw → 苖／銅鑼灣`、`but → 但係`、`forget → 唔記得`、`lift → 𨋢`）及網址／電郵／數字直打，候選窗清楚標註來源標籤（`倉`／`粵`／`英譯`／`EN`），按 `Enter` 直出英文原文；亦支援於「偏好設定 → 一般」將英譯候選及自訂 `CustomEnglishTranslation.txt` 啟用至所有拉丁鍵輸入法。 |
-| **五筆畫** | `筆` | 同時支援標準 `hspnz`、香港粵語 `wsadz` 及 `jklui`（`o` 為 `*` 萬用字元），並可於 **偏好設定 → 通用 → 五筆畫** 啟用六碼／T5 **`uiojkl`**（`l` 為 `*`）與 **G6 數字小鍵盤單手模式**（`78945 = 一丨丿丶乛`、`6 = *`、`.` 刪筆／返回、`0` 鎖定 `1–9` 選字、`+ / -` 翻頁）。 |
-| **漢語拼音（`HanyuPinyin`）** | `拼` | 支援香港教育標準的正統普通話繁體漢語拼音（全拼單字及 2–4 字標準詞語），嚴格 `ü → v`（`nv`/`lv`/`nve`/`lve`）與 `'` 隔音符號，以《通用規範漢字字典》與香港《常用字字形表》為讀音及字形基準，支援 `Tab` 切換聲調、可選 `1–5` 數字聲調練習模式、反查漢語拼音及詞庫自訂詞管理。 |
-| **好打注音／傳統注音** | `注` | 採用 2026 McBopomofo + OpenFormosa 語料，支援 5 種鍵盤排列、`BopomofoCorrection` 簡拼糾錯與可選 Big5 篩選。 |
-| **自訂 `.cin` 碼表** | `泛` | 支援匯入 UTF-8、UTF-16 與 Big5/CP950 `.cin` 表格、HKSCS 第二平面字元（`𨋢`）及動態詞頻學習。 |
+| # | 輸入法 | 徽章 | 特色與核心能力 |
+| :---: | :--- | :---: | :--- |
+| 1 | **智慧粵語** | `粵` | 連續多音節 Viterbi 引擎，支援**新耶魯（預設）**、**耶魯**、**劉錫祥**、**教院**及**香港粵拼（永遠排最後）**；預設新耶魯內建單步口語懶音容錯、每鍵即時 `1–9, 0` 選字、漸進選詞、10 秒反查提示，以及 `v1.1.4` 選用候選字詞旁顯示粵拼與聲調（`hoeng1 gong2`）。 |
+| 2 | **混合輸入（倉頡＋粵語＋英譯）** | `混` | 免切換同時輸入三代＋香港五代雙碼倉頡（可選優先世代，具 3–4 碼前綴補完與 `(+字根)` 餘碼提示，如 `喿 (+木)`、`頡 (+金)`）、粵語連續拼音（沿用智慧粵語方案）、離線英譯粵語／繁體（如 `apple → 蘋果`、`but → 但係`、`forget → 唔記得`、`lift → 𨋢`）及網址／電郵／數字直打（`www.gov.hk`、`gpt4`、`12:30`），候選窗清楚標註來源標籤（`倉`／`粵`／`英譯`／`EN`），按 `Enter` 直出英文原文。 |
+| 3 | **鬆馳耶魯（RelaxHK）** | `鬆` | 作者 Keith Li 基於耶魯個人修訂的 `.cin` 碼表（`DataTables/Relaxhk.cin`，`11,671` 筆，原封隨附），支援寬鬆懶音拼法、前綴補完連貫（`cheu`/`cheun` → `cheung`）與常用字置頂（MRU）。 |
+| 4 | **新耶魯（NewYale）** | `耶` | 隨附跨習慣香港粵語單字 `.cin`（`DataTables/NewYale.cin`，源自 [`keithligh/NewYale`](https://github.com/keithligh/NewYale)，`179,651` 筆），保留高達 `4,096` 筆精確同音字候選。 |
+| 5 | **速成三代** | `速` | 經典 KeyKey 三代速成（預設 `BIG5-HKSCS` 字集），經 NFC 去重與零 PUA 豆腐字處理，具獨立三代偏好設定，並可共用聯想詞與離線英譯候選。 |
+| 6 | **倉頡三代** | `倉` | 經典 KeyKey 三代倉頡（預設 `BIG5-HKSCS` 字集），承襲傳統首選字序、支援 `*` / `?` 萬用字元與零 PUA 豆腐字處理。 |
+| 7 | **速成五代（香港）** | `速` | 正宗香港五代速成，支援動態常用字置頂、經典 `z*` 標點優先、香港標準字形、HKSCS 與聯想詞空白鍵翻頁。 |
+| 8 | **倉頡五代（香港）** | `倉` | 香港倉頡五代，保留香港字形寫法（`裏`、`着`、`羣`、`啓`、`邨`、`滙`、`恒`、`麪`）與 `<首碼>*<尾碼>` 萬用字元。 |
+| 9 | **五筆畫** | `筆` | 同時支援標準 `hspnz`、香港粵語 `wsadz` 及 `jklui`（`o` 為 `*` 萬用字元），並可於 **偏好設定 → 通用 → 五筆畫** 啟用六碼／T5 **`uiojkl`**（`l` 為 `*`）與 **G6 數字小鍵盤單手模式**（`78945 = 一丨丿丶乛`、`6 = *`、`.` 刪筆／返回、`0` 鎖定 `1–9` 選字、`+ / -` 翻頁）。 |
+| 10 | **正統漢語拼音（香港繁體）** | `拼` | 支援香港教育標準的正統普通話繁體漢語拼音（全拼單字及 2–4 字標準詞語），嚴格 `ü → v`（`nv`/`lv`/`nve`/`lve`）與 `'` 隔音符號，以《通用規範漢字字典》與香港《常用字字形表》為讀音及字形基準，支援 `Tab` 切換聲調、可選 `1–5` 數字聲調練習模式、反查漢語拼音及詞庫自訂詞管理。 |
+| 11 | **好打注音** | `注` | 連續整句繁體中文注音 Viterbi 引擎，採用 2026 McBopomofo + OpenFormosa 語料，支援 5 種鍵盤排列與注音文自動校正。 |
+| 12 | **傳統注音** | `注` | 經典逐字繁體注音，支援 5 種鍵盤排列與可選 Big5 或 Unicode 擴展字集篩選。 |
+| + | **自訂 `.cin` 碼表** | `泛` | 於 **偏好設定 → 通用**（或直接雙擊 `.cin` 檔案）匯入 UTF-8、UTF-16 與 Big5/CP950 `.cin` 表格，支援即時組字、HKSCS 第二平面字元（`𨋢`）與動態詞頻學習。 |
 
 ### Ubuntu Linux 日常快捷鍵
 
@@ -414,8 +432,7 @@ KeyKeyLinux/
 
 ## 作者
 
-KeyKey for Ubuntu（`KeyKeyLinux`）由 **Keith Li** 創作，歡迎於 [LinkedIn](https://www.linkedin.com/in/keithlihk/) 或 [keithli.com](https://keithli.com) 追蹤我。  
-<sub>KeyKey for Ubuntu created by Keith Li, follow me on <a href="https://www.linkedin.com/in/keithlihk/">LinkedIn</a> or <a href="https://keithli.com">keithli.com</a>.</sub>
+KeyKey for Ubuntu（`KeyKeyLinux`）由 **Keith Li** 創作，歡迎於 [LinkedIn](https://www.linkedin.com/in/keithlihk/) 或 [keithli.com](https://keithli.com) 追蹤我。
 
 KeyKey for Ubuntu 以 MIT 開源授權釋出，衷心期望它能陪伴用家與開發者走過未來二十年甚至更長的日子。誠摯歡迎各位研究、改編或 Fork 本專案；若您以此建立衍生作品，除了依 MIT 條款保留 [`LICENSE.txt`](LICENSE.txt) 外，如能一併保留上述原作者署名，將非常感激。
 
