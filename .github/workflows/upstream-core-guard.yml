@@ -1,0 +1,111 @@
+name: Upstream Core SSOT Guard
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  guard-shared-core:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+
+    steps:
+      - name: Remind contributors about upstream KeyKeyWin SSOT
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            if (!pr || !pr.number) {
+              core.info('No pull_request payload found; skipping.');
+              return;
+            }
+
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const pullNumber = pr.number;
+            const marker = '<!-- keykey-upstream-ssot-guard -->';
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner,
+              repo,
+              pull_number: pullNumber,
+              per_page: 100,
+            });
+
+            const matched = files
+              .map((f) => String(f.filename || ''))
+              .filter(
+                (name) =>
+                  name.startsWith('EngineRust/') ||
+                  name.startsWith('DataTables/') ||
+                  name === 'Tools/BuildDatabase.py'
+              );
+
+            if (matched.length === 0) {
+              core.info('No upstream-mirrored shared core paths modified.');
+              return;
+            }
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: pullNumber,
+              per_page: 100,
+            });
+
+            if (comments.some((c) => typeof c.body === 'string' && c.body.includes(marker))) {
+              core.info('Upstream SSOT guard comment already exists; skipping duplicate.');
+              return;
+            }
+
+            const maxList = 20;
+            const safePaths = matched
+              .slice(0, maxList)
+              .map((name) => `- \`${name.replace(/[`\r\n]/g, '')}\``)
+              .join('\n');
+            const moreLineZh =
+              matched.length > maxList
+                ? `\n- （另有其餘 ${matched.length - maxList} 個共用核心檔案）`
+                : '';
+            const moreLineEn =
+              matched.length > maxList
+                ? `\n- (plus ${matched.length - maxList} additional shared-core file(s))`
+                : '';
+
+            const body = [
+              marker,
+              '非常感謝你花時間為 KeyKey 提交 Pull Request！',
+              '',
+              '系統偵測到這個 PR 修改了以下由上游主倉庫單向同步的共用核心檔案：',
+              '',
+              `${safePaths}${moreLineZh}`,
+              '',
+              '`KeyKeyLinux` 中的 `EngineRust/`、`DataTables/` 與 `Tools/BuildDatabase.py` 屬於唯讀下游鏡像，每次同步都會由上游 **[`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin)** 的發佈標籤單向覆寫，以保持 Windows、macOS 與 Linux 三平台行為一致。',
+              '',
+              '為了讓你的貢獻順利落地並一次惠及三個平台，誠摯邀請你先到 **[`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin/issues/new/choose)** 開設一個簡短的設計討論 Issue 或提交上游 PR（詳見 [`CONTRIBUTING.md`](https://github.com/keithligh/KeyKeyWin/blob/main/CONTRIBUTING.md)）。你的構想與貢獻會在 Commit 與發佈筆記中獲得完整公開致謝。此提醒不會自動關閉 PR，亦不會阻擋 CI。',
+              '',
+              '---',
+              '',
+              'Thank you so much for taking the time to contribute to KeyKey!',
+              '',
+              'This Pull Request modifies shared-core file(s) mirrored one-way from the upstream repository:',
+              '',
+              `${safePaths}${moreLineEn}`,
+              '',
+              'In `KeyKeyLinux`, `EngineRust/`, `DataTables/`, and `Tools/BuildDatabase.py` are read-only downstream mirrors synced one-way from **[`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin)** release tags so Windows, macOS, and Linux stay in lockstep.',
+              '',
+              'To make sure your work lands cleanly across all three operating systems with full Contributor recognition, please open a short design issue or Pull Request upstream in **[`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin/issues/new/choose)** (see [`CONTRIBUTING.en.md`](https://github.com/keithligh/KeyKeyWin/blob/main/CONTRIBUTING.en.md)). This friendly reminder does not close your PR or fail CI.',
+            ].join('\n');
+
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: pullNumber,
+              body,
+            });
+
+            core.info(`Posted upstream SSOT reminder on PR #${pullNumber} (${matched.length} matched file(s)).`);

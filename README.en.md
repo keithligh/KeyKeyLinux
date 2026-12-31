@@ -46,6 +46,7 @@
     <a href="#under-the-hood-systems-architecture">Architecture</a> &nbsp;·&nbsp;
     <a href="#privacy-and-clean-room-mit-licensing">Licensing</a> &nbsp;·&nbsp;
     <a href="#building-and-testing-from-source">Build</a> &nbsp;·&nbsp;
+    <a href="#contributing">Contributing</a> &nbsp;·&nbsp;
     <a href="#support-keykey-for-ubuntu">Support</a> &nbsp;·&nbsp;
     <a href="#author">Author</a>
   </p>
@@ -404,6 +405,13 @@ KeyKeyLinux/
 </p>
 
 If KeyKey for Ubuntu brings back the crisp typing flow you loved in classic KeyKey, or helps you write natural Cantonese on Linux, please click **Star** at the top-right of this GitHub repository! Also check out the Windows 11 edition at [`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin), the macOS edition at [`keithligh/KeyKeyMac`](https://github.com/keithligh/KeyKeyMac), and [`keithligh/NewYale`](https://github.com/keithligh/NewYale) — the multi-habit Hong Kong Cantonese romanization scheme purpose-built for the KeyKey family.
+
+---
+
+## Contributing
+
+- **Upstream SSOT for Shared Core:** [`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin) is the single upstream Source of Truth for `EngineRust/`, `DataTables/`, and `Tools/BuildDatabase.py` (synced one-way from `KeyKeyWin` release tags). Open Issues and Pull Requests in `KeyKeyLinux` strictly for Linux-native frontend and packaging changes (`Linux/`, `IBus + GTK`, Wayland / X11, `.deb` and `.rpm`).
+- **Read Before Contributing:** See **[`CONTRIBUTING.en.md`](CONTRIBUTING.en.md)** before opening an Issue or Pull Request. Contributors using AI coding agents should also read root **[`AGENTS.md`](AGENTS.md)**.
 
 ---
 

@@ -46,6 +46,7 @@
     <a href="#核心系統架構">系統架構</a> &nbsp;·&nbsp;
     <a href="#私隱保障與開源詞庫授權">開源授權</a> &nbsp;·&nbsp;
     <a href="#從原始碼編譯與測試">從原始碼編譯</a> &nbsp;·&nbsp;
+    <a href="#參與貢獻">參與貢獻</a> &nbsp;·&nbsp;
     <a href="#支持與推廣">支持專案</a> &nbsp;·&nbsp;
     <a href="#作者">作者</a>
   </p>
@@ -401,6 +402,13 @@ KeyKeyLinux/
 </p>
 
 如果 KeyKey for Ubuntu 讓你重拾經典 KeyKey 爽快順手的打字節奏，或幫助你在 Linux 桌面更自在地書寫香港粵語，歡迎在 GitHub 右上角點按 **Star** 支持這個開源專案！同時亦歡迎瀏覽姊妹版本 [`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin)（Windows 11）與 [`keithligh/KeyKeyMac`](https://github.com/keithligh/KeyKeyMac)（macOS），以及專為 KeyKey 家族研發的多習慣香港粵語方案 [`keithligh/NewYale`](https://github.com/keithligh/NewYale)。
+
+---
+
+## 參與貢獻
+
+- **共用核心由上游單向同步：** [`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin) 是 `EngineRust/`、`DataTables/` 與 `Tools/BuildDatabase.py` 的唯一上游真相來源（SSOT），`KeyKeyLinux` 僅接受 Linux 原生前端（`Linux/`、`IBus + GTK`、Wayland 與 X11 整合、`.deb` 與 `.rpm` 打包）相關的 Issue 與 Pull Request。
+- **提交前請先閱讀指南：** 請參閱 **[`CONTRIBUTING.md`](CONTRIBUTING.md)**；使用 AI Coding Agent 的開發者請同時參閱根目錄的 **[`AGENTS.md`](AGENTS.md)**。
 
 ---
 

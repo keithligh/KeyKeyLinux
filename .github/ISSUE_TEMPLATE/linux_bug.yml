@@ -1,0 +1,59 @@
+name: "Linux 桌面與安裝錯誤回報"
+description: "回報僅限 Linux 原生前端的問題（IBus 與 GTK 介面、Wayland 與 X11、系統主題、.deb 與 .rpm 安裝包）"
+title: "[Linux Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感謝你回報問題！此表單僅限 **Linux 原生前端與打包** 問題（`IBus + GTK`、Wayland 與 X11、桌面系統主題、Ubuntu `.deb` 與 Fedora Workstation `.rpm`）。
+        若問題涉及**共用輸入法引擎、詞庫、候選詞排序或跨平台打字行為**，請改至上游主倉庫 **[`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin/issues/new/choose)** 提交，讓修正能同步惠及 Windows、macOS 與 Linux 三個平台。
+
+  - type: input
+    id: version
+    attributes:
+      label: KeyKey 版本
+      description: 可在「偏好設定 → 關於」或安裝包檔名查看（例如 `v1.1.3`）。
+      placeholder: "v1.1.3"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: distro_pkg
+    attributes:
+      label: Linux 發行版與安裝方式
+      options:
+        - "Ubuntu 24.04+（官方 .deb 安裝包）"
+        - "Fedora Workstation 41+（官方 .rpm 安裝包）"
+        - "其他發行版或從原始碼編譯"
+    validations:
+      required: true
+
+  - type: input
+    id: desktop_env
+    attributes:
+      label: 桌面環境、顯示協定與 IBus 版本
+      description: 請註明發行版版本、GNOME 或桌面版本、Wayland 或 X11，以及 `ibus version` 輸出。
+      placeholder: "例如：Ubuntu 24.04.2 · GNOME 46 · Wayland · IBus 1.5.29"
+    validations:
+      required: true
+
+  - type: input
+    id: surface
+    attributes:
+      label: 受影響的介面或應用程式
+      placeholder: "例如：偏好設定深色主題、浮動狀態列、候選詞視窗、Firefox 或 VS Code"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 重現步驟與預期行為
+      description: 請說明重現步驟、實際現象與預期結果（歡迎附上截圖或終端機輸出）。
+      placeholder: |
+        1. 切換至 KeyKey 輸入法並開啟 ...
+        2. 執行操作 ...
+        3. 實際結果：...
+        4. 預期結果：...
+    validations:
+      required: true

@@ -1,0 +1,48 @@
+name: "Linux 桌面整合與打包建議"
+description: "提出僅限 Linux 原生前端的改善建議（IBus 與 GTK 介面、Wayland 與 X11、系統主題、.deb 與 .rpm 打包）"
+title: "[Linux Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        歡迎提出 Linux 桌面整合建議！
+        請留意：凡涉及**共用輸入法引擎、新輸入法模式、詞庫或碼表、候選詞顯示與排序、或新增 `.plist` 跨平台設定**的建議，請先至上游主倉庫 **[`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin/issues/new/choose)** 開設設計討論，確定三平台一致方向後再動工。
+        所有採納的建議與構想都會在 Commit 與發佈筆記中公開致謝（詳見 `CONTRIBUTING.md`）。
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 建議影響範圍
+      options:
+        - "IBus 與 GNOME 頂部列整合"
+        - "GTK 浮動列、候選視窗、符號表或偏好設定介面"
+        - "Wayland 與 X11 顯示協定相容性"
+        - "桌面系統主題與外觀整合"
+        - "Ubuntu .deb 或 Fedora .rpm 打包與安裝流程"
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 想改善的使用場景
+      description: 請說明目前在 Linux 桌面上遇到的操作不便或具體需求。
+      placeholder: "例如：在 GNOME 深色模式下..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建議方案與預期體驗
+      description: 你希望此改進如何運作？是否有需要兼顧的桌面環境或預設行為？
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: willingness
+    attributes:
+      label: 貢獻意願（選填）
+      options:
+        - label: 對齊方向後，我願意提交 PR 實作
+        - label: 我只提供構想，歡迎日後實作並在 Commit 與發佈筆記公開致謝
