@@ -1,38 +1,50 @@
-## KeyKey for Linux v1.1.3
+## KeyKey for Linux v1.1.4
 
 本版本以繁體中文與英文雙語發佈版本說明。
 KeyKey for Linux publishes bilingual Traditional Chinese and English release notes.
 
 ### 繁體中文
 
-- **混合輸入（`BlendedMixed`）支援精準倉頡碼後的 3–4 碼字根前綴補完：**
-  - 在「混合輸入（倉頡＋粵語＋英譯）」中，即使已輸入的 3–4 個倉頡字根已有精準匹配字（例如輸入 `rrr` 已對應 `#1 品`），候選窗亦會在保留 `#1` 精準倉頡字與粵語／英譯候選順序（如 `tlw` 保持 `#1 苖`、`#2 銅鑼灣` 並免受雙字詞重排干擾）的前提下，於 `EN` 之前補上最多 12 個 `BIG5-HKSCS` 雙代倉頡前綴候選與剩餘字根提示（如 `喿 (+木)`、`噪 (+木)`、`𠻝 (+竹)`、`嘽 (+十)`、`碞 (+口)`、`㗊 (+口)`、`㗁 (+尸)`、`喦 (+山)`、`嵒 (+山)`），同時保留 `Space` 送出 `#1`、`Enter` 送出原始英文字串，以及獨立「倉頡三代／五代」原有的經典 Yahoo! KeyKey 精準配對行為。
-- **偏好設定：修正「使用 Caps Lock 切換中／英文」與「啟動預設模式」介面衝突（Issue #41）：**
-  - 當勾選「使用 Caps Lock 切換中／英文」時，中／英文模式由鍵盤實體 Caps Lock 指示燈 1:1 決定（熄燈＝中文，亮燈＝英文）。「偏好設定 -> 一般」現會自動停用「啟動預設模式」下拉選單並顯示清楚說明（同時完整保留您原先選擇的初始模式設定於 `.plist`，日後取消勾選 Caps Lock 切換即可恢復），啟動及切換焦點時亦會即時對齊硬體 Caps Lock 狀態。
-- **修正 Fedora / GNOME 42+「跟隨 Linux 系統主題」自動深色模式（Issue #1）：**
-  - 透過 `GIO` 即時偵測並訂閱 XDG Desktop Portal（`org.freedesktop.appearance` `color-scheme`）與 GNOME `GSettings`（`org.gnome.desktop.interface` `color-scheme`），讓浮動語言列、候選字視窗、符號表、標點鍵盤、齒輪選單、偏好設定及首次啟動精靈於系統切換淺／深色模式時即時同步，無須改寫 GTK 4 或破壞 Wayland 浮動窗定位。
+- **聯想詞新增「空白鍵翻頁」選項（`AssociatedPhraseSpacePages`，預設關閉）：**
+  - 可於「偏好設定 -> 一般」或「偏好設定 -> 倉頡／速成」勾選「按空白鍵翻頁聯想詞（多頁時翻至下一頁）」（與「啟用聯想詞」連動，停用聯想詞時非破壞性鎖定並保留原有設定）。
+  - 啟用後，當聯想詞視窗有 2 頁以上時，按空白鍵可直接翻至下一頁（最後一頁自動循環回第 1 頁）；若只有 1 頁或未啟用此選項，按空白鍵會維持原本的關閉聯想詞並輸入空白行為，不會卡住空白鍵。
+- **智慧粵語新增「候選字詞旁顯示粵拼與聲調」選項（`ShowCantonesePronunciation`，預設關閉）：**
+  - 可於「偏好設定 -> 粵語」勾選「候選字詞旁顯示粵拼與聲調（如 `hoeng1 gong2`）」。
+  - 啟用後，橫式與直式候選視窗皆會於候選字詞旁清楚顯示標準香港粵拼及聲調數字（無論使用新耶魯、耶魯、劉錫祥、教院或粵拼輸入皆適用），支援破音字辨別（例如輸入 `haang` 顯示 `行 haang4`、輸入 `hong` 顯示 `行 hong4`）與複合詞變調（例如 `阿爸阿媽 aa3 baa4 aa3 maa1`），可與英譯候選並存，同時保持實際送出的文字乾淨不含讀音標註。
+- **特別鳴謝：**
+  - 感謝 **@SklyC** 於 `keithligh/KeyKeyMac#7` 提出聯想詞空白鍵翻頁的實用建議。
+  - 感謝 **@elias-thorn** 於 `keithligh/KeyKeyLinux#1` 提出粵語候選字顯示粵拼與聲調的構想。
 - **升級方式：**
-  - **Ubuntu（`.deb`）：** 下載 `keykey_1.1.3_amd64.deb`（或 ARM64 `keykey_1.1.3_arm64.deb`），或透過「偏好設定 -> 關於 -> 檢查更新」下載並完成 SHA-256 校驗後安裝（完整保留 `~/.local/share/KeyKey` 個人詞庫與設定）。
-  - **Fedora Workstation（`.rpm`）：** 下載 `keykey-1.1.3-1.x86_64.rpm`（或 ARM64 `keykey-1.1.3-1.aarch64.rpm`），執行 `sudo dnf upgrade ./keykey-1.1.3-1.x86_64.rpm` 或透過 GNOME Software 升級。
+  - **Ubuntu（`.deb`）：** 下載 `keykey_1.1.4_amd64.deb`（或 ARM64 `keykey_1.1.4_arm64.deb`），或透過「偏好設定 -> 關於 -> 檢查更新」下載並完成 SHA-256 校驗後安裝（完整保留 `~/.local/share/KeyKey` 個人詞庫與設定）。
+  - **Fedora Workstation（`.rpm`）：** 下載 `keykey-1.1.4-1.x86_64.rpm`（或 ARM64 `keykey-1.1.4-1.aarch64.rpm`），執行 `sudo dnf upgrade ./keykey-1.1.4-1.x86_64.rpm` 或透過 GNOME Software 升級。
 
 ### English
 
-- **Post-Exact 3–4-Key Cangjie Prefix Completions in Mixed Mode (`BlendedMixed`):**
-  - When typing a 3–4-key Cangjie sequence that already has an exact match (such as `rrr -> #1 品`), Mixed Mode now appends up to 12 `BIG5-HKSCS` dual-generation Cangjie prefix completions with remaining-radical hints (`喿 (+木)`, `噪 (+木)`, `𠻝 (+竹)`, `嘽 (+十)`, `碞 (+口)`, `㗊 (+口)`, `㗁 (+尸)`, `喦 (+山)`, `嵒 (+山)`) right after Cantonese (`粵`) / English (`英譯`) candidates and before trailing `EN`. Slot `#1` exact Cangjie, `#2+` Cantonese/English ordering (e.g., `tlw -> #1 苖, #2 銅鑼灣`, guarded against Step 5 bigram reordering), `Space` committing `#1`, `Enter` committing raw ASCII, and standalone classic Yahoo! KeyKey Cangjie 3/5 behavior remain 100% intact.
-- **Preferences: Resolve `Caps Lock` Toggle vs. `Initial Input Mode` Conflict (Issue #41):**
-  - When **"Caps Lock toggles Chinese / English"** is checked, input mode follows the hardware Caps Lock LED 1:1 (OFF = Chinese, ON = English). **Preferences -> General** now non-destructively disables **Initial Input Mode** (preserving the saved `InitialInputMode` value in `.plist` so unchecking Caps Lock toggle restores it) and displays a localized explanation hint underneath; startup and focus changes align immediately with hardware Caps Lock state.
-- **Fix Fedora / GNOME 42+ Automatic Dark Mode (`Follow Linux System Theme`, Issue #1):**
-  - Query and subscribe via `GIO` to XDG Desktop Portal (`org.freedesktop.appearance` `color-scheme`) and GNOME `GSettings` (`org.gnome.desktop.interface` `color-scheme`), syncing both Cairo IME popups and GTK 3 windows (`keykey-preferences`, gear menu, symbol table, `keykey-pad`, `keykey-setup`) live on Light/Dark switches without breaking GTK 3 Wayland popup positioning.
+- **Opt-In Spacebar Page-Cycling for Associated Phrases (`AssociatedPhraseSpacePages`, default off):**
+  - Enable **"Space cycles associated phrase pages (multi-page)"** in **Preferences -> General** or **Preferences -> Cangjie & Quick** (mirrored across both tabs and non-destructively gated by the master Associated Phrases checkbox).
+  - When enabled and the Associated Phrases popup spans 2 or more pages, pressing bare `Space` advances to the next page (wrapping back to page 1 after the last page). On single-page popups or when disabled, `Space` keeps its existing dismiss-and-insert behavior so normal spacing is never trapped.
+- **Opt-In Inline Cantonese Jyutping + Tone Annotations (`ShowCantonesePronunciation`, default off):**
+  - Enable **"Show Cantonese Jyutping + tone next to candidates (e.g. hoeng1 gong2)"** in **Preferences -> Cantonese**.
+  - Displays canonical LSHK Jyutping with tone digits next to `SmartCantonese` candidates in both horizontal and vertical layouts across all 5 Cantonese input schemes, with context-aware homograph disambiguation (`行` shows `haang4` for `haang` and `hong4` for `hong`), compound changed-tone (`pinjam`) support (`阿爸阿媽` shows `aa3 baa4 aa3 maa1`), clean coexistence with English translation annotations, and clean committed text.
+- **Community Credits:**
+  - Thank you to **@SklyC** for proposing Spacebar page-cycling in Associated Phrases (`keithligh/KeyKeyMac#7`).
+  - Thank you to **@elias-thorn** for proposing inline Cantonese Jyutping and tone annotations (`keithligh/KeyKeyLinux#1`).
 - **How to Upgrade:**
-  - **Ubuntu (`.deb`):** Install `keykey_1.1.3_amd64.deb` (or `keykey_1.1.3_arm64.deb` on ARM64), or use **Preferences -> About -> Check for Updates** (mandatory SHA-256 verification; preserves `~/.local/share/KeyKey`).
-  - **Fedora Workstation (`.rpm`):** Install `keykey-1.1.3-1.x86_64.rpm` (or `keykey-1.1.3-1.aarch64.rpm` on ARM64) via GNOME Software or `sudo dnf upgrade ./keykey-1.1.3-1.x86_64.rpm`.
+  - **Ubuntu (`.deb`):** Install `keykey_1.1.4_amd64.deb` (or `keykey_1.1.4_arm64.deb` on ARM64), or use **Preferences -> About -> Check for Updates** (mandatory SHA-256 verification; preserves `~/.local/share/KeyKey`).
+  - **Fedora Workstation (`.rpm`):** Install `keykey-1.1.4-1.x86_64.rpm` (or `keykey-1.1.4-1.aarch64.rpm` on ARM64) via GNOME Software or `sudo dnf upgrade ./keykey-1.1.4-1.x86_64.rpm`.
 
-### 下載檔案 / Release Assets
+### 下載與校驗
 
-- **Ubuntu Desktop (`.deb`):** `keykey_1.1.3_amd64.deb`, `keykey_1.1.3_arm64.deb`
-- **Fedora Workstation (`.rpm`):** `keykey-1.1.3-1.x86_64.rpm`, `keykey-1.1.3-1.aarch64.rpm`
-- **SHA-256 校驗碼 / Checksums:** `SHA256SUMS.txt`
+- **Ubuntu 桌面版（`.deb`）：** `keykey_1.1.4_amd64.deb`、`keykey_1.1.4_arm64.deb`
+- **Fedora Workstation（`.rpm`）：** `keykey-1.1.4-1.x86_64.rpm`、`keykey-1.1.4-1.aarch64.rpm`
+- **SHA-256 校驗碼：** `SHA256SUMS.txt`
+
+### Downloads & Checksums
+
+- **Ubuntu Desktop (`.deb`):** `keykey_1.1.4_amd64.deb`, `keykey_1.1.4_arm64.deb`
+- **Fedora Workstation (`.rpm`):** `keykey-1.1.4-1.x86_64.rpm`, `keykey-1.1.4-1.aarch64.rpm`
+- **Checksums:** `SHA256SUMS.txt`
 
 KeyKeyLinux created by Keith Li, follow me on [LinkedIn](https://www.linkedin.com/in/keithlihk/) or [keithli.com](https://keithli.com/). MIT License.
 
-**Full Changelog**: https://github.com/keithligh/KeyKeyLinux/compare/v1.1.2...v1.1.3
+**Full Changelog**: https://github.com/keithligh/KeyKeyLinux/compare/v1.1.3...v1.1.4

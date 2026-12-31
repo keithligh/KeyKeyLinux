@@ -2204,6 +2204,281 @@ int main(int argc, char **argv) {
                 return 1;
             }
         }
+        /* v1.1.4: Verify ShowCantonesePronunciation (default false, true with 香港/阿爸阿媽/homograph 行/extra_en,
+         * clean committed text) and AssociatedPhraseSpacePages (default false, true multi-page wrap, true single-page passthrough). */
+        {
+            char v114_dir[] = "/tmp/keykey-v114-XXXXXX";
+            if (!mkdtemp(v114_dir)) {
+                fprintf(stderr, "parity-selftest: cannot create temp dir for v1.1.4 check\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            KkLinuxSession s4;
+            if (kk_linux_session_open(&s4, data_dir, v114_dir) != 0) {
+                fprintf(stderr, "parity-selftest: cannot open v1.1.4 session\n");
+                rmdir(v114_dir);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            int v114_ok = 1;
+            KkSnapshot s4snap;
+            kk_snapshot_init(&s4snap);
+            kk_linux_set_primary_im(&s4, "SmartCantonese");
+
+            /* 1. ShowCantonesePronunciation default=false -> empty annotations on hoenggong. */
+            for (const char *p = "hoenggong"; *p; p++) kk_linux_handle_key(&s4, (unsigned char)*p, 0, 0, &s4snap);
+            if (!s4snap.candidate_visible || s4snap.candidate_count < 1) {
+                fprintf(stderr, "parity-selftest: v1.1.4 hoenggong default produced no candidates\n");
+                v114_ok = 0;
+            } else {
+                for (uint32_t i = 0; i < s4snap.candidate_annotation_count; i++) {
+                    if (s4snap.candidate_annotations[i] && s4snap.candidate_annotations[i][0]) {
+                        fprintf(stderr, "parity-selftest: v1.1.4 ShowCantonesePronunciation default=false leaked annotation '%s'\n",
+                                s4snap.candidate_annotations[i]);
+                        v114_ok = 0;
+                        break;
+                    }
+                }
+            }
+            kk_linux_handle_key(&s4, 0xff1b, 0, 0, &s4snap);
+
+            /* 2. Enable ShowCantonesePronunciation=true + EnableEnglishTranslation=true. */
+            if (v114_ok) {
+                KkPlist *c = kk_linux_plist_open(&s4, "SmartCantonese");
+                kk_linux_plist_set(c, "RomanizationScheme", "Jyutping");
+                kk_linux_plist_set_bool(c, "ShowCantonesePronunciation", 1);
+                kk_linux_plist_write(c);
+                kk_linux_plist_close(c);
+                KkPlist *g = kk_linux_plist_open(&s4, NULL);
+                kk_linux_plist_set_bool(g, "EnableEnglishTranslation", 1);
+                kk_linux_plist_write(g);
+                kk_linux_plist_close(g);
+                {
+                    char en_file[320];
+                    snprintf(en_file, sizeof(en_file), "%s/CustomEnglishTranslation.txt", v114_dir);
+                    const char *custom_en = "hong\t香港公司\n";
+                    if (kk_linux_write_atomic(en_file, custom_en, strlen(custom_en), 1) != 0) {
+                        fprintf(stderr, "parity-selftest: v1.1.4 could not write CustomEnglishTranslation.txt\n");
+                        v114_ok = 0;
+                    }
+                }
+                kk_linux_reload(&s4);
+
+                /* 2a. hoenggong -> 香港 annotated hoeng1 gong2, commit stays clean 香港. */
+                for (const char *p = "hoenggong"; *p; p++) kk_linux_handle_key(&s4, (unsigned char)*p, 0, 0, &s4snap);
+                int found_hk = 0;
+                for (uint32_t i = 0; i < s4snap.candidate_count; i++) {
+                    if (!strcmp(s4snap.candidates[i], "香港") &&
+                        i < s4snap.candidate_annotation_count && s4snap.candidate_annotations[i] &&
+                        !strcmp(s4snap.candidate_annotations[i], "hoeng1 gong2")) {
+                        found_hk = 1;
+                        break;
+                    }
+                }
+                if (!found_hk) {
+                    fprintf(stderr, "parity-selftest: v1.1.4 hoenggong did not annotate 香港 -> hoeng1 gong2\n");
+                    v114_ok = 0;
+                } else {
+                    kk_linux_handle_key(&s4, ' ', 0, 0, &s4snap);
+                    if (!s4snap.committed_text || strcmp(s4snap.committed_text, "香港") != 0) {
+                        fprintf(stderr, "parity-selftest: v1.1.4 hoenggong commit corrupted: '%s'\n",
+                                s4snap.committed_text ? s4snap.committed_text : "");
+                        v114_ok = 0;
+                    }
+                }
+            }
+
+            /* 2b. Compound pinjam: aabaaaamaa -> 阿爸阿媽 annotated aa3 baa4 aa3 maa1. */
+            if (v114_ok) {
+                for (const char *p = "aabaaaamaa"; *p; p++) kk_linux_handle_key(&s4, (unsigned char)*p, 0, 0, &s4snap);
+                int found_abam = 0;
+                for (uint32_t i = 0; i < s4snap.candidate_count; i++) {
+                    if (!strcmp(s4snap.candidates[i], "阿爸阿媽") &&
+                        i < s4snap.candidate_annotation_count && s4snap.candidate_annotations[i] &&
+                        !strcmp(s4snap.candidate_annotations[i], "aa3 baa4 aa3 maa1")) {
+                        found_abam = 1;
+                        break;
+                    }
+                }
+                if (!found_abam) {
+                    fprintf(stderr, "parity-selftest: v1.1.4 aabaaaamaa did not annotate 阿爸阿媽 -> aa3 baa4 aa3 maa1\n");
+                    v114_ok = 0;
+                }
+                kk_linux_handle_key(&s4, 0xff1b, 0, 0, &s4snap);
+            }
+
+            /* 2c. Homograph 行 (haang -> haang4, hong -> hong4 + extra_en coexistence). */
+            if (v114_ok) {
+                for (const char *p = "haang"; *p; p++) kk_linux_handle_key(&s4, (unsigned char)*p, 0, 0, &s4snap);
+                int found_haang = 0;
+                for (uint32_t i = 0; i < s4snap.candidate_count; i++) {
+                    if (!strcmp(s4snap.candidates[i], "行") &&
+                        i < s4snap.candidate_annotation_count && s4snap.candidate_annotations[i] &&
+                        !strcmp(s4snap.candidate_annotations[i], "haang4")) {
+                        found_haang = 1;
+                        break;
+                    }
+                }
+                if (!found_haang) {
+                    fprintf(stderr, "parity-selftest: v1.1.4 haang did not annotate 行 -> haang4\n");
+                    v114_ok = 0;
+                }
+                kk_linux_handle_key(&s4, 0xff1b, 0, 0, &s4snap);
+            }
+            if (v114_ok) {
+                for (const char *p = "hong"; *p; p++) kk_linux_handle_key(&s4, (unsigned char)*p, 0, 0, &s4snap);
+                int found_hong_char = 0;
+                int found_hong_en = 0;
+                int pages_aligned = 1;
+                uint32_t total_pages = s4snap.page_count ? s4snap.page_count : 1;
+                for (uint32_t pg = 0; pg < total_pages; pg++) {
+                    if (s4snap.candidate_annotation_count != s4snap.candidate_count) {
+                        pages_aligned = 0;
+                    }
+                    for (uint32_t i = 0; i < s4snap.candidate_count; i++) {
+                        if (!strcmp(s4snap.candidates[i], "行") &&
+                            i < s4snap.candidate_annotation_count && s4snap.candidate_annotations[i] &&
+                            !strcmp(s4snap.candidate_annotations[i], "hong4")) {
+                            found_hong_char = 1;
+                        }
+                        if (!strcmp(s4snap.candidates[i], "香港公司") &&
+                            i < s4snap.candidate_annotation_count && s4snap.candidate_annotations[i] &&
+                            !strcmp(s4snap.candidate_annotations[i], "hong · 英譯")) {
+                            found_hong_en = 1;
+                        }
+                    }
+                    if (pg + 1 < total_pages) {
+                        kk_linux_change_page(&s4, 1, &s4snap);
+                    }
+                }
+                if (!pages_aligned || !found_hong_char || !found_hong_en) {
+                    fprintf(stderr, "parity-selftest: v1.1.4 hong failed homograph/extra_en coexistence (aligned=%d char=%d en=%d pages=%u)\n",
+                            pages_aligned, found_hong_char, found_hong_en, total_pages);
+                    v114_ok = 0;
+                }
+                kk_linux_handle_key(&s4, 0xff1b, 0, 0, &s4snap);
+            }
+
+            /* 3. AssociatedPhraseSpacePages: false vs true multi-page wrap vs true single-page passthrough. */
+            if (v114_ok) {
+                char assoc_file[320];
+                snprintf(assoc_file, sizeof(assoc_file), "%s/CustomAssociatedPhrases.txt", v114_dir);
+                const char *custom_assoc =
+                    "日\t本,記,子,常,期,曆,出,落,光,報,語,文\n"
+                    "曰\t子,語\n";
+                if (kk_linux_write_atomic(assoc_file, custom_assoc, strlen(custom_assoc), 1) != 0) {
+                    fprintf(stderr, "parity-selftest: v1.1.4 could not write CustomAssociatedPhrases.txt\n");
+                    v114_ok = 0;
+                }
+                char *around_assoc[1] = { "AssociatedPhrase" };
+                KkPlist *g = kk_linux_plist_open(&s4, NULL);
+                kk_linux_plist_set(g, "PrimaryInputMethod", "Generic-cj5-hk-cin");
+                kk_linux_plist_set_array(g, "ActivatedAroundFilters", around_assoc, 1);
+                kk_linux_plist_set_bool(g, "AssociatedPhraseSpacePages", 0);
+                kk_linux_plist_write(g);
+                kk_linux_plist_close(g);
+                kk_linux_reload(&s4);
+
+                /* 3a. AssociatedPhraseSpacePages=false: bare Space dismisses multi-page popup & passes through. */
+                kk_linux_handle_key(&s4, 'a', 0, 0, &s4snap);
+                kk_linux_handle_key(&s4, ' ', 0, 0, &s4snap);
+                kk_linux_handle_key(&s4, '1', 0, 0, &s4snap);
+                if (!s4snap.committed_text || strcmp(s4snap.committed_text, "日") != 0 ||
+                    !s4snap.candidate_visible || s4snap.page_count < 2) {
+                    fprintf(stderr, "parity-selftest: v1.1.4 multi-page associated popup did not open for 日 (commit='%s' vis=%d pages=%u)\n",
+                            s4snap.committed_text ? s4snap.committed_text : "", s4snap.candidate_visible, s4snap.page_count);
+                    v114_ok = 0;
+                } else {
+                    kk_linux_handle_key(&s4, ' ', 0, 0, &s4snap);
+                    if (s4snap.handled || s4snap.candidate_visible) {
+                        fprintf(stderr, "parity-selftest: v1.1.4 AssociatedPhraseSpacePages=false did not dismiss+passthrough Space (handled=%d vis=%d)\n",
+                                s4snap.handled, s4snap.candidate_visible);
+                        v114_ok = 0;
+                    }
+                }
+
+                /* 3b. AssociatedPhraseSpacePages=true: bare Space cycles multi-page 0 -> 1 -> ... -> 0 wrap, and Shift+1 commits 本. */
+                if (v114_ok) {
+                    KkPlist *g2 = kk_linux_plist_open(&s4, NULL);
+                    kk_linux_plist_set_bool(g2, "AssociatedPhraseSpacePages", 1);
+                    kk_linux_plist_write(g2);
+                    kk_linux_plist_close(g2);
+                    kk_linux_reload(&s4);
+
+                    kk_linux_handle_key(&s4, 'a', 0, 0, &s4snap);
+                    kk_linux_handle_key(&s4, ' ', 0, 0, &s4snap);
+                    kk_linux_handle_key(&s4, '1', 0, 0, &s4snap);
+                    uint32_t assoc_pages = s4snap.page_count;
+                    if (!s4snap.candidate_visible || s4snap.current_page != 0 || assoc_pages < 2) {
+                        fprintf(stderr, "parity-selftest: v1.1.4 multi-page associated popup mismatch (vis=%d page=%u/%u)\n",
+                                s4snap.candidate_visible, s4snap.current_page, assoc_pages);
+                        v114_ok = 0;
+                    }
+                    if (v114_ok) {
+                        for (uint32_t step = 1; step <= assoc_pages; step++) {
+                            uint32_t want_page = step % assoc_pages;
+                            kk_linux_handle_key(&s4, ' ', 0, 0, &s4snap);
+                            if (!s4snap.handled || !s4snap.candidate_visible || s4snap.current_page != want_page) {
+                                fprintf(stderr, "parity-selftest: v1.1.4 bare Space did not cycle associated page to %u/%u (handled=%d vis=%d page=%u)\n",
+                                        want_page, assoc_pages, s4snap.handled, s4snap.candidate_visible, s4snap.current_page);
+                                v114_ok = 0;
+                                break;
+                            }
+                        }
+                    }
+                    if (v114_ok) {
+                        kk_linux_handle_key(&s4, '!', 1 /* Shift */, 0, &s4snap);
+                        if (!s4snap.handled || !s4snap.committed_text || strcmp(s4snap.committed_text, "本") != 0) {
+                            fprintf(stderr, "parity-selftest: v1.1.4 Shift+1 after Space wrap did not commit 本 ('%s')\n",
+                                    s4snap.committed_text ? s4snap.committed_text : "");
+                            v114_ok = 0;
+                        }
+                    }
+                    kk_linux_handle_key(&s4, 0xff1b, 0, 0, &s4snap);
+
+                    /* 3c. AssociatedPhraseSpacePages=true + single-page 曰 -> bare Space dismisses & passes through. */
+                    if (v114_ok) {
+                        kk_linux_handle_key(&s4, 'a', 0, 0, &s4snap);
+                        kk_linux_handle_key(&s4, ' ', 0, 0, &s4snap);
+                        kk_linux_handle_key(&s4, '2', 0, 0, &s4snap);
+                        if (!s4snap.committed_text || strcmp(s4snap.committed_text, "曰") != 0 ||
+                            !s4snap.candidate_visible || s4snap.page_count != 1) {
+                            fprintf(stderr, "parity-selftest: v1.1.4 single-page associated popup did not open for 曰 (commit='%s' vis=%d pages=%u)\n",
+                                    s4snap.committed_text ? s4snap.committed_text : "", s4snap.candidate_visible, s4snap.page_count);
+                            v114_ok = 0;
+                        } else {
+                            kk_linux_handle_key(&s4, ' ', 0, 0, &s4snap);
+                            if (s4snap.handled || s4snap.candidate_visible) {
+                                fprintf(stderr, "parity-selftest: v1.1.4 single-page associated popup trapped bare Space (handled=%d vis=%d)\n",
+                                        s4snap.handled, s4snap.candidate_visible);
+                                v114_ok = 0;
+                            }
+                        }
+                    }
+                }
+            }
+
+            kk_snapshot_free(&s4snap);
+            kk_linux_session_close(&s4);
+            {
+                char p[320];
+                snprintf(p, sizeof(p), "%s/com.keykeywin.KeyKey.plist", v114_dir); unlink(p);
+                snprintf(p, sizeof(p), "%s/com.keykeywin.KeyKey.SmartCantonese.plist", v114_dir); unlink(p);
+                snprintf(p, sizeof(p), "%s/CustomAssociatedPhrases.txt", v114_dir); unlink(p);
+                snprintf(p, sizeof(p), "%s/CustomEnglishTranslation.txt", v114_dir); unlink(p);
+                snprintf(p, sizeof(p), "%s/SmartMandarinUserData.db", v114_dir); unlink(p);
+                snprintf(p, sizeof(p), "%s/SmartMandarinUserData.db-wal", v114_dir); unlink(p);
+                snprintf(p, sizeof(p), "%s/SmartMandarinUserData.db-shm", v114_dir); unlink(p);
+                rmdir(v114_dir);
+            }
+            if (!v114_ok) {
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+        }
         printf("parity-selftest OK\n");
         kk_snapshot_free(&snap);
         kk_linux_session_close(&sess);

@@ -1,0 +1,25 @@
+{
+  "plan_id": "KKU-2026-12-31-V114",
+  "service": "keykey",
+  "created_date": "2026-12-31",
+  "package": {
+    "kind": "deb",
+    "arch": "amd64",
+    "filename": "keykey_1.1.4_amd64.deb"
+  },
+  "ux": {
+    "ssot": "KeyKey",
+    "preferences_tabs": 9,
+    "floating_bar": true,
+    "candidate_panel": true,
+    "symbol_panel": true,
+    "punctuation_keyboard": true,
+    "atomic_port": true
+  },
+  "verification": {
+    "smoke_required": true,
+    "human_release_approval_required": true
+  },
+  "results_summary": "Synced KeyKeyWin v1.1.4 (6cf2f3b) EngineRust (ShowCantonesePronunciation inline LSHK Jyutping + tone annotations with homograph and pinjam support, AssociatedPhraseSpacePages opt-in Spacebar cycling for multi-page Associated Phrases) and Tools/BuildDatabase.py, wired both opt-in checkboxes in GTK 3 Preferences (SmartCantonese + mirrored General/Cangjie non-destructively gated by master Associated Phrases), widened candidate annotation buffers to 160 bytes in keykey_ui.c, added CLI/Preferences/IBus D-Bus tests, and verified across Rust (118 tests), Ubuntu 24.04 .deb, Fedora 41 .rpm, and live desktop GUI.",
+  "decision": "Awaiting explicit human approval before tagging, pushing, or publishing a GitHub Release."
+}

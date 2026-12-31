@@ -18,7 +18,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.1.3"
+#define KEYKEY_APP_VERSION "1.1.4"
 
 typedef struct {
     char name[128];
@@ -57,6 +57,7 @@ typedef struct {
     GtkWidget *simplified;
     GtkWidget *assoc;
     GtkWidget *assoc_mode;
+    GtkWidget *assoc_space_pages;
     GtkWidget *enable_english;
     GtkWidget *en_imp;
     GtkWidget *en_rst;
@@ -85,6 +86,7 @@ typedef struct {
     GtkWidget *canto_buf_lab;
     GtkWidget *canto_punct;
     GtkWidget *canto_dyn;
+    GtkWidget *canto_show_pron;
     GtkWidget *canto_esc;
     GtkWidget *canto_shift;
     GtkWidget *canto_cursor;
@@ -119,6 +121,7 @@ typedef struct {
     GtkWidget *sx_frame;
     GtkWidget *sx_assoc;
     GtkWidget *sx_assoc_mode;
+    GtkWidget *sx_assoc_space_pages;
     GtkWidget *sx_assoc_status;
     GtkWidget *phrase_status;
     GtkWidget *tab_bar;
@@ -1239,10 +1242,10 @@ typedef struct {
     int *mod_on;
     char primary[128];
     char initial_mode[32];
-    int simplified, assoc, enable_english, bpmf, shift_toggle, commit_raw_ascii, caps_lock, shift_space_full_width, ctrl_backslash;
+    int simplified, assoc, assoc_space_pages, enable_english, bpmf, shift_toggle, commit_raw_ascii, caps_lock, shift_space_full_width, ctrl_backslash;
     char assoc_mode[32], blended_cj_gen[8], reverse[160], simp_key[8], repeat_key[8], one_key[8];
     char canto_scheme[32], canto_space[8], canto_sel[64], canto_punct[64];
-    int canto_fuzzy, canto_init, canto_mixed, canto_tones, canto_buf, canto_dyn, canto_esc, canto_shift, canto_cursor;
+    int canto_fuzzy, canto_init, canto_mixed, canto_tones, canto_buf, canto_dyn, canto_show_pron, canto_esc, canto_shift, canto_cursor;
     char pinyin_sel[64], pinyin_punct[64], pinyin_charset[64];
     int pinyin_tones, pinyin_dyn, pinyin_esc, pinyin_shift;
     char smart_layout[32], trad_layout[32], smart_sel[64];
@@ -1274,6 +1277,7 @@ static void stash_live_prefs(PrefsApp *app, LivePrefs *live) {
     snprintf(live->initial_mode, sizeof(live->initial_mode), "%s", combo_id(app->initial_mode));
     live->simplified = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->simplified));
     live->assoc = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->assoc));
+    live->assoc_space_pages = app->assoc_space_pages && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->assoc_space_pages));
     live->enable_english = app->enable_english && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->enable_english));
     live->bpmf = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->bpmf_corr));
     live->shift_toggle = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->shift_toggle));
@@ -1298,6 +1302,7 @@ static void stash_live_prefs(PrefsApp *app, LivePrefs *live) {
     live->canto_tones = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_tones));
     live->canto_buf = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->canto_buf));
     live->canto_dyn = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_dyn));
+    live->canto_show_pron = app->canto_show_pron && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_show_pron));
     live->canto_esc = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_esc));
     live->canto_shift = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_shift));
     live->canto_cursor = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_cursor));
@@ -1374,6 +1379,8 @@ static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->simplified), live->simplified);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->assoc), live->assoc);
     if (app->sx_assoc) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_assoc), live->assoc);
+    if (app->assoc_space_pages) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->assoc_space_pages), live->assoc_space_pages);
+    if (app->sx_assoc_space_pages) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_assoc_space_pages), live->assoc_space_pages);
     if (app->enable_english) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->enable_english), live->enable_english);
     if (app->cj_enable_english) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_enable_english), live->enable_english);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->bpmf_corr), live->bpmf);
@@ -1402,6 +1409,7 @@ static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_tones), live->canto_tones);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->canto_buf), live->canto_buf);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_dyn), live->canto_dyn);
+    if (app->canto_show_pron) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_show_pron), live->canto_show_pron);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_esc), live->canto_esc);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_shift), live->canto_shift);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_cursor), live->canto_cursor);
@@ -2033,6 +2041,11 @@ static void load_all(PrefsApp *app) {
     if (app->sx_assoc_mode) combo_set(app->sx_assoc_mode, assoc_id);
     free(assoc_mode);
     {
+        int assoc_space = kk_linux_plist_get_bool(g, "AssociatedPhraseSpacePages", 0);
+        if (app->assoc_space_pages) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->assoc_space_pages), assoc_space);
+        if (app->sx_assoc_space_pages) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_assoc_space_pages), assoc_space);
+    }
+    {
         int en_on = kk_linux_plist_get_bool(g, "EnableEnglishTranslation", 0);
         if (app->enable_english) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->enable_english), en_on);
         if (app->cj_enable_english) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->cj_enable_english), en_on);
@@ -2086,6 +2099,10 @@ static void load_all(PrefsApp *app) {
     combo_set(app->canto_punct, cp);
     free(cp);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_dyn), kk_linux_plist_get_bool(c, "UseDynamicFrequency", 1));
+    if (app->canto_show_pron) {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_show_pron),
+                                     kk_linux_plist_get_bool(c, "ShowCantonesePronunciation", 0));
+    }
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_esc), kk_linux_plist_get_bool(c, "ClearComposingTextWithEsc", 1));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_shift), kk_linux_plist_get_bool(c, "ShiftKeyAlwaysCommitUppercaseCharacters", 1));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_cursor), kk_linux_plist_get_bool(c, "MoveCursorAfterSelection", 1));
@@ -2249,6 +2266,8 @@ static int save_all(PrefsApp *app) {
     kk_linux_plist_set(g, "ChineseConverterToggleKey", combo_id(app->simp_key));
     kk_linux_plist_set(g, "RepeatLastCommitTextKey", combo_id(app->repeat_key));
     kk_linux_plist_set(g, "AssociatedPhraseMode", combo_id(app->assoc_mode));
+    kk_linux_plist_set_bool(g, "AssociatedPhraseSpacePages",
+                            app->assoc_space_pages && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->assoc_space_pages)));
     kk_linux_plist_set_bool(g, "EnableEnglishTranslation",
                             app->enable_english && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->enable_english)));
     {
@@ -2336,6 +2355,8 @@ static int save_all(PrefsApp *app) {
     kk_linux_plist_set(c, "UseOverrideTable", combo_id(app->canto_punct));
     kk_linux_plist_set_bool(c, "UseDynamicFrequency", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_dyn)));
     kk_linux_plist_set_bool(c, "AllowNumericToneInput", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_tones)));
+    kk_linux_plist_set_bool(c, "ShowCantonesePronunciation",
+                            app->canto_show_pron && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_show_pron)));
     kk_linux_plist_set_bool(c, "ClearComposingTextWithEsc", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_esc)));
     kk_linux_plist_set_bool(c, "ShiftKeyAlwaysCommitUppercaseCharacters", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_shift)));
     kk_linux_plist_set_bool(c, "MoveCursorAfterSelection", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_cursor)));
@@ -2601,6 +2622,26 @@ static void on_sx_assoc(GtkToggleButton *btn, gpointer data) {
     }
     refresh_assoc_controls(app);
     mark_dirty(app);
+}
+
+static void on_general_assoc_space_pages(GtkToggleButton *btn, gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    if (app->suppress) return;
+    if (app->sx_assoc_space_pages) {
+        app->suppress = 1;
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sx_assoc_space_pages), gtk_toggle_button_get_active(btn));
+        app->suppress = 0;
+    }
+}
+
+static void on_sx_assoc_space_pages(GtkToggleButton *btn, gpointer data) {
+    PrefsApp *app = (PrefsApp *)data;
+    if (app->suppress) return;
+    if (app->assoc_space_pages) {
+        app->suppress = 1;
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->assoc_space_pages), gtk_toggle_button_get_active(btn));
+        app->suppress = 0;
+    }
 }
 
 static void on_general_english(GtkToggleButton *btn, gpointer data) {
@@ -3498,9 +3539,11 @@ static void refresh_assoc_controls(PrefsApp *app) {
     int on = app->assoc && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->assoc));
     int can_reset = custom_assoc_can_reset(app);
     if (app->assoc_mode) gtk_widget_set_sensitive(app->assoc_mode, on);
+    if (app->assoc_space_pages) gtk_widget_set_sensitive(app->assoc_space_pages, on);
     if (app->assoc_imp) gtk_widget_set_sensitive(app->assoc_imp, on);
     if (app->assoc_rst) gtk_widget_set_sensitive(app->assoc_rst, on && can_reset);
     if (app->sx_assoc_mode) gtk_widget_set_sensitive(app->sx_assoc_mode, on);
+    if (app->sx_assoc_space_pages) gtk_widget_set_sensitive(app->sx_assoc_space_pages, on);
     if (app->sx_assoc_imp) gtk_widget_set_sensitive(app->sx_assoc_imp, on);
     if (app->sx_assoc_rst) gtk_widget_set_sensitive(app->sx_assoc_rst, on && can_reset);
 }
@@ -4177,6 +4220,13 @@ static GtkWidget *build_general(PrefsApp *app) {
     g_signal_connect(app->assoc_mode, "changed", G_CALLBACK(on_assoc_mode_changed), app);
     labeled_row(mode_grid, 0, prefs_t(app, "聯想詞庫模式：", "联想词库模式：", "Assoc. Phrase Mode:"), app->assoc_mode);
     gtk_box_pack_start(GTK_BOX(mode), mode_grid, FALSE, FALSE, 0);
+    app->assoc_space_pages = check(prefs_t(app,
+        "按空白鍵翻頁聯想詞（多頁時翻至下一頁）",
+        "按空格键翻页联想词（多页时翻至下一页）",
+        "Space cycles associated phrase pages (multi-page)"), app);
+    gtk_widget_set_margin_start(app->assoc_space_pages, 20);
+    g_signal_connect(app->assoc_space_pages, "toggled", G_CALLBACK(on_general_assoc_space_pages), app);
+    gtk_box_pack_start(GTK_BOX(mode), app->assoc_space_pages, FALSE, FALSE, 0);
     GtkWidget *assoc_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_pack_start(GTK_BOX(assoc_row), gtk_label_new(prefs_t(app, "自訂聯想詞表：", "自定义联想词表：", "Custom Phrase Table:")), FALSE, FALSE, 0);
     app->assoc_imp = gtk_button_new_with_label(prefs_t(app, "匯入詞表...", "导入词表...", "Import..."));
@@ -4314,10 +4364,15 @@ static GtkWidget *build_cantonese(PrefsApp *app) {
     labeled_row(space_grid, 3, prefs_t(app, "標點符號寬度：", "标点符号宽度：", "Punctuation Style:"), app->canto_punct);
     gtk_box_pack_start(GTK_BOX(behavior), space_grid, FALSE, FALSE, 0);
     app->canto_dyn = check(prefs_t(app, "動態學習詞頻與常用字排序", "动态学习词频与常用字排序", "Use Dynamic Frequency Learning"), app);
+    app->canto_show_pron = check(prefs_t(app,
+        "候選字詞旁顯示粵拼與聲調（如 hoeng1 gong2）",
+        "候选字词旁显示粤拼与声调（如 hoeng1 gong2）",
+        "Show Cantonese Jyutping + tone next to candidates (e.g. hoeng1 gong2)"), app);
     app->canto_esc = check(prefs_t(app, "按 Esc 清除整個組字區", "按 Esc 清除整个组字区", "Clear Composing Text with Esc"), app);
     app->canto_shift = check(prefs_t(app, "按住 Shift 直接輸入大寫英文字母", "按住 Shift 直接输入大写英文字母", "Shift Always Commits Uppercase Letters"), app);
     app->canto_cursor = check(prefs_t(app, "選字後自動移動游標至下一詞", "选字后自动移动光标至下一词", "Move Cursor After Selection"), app);
     gtk_box_pack_start(GTK_BOX(behavior), app->canto_dyn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(behavior), app->canto_show_pron, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(behavior), app->canto_esc, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(behavior), app->canto_shift, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(behavior), app->canto_cursor, FALSE, FALSE, 0);
@@ -4496,6 +4551,13 @@ static GtkWidget *build_cangjie(PrefsApp *app) {
     GtkWidget *sx_mode_grid = gtk_grid_new();
     labeled_row(sx_mode_grid, 0, prefs_t(app, "聯想詞庫模式：", "联想词库模式：", "Assoc. Phrase Mode:"), app->sx_assoc_mode);
     gtk_box_pack_start(GTK_BOX(sx), sx_mode_grid, FALSE, FALSE, 0);
+    app->sx_assoc_space_pages = check(prefs_t(app,
+        "按空白鍵翻頁聯想詞（多頁時翻至下一頁）",
+        "按空格键翻页联想词（多页时翻至下一页）",
+        "Space cycles associated phrase pages (multi-page)"), app);
+    gtk_widget_set_margin_start(app->sx_assoc_space_pages, 20);
+    g_signal_connect(app->sx_assoc_space_pages, "toggled", G_CALLBACK(on_sx_assoc_space_pages), app);
+    gtk_box_pack_start(GTK_BOX(sx), app->sx_assoc_space_pages, FALSE, FALSE, 0);
     GtkWidget *sx_assoc_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_pack_start(GTK_BOX(sx_assoc_row), gtk_label_new(prefs_t(app, "自訂聯想詞表：", "自定义联想词表：", "Custom Phrase Table:")), FALSE, FALSE, 0);
     app->sx_assoc_imp = gtk_button_new_with_label(prefs_t(app, "匯入詞表...", "导入词表...", "Import..."));
@@ -6491,6 +6553,103 @@ static int run_prefs_sync_selftest(PrefsApp *app) {
             if (prev_env) setenv("KEYKEY_SYSTEM_COLOR_SCHEME", saved_env, 1);
             else unsetenv("KEYKEY_SYSTEM_COLOR_SCHEME");
             kk_ui_sync_gtk_dark_theme(kk_ui_system_prefers_dark());
+        }
+        /* v1.1.4: Verify ShowCantonesePronunciation, AssociatedPhraseSpacePages mirror/gating,
+         * LivePrefs draft preservation, and horizontal/vertical candidate annotation formatting. */
+        {
+            char fmt[160];
+            const char *long_jp = "gwong2 dung1 waa2 jyut6 ping3 sing1 diu6 sau2 ci3 zik6 zip3 hin2 si6 ceot1 lai4 gwong2 dung1 waa2 jyut6 ping3";
+            kk_ui_format_candidate_annotation("hoeng1 gong2", 1, fmt, sizeof(fmt));
+            if (strcmp(fmt, "hoeng1 gong2") != 0) {
+                fprintf(stderr, "prefs-sync-selftest: horizontal annotation corrupted 'hoeng1 gong2' -> '%s'\n", fmt);
+                return 1;
+            }
+            kk_ui_format_candidate_annotation("aa3 baa4 aa3 maa1", 1, fmt, sizeof(fmt));
+            if (strcmp(fmt, "aa3 baa4 aa3 maa1") != 0) {
+                fprintf(stderr, "prefs-sync-selftest: horizontal annotation corrupted 'aa3 baa4 aa3 maa1' -> '%s'\n", fmt);
+                return 1;
+            }
+            kk_ui_format_candidate_annotation("haang4", 0, fmt, sizeof(fmt));
+            if (strcmp(fmt, "haang4") != 0) {
+                fprintf(stderr, "prefs-sync-selftest: vertical annotation corrupted 'haang4' -> '%s'\n", fmt);
+                return 1;
+            }
+            kk_ui_format_candidate_annotation(long_jp, 1, fmt, sizeof(fmt));
+            if (strcmp(fmt, long_jp) != 0) {
+                fprintf(stderr, "prefs-sync-selftest: >96-byte Jyutping annotation truncated -> '%s'\n", fmt);
+                return 1;
+            }
+            kk_ui_format_candidate_annotation("hong \xC2\xB7 英譯", 1, fmt, sizeof(fmt));
+            if (strcmp(fmt, "譯") != 0) {
+                fprintf(stderr, "prefs-sync-selftest: horizontal extra_en annotation mismatch -> '%s'\n", fmt);
+                return 1;
+            }
+            kk_ui_format_candidate_annotation("rrrd (+木) \xC2\xB7 倉", 1, fmt, sizeof(fmt));
+            if (strcmp(fmt, "+木\xC2\xB7倉") != 0) {
+                fprintf(stderr, "prefs-sync-selftest: horizontal BlendedMixed annotation mismatch -> '%s'\n", fmt);
+                return 1;
+            }
+
+            if (!app->assoc_space_pages || !app->sx_assoc_space_pages || !app->canto_show_pron ||
+                gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->assoc_space_pages)) ||
+                gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->sx_assoc_space_pages)) ||
+                gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_show_pron))) {
+                fprintf(stderr, "prefs-sync-selftest: v1.1.4 checkboxes did not default to false\n");
+                return 1;
+            }
+            int orig_assoc = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->assoc));
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->assoc), TRUE);
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->assoc_space_pages), TRUE);
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_show_pron), TRUE);
+            if (!gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->sx_assoc_space_pages)) ||
+                !gtk_widget_get_sensitive(app->assoc_space_pages) ||
+                !gtk_widget_get_sensitive(app->sx_assoc_space_pages)) {
+                fprintf(stderr, "prefs-sync-selftest: AssociatedPhraseSpacePages mirror/sensitivity failed when assoc=true\n");
+                return 1;
+            }
+            /* Uncheck master assoc: sensitivity disables non-destructively while checked state persists to plist. */
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->assoc), FALSE);
+            if (gtk_widget_get_sensitive(app->assoc_space_pages) ||
+                gtk_widget_get_sensitive(app->sx_assoc_space_pages) ||
+                !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->assoc_space_pages)) ||
+                !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->sx_assoc_space_pages))) {
+                fprintf(stderr, "prefs-sync-selftest: disabling master assoc did not non-destructively lock AssociatedPhraseSpacePages\n");
+                return 1;
+            }
+            if (!save_all(app)) {
+                fprintf(stderr, "prefs-sync-selftest: save_all failed for v1.1.4 keys\n");
+                return 1;
+            }
+            KkPlist *gp = kk_linux_plist_open(&app->sess, NULL);
+            KkPlist *cp = kk_linux_plist_open(&app->sess, "SmartCantonese");
+            int saved_assoc_sp = kk_linux_plist_get_bool(gp, "AssociatedPhraseSpacePages", 0);
+            int saved_canto_pron = kk_linux_plist_get_bool(cp, "ShowCantonesePronunciation", 0);
+            kk_linux_plist_close(gp);
+            kk_linux_plist_close(cp);
+            if (!saved_assoc_sp || !saved_canto_pron) {
+                fprintf(stderr, "prefs-sync-selftest: v1.1.4 plist persistence failed (assoc_sp=%d canto_pron=%d)\n",
+                        saved_assoc_sp, saved_canto_pron);
+                return 1;
+            }
+            LivePrefs lp;
+            stash_live_prefs(app, &lp);
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->assoc_space_pages), FALSE);
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_show_pron), FALSE);
+            restore_live_prefs(app, &lp);
+            free(lp.mod_on);
+            if (!gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->assoc_space_pages)) ||
+                !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->sx_assoc_space_pages)) ||
+                !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->canto_show_pron))) {
+                fprintf(stderr, "prefs-sync-selftest: LivePrefs stash/restore dropped v1.1.4 toggles\n");
+                return 1;
+            }
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->assoc), orig_assoc);
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->assoc_space_pages), FALSE);
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->canto_show_pron), FALSE);
+            if (!save_all(app)) {
+                fprintf(stderr, "prefs-sync-selftest: could not restore pre-v1.1.4 preferences\n");
+                return 1;
+            }
         }
     }
     remember_plist_mtime(app);

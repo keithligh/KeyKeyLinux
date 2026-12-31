@@ -977,4 +977,105 @@ PY
 )" || fail "XDG Desktop Portal color-scheme smoke failed: $portal_out"
 fi
 
+# v1.1.4: Verify live IBus ProcessKeyEvent for AssociatedPhraseSpacePages (multi-page cycle vs single-page passthrough)
+# and ShowCantonesePronunciation (Jyutping annotation via CLI + clean committed text over IBus).
+if command -v dbus-run-session >/dev/null 2>&1 && command -v xvfb-run >/dev/null 2>&1 && command -v ibus-daemon >/dev/null 2>&1 && python3 -c "import gi; gi.require_version('IBus', '1.0')" >/dev/null 2>&1; then
+  v114_ibus_dir="$(mktemp -d)"
+  v114_ibus_out="$(dbus-run-session -- xvfb-run -a bash -lc '
+    set -euo pipefail
+    WORK="$1"
+    ROOT="$2"
+    export HOME="$WORK/home"
+    export XDG_CONFIG_HOME="$WORK/cfg"
+    export XDG_DATA_HOME="$WORK/data"
+    export XDG_CACHE_HOME="$WORK/cache"
+    export KEYKEY_USER_DIR="$WORK/user"
+    export KEYKEY_DATA_DIR="$ROOT"
+    mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$KEYKEY_USER_DIR" "$WORK/comp"
+    sed "s|@LIBEXECDIR@|$ROOT/build|g" "$ROOT/Linux/data/keykey.xml.in" > "$WORK/comp/keykey.xml"
+    printf "日\t本,記,子,常,期,曆,出,落,光,報,語,文\n曰\t子,語\n" > "$KEYKEY_USER_DIR/CustomAssociatedPhrases.txt"
+    python3 - "$KEYKEY_USER_DIR" <<'\''PYSEED'\''
+import os, plistlib, sys
+u = sys.argv[1]
+with open(os.path.join(u, "com.keykeywin.KeyKey.plist"), "wb") as fh:
+    plistlib.dump({
+        "PrimaryInputMethod": "Generic-cj5-hk-cin",
+        "ActivatedAroundFilters": ["AssociatedPhrase"],
+        "AssociatedPhraseSpacePages": True,
+        "ShouldShowFloatingBar": False,
+        "ShouldUseNotifyWindow": False,
+    }, fh)
+with open(os.path.join(u, "com.keykeywin.KeyKey.SmartCantonese.plist"), "wb") as fh:
+    plistlib.dump({
+        "RomanizationScheme": "Jyutping",
+        "ShowCantonesePronunciation": True,
+    }, fh)
+PYSEED
+    IBUS_COMPONENT_PATH="$WORK/comp" ibus-daemon --daemonize --panel=disable --config=disable --cache=none </dev/null >/dev/null 2>&1
+    sleep 1
+    python3 - "$KEYKEY_USER_DIR" <<'\''PYIBUS'\''
+import os, plistlib, sys
+import gi
+gi.require_version("IBus", "1.0")
+from gi.repository import GLib, IBus
+
+IBus.init()
+bus = IBus.Bus()
+assert bus.is_connected(), "IBus bus did not connect"
+ctx = bus.create_input_context("keykey-v114-smoke")
+ctx.set_capabilities(IBus.Capabilite.FOCUS | IBus.Capabilite.PREEDIT_TEXT)
+bus.set_global_engine("keykey")
+ctx.set_engine("keykey")
+
+committed = []
+ctx.connect("commit-text", lambda _c, text: committed.append(text.get_text()))
+results = {}
+loop = GLib.MainLoop()
+
+def s1():
+    ctx.focus_in()
+    # Multi-page associated popup after 日 (a Space 1 -> 日): bare Space advances page 0->1 (True), Shift+1 commits Page 2 #1 (報).
+    ctx.process_key_event(ord("a"), 38, 0)
+    ctx.process_key_event(ord(" "), 65, 0)
+    ctx.process_key_event(ord("1"), 10, 0)
+    results["multi_sp1"] = ctx.process_key_event(ord(" "), 65, 0)
+    results["multi_pick"] = ctx.process_key_event(ord("!"), 10, IBus.ModifierType.SHIFT_MASK)
+    ctx.process_key_event(0xff1b, 9, 0)
+    # Single-page associated popup after 曰 (a Space 2 -> 曰, 2 custom tails): bare Space must dismiss and return False.
+    ctx.process_key_event(ord("a"), 38, 0)
+    ctx.process_key_event(ord(" "), 65, 0)
+    ctx.process_key_event(ord("2"), 11, 0)
+    results["single_sp"] = ctx.process_key_event(ord(" "), 65, 0)
+    # Switch to SmartCantonese with ShowCantonesePronunciation=true: commit text must remain clean 香港.
+    ctx.property_activate("KeyKey.IM.SmartCantonese", IBus.PropState.CHECKED)
+    GLib.timeout_add(150, s2)
+    return False
+
+def s2():
+    for ch in "hoenggong ":
+        ctx.process_key_event(ord(ch), 0, 0)
+    GLib.timeout_add(150, s3)
+    return False
+
+def s3():
+    ctx.focus_out()
+    GLib.timeout_add(100, lambda: (loop.quit(), False)[1])
+    return False
+
+GLib.timeout_add(250, s1)
+GLib.timeout_add(8000, lambda: (loop.quit(), False)[1])
+loop.run()
+print("V114_IBUS_RESULTS=" + repr(results) + " COMMITTED=" + repr(committed))
+assert results.get("multi_sp1") is True, f"Multi-page Associated Space #1 not consumed: {results}"
+assert results.get("multi_pick") is True, f"Shift+1 on Page 2 failed: {results}"
+assert results.get("single_sp") is False, f"Single-page Associated Space was trapped instead of passthrough: {results}"
+assert committed == ["日", "報", "曰", "香港"], f"Unexpected v1.1.4 IBus commits: {committed}"
+PYIBUS
+    ibus exit </dev/null >/dev/null 2>&1 || true
+    cli_out="$("$ROOT/build/keykey-cli" --data-dir "$ROOT" --user-dir "$KEYKEY_USER_DIR" --im SmartCantonese --keys hoenggong)"
+    grep -q "hoeng1 gong2" <<< "$cli_out" || { echo "v1.1.4 CLI missing hoeng1 gong2 annotation: $cli_out" >&2; exit 1; }
+  ' -- "$v114_ibus_dir" "$ROOT_DIR" 2>&1)" || { rm -rf "$v114_ibus_dir"; fail "v1.1.4 IBus smoke failed: $v114_ibus_out"; }
+  rm -rf "$v114_ibus_dir"
+fi
+
 echo "SMOKE OK"

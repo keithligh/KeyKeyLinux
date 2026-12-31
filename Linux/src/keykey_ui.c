@@ -51,6 +51,8 @@ typedef struct {
     int x, y, w, h;
 } Rect;
 
+#define KK_CAND_ANN_MAX 160
+
 struct KkUiHost {
     KkLinuxSession *sess;
     KkUiCallbacks cb;
@@ -95,7 +97,7 @@ struct KkUiHost {
     int cat_count;
     char cand_header[256];
     char (*cand_text)[160];
-    char (*cand_ann)[96];
+    char (*cand_ann)[KK_CAND_ANN_MAX];
     char *cand_keys;
     int cand_count;
     int cand_cap;
@@ -1615,7 +1617,7 @@ static void layout_candidates(KkUiHost *ui, int *out_w, int *out_h) {
     if (horizontal) {
         int x = pad;
         for (int i = 0; i < ui->cand_count; i++) {
-            char key[16], ann[96];
+            char key[16], ann[KK_CAND_ANN_MAX];
             candidate_key_label(ui, i, key, sizeof(key));
             format_candidate_annotation(ui->cand_ann ? ui->cand_ann[i] : "", 1, ann, sizeof(ann));
             int kw = 0, kh = 0, cw = 0, ch = 0, aw = 0, ah = 0;
@@ -1638,7 +1640,7 @@ static void layout_candidates(KkUiHost *ui, int *out_w, int *out_h) {
     } else {
         int max_w = header_w > 140 ? header_w : 140;
         for (int i = 0; i < ui->cand_count; i++) {
-            char key[16], ann[96];
+            char key[16], ann[KK_CAND_ANN_MAX];
             candidate_key_label(ui, i, key, sizeof(key));
             format_candidate_annotation(ui->cand_ann ? ui->cand_ann[i] : "", 0, ann, sizeof(ann));
             int kw = 0, kh = 0, cw = 0, ch = 0, aw = 0, ah = 0;
@@ -1699,7 +1701,7 @@ static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
             set_rgba(cr, ui->cand_locked ? pal.hi : pal.live);
             cairo_fill(cr);
         }
-        char key[16], ann[96];
+        char key[16], ann[KK_CAND_ANN_MAX];
         candidate_key_label(ui, i, key, sizeof(key));
         format_candidate_annotation(ui->cand_ann ? ui->cand_ann[i] : "", horizontal, ann, sizeof(ann));
         int kw = 0, kh = 0, cw = 0, ch = 0;
@@ -1765,7 +1767,7 @@ static int ensure_candidate_cap(KkUiHost *ui, int need) {
     int next = ui->cand_cap ? ui->cand_cap * 2 : 16;
     while (next < need) next *= 2;
     char (*text)[160] = (char (*)[160])realloc(ui->cand_text, (size_t)next * sizeof(*text));
-    char (*ann)[96] = (char (*)[96])realloc(ui->cand_ann, (size_t)next * sizeof(*ann));
+    char (*ann)[KK_CAND_ANN_MAX] = (char (*)[KK_CAND_ANN_MAX])realloc(ui->cand_ann, (size_t)next * sizeof(*ann));
     Rect *rects = (Rect *)realloc(ui->cand_rects, (size_t)next * sizeof(Rect));
     if (!text || !ann || !rects) {
         if (text) ui->cand_text = text;
