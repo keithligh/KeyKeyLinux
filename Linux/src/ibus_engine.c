@@ -61,8 +61,15 @@ static int g_wake_pipe[2] = {-1, -1};
 static pthread_t g_press_thread;
 static int g_press_thread_started = 0;
 static pthread_mutex_t g_engine_lock = PTHREAD_MUTEX_INITIALIZER;
+/* Leaf lock strictly below g_engine_lock: guards ONLY {g_watch_win, g_watch_top, g_watch_poll_active}.
+ * Never held across X11 IPC, GTK/IBus calls, or Rust FFI. */
+static pthread_mutex_t g_watch_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_watch_cond = PTHREAD_COND_INITIALIZER;
+static int g_watch_poll_active = 0;
 static void debug_focus_line(const char *line);
 static void sync_engine_properties(KeyKeyEngine *engine, int force_register);
+static void update_watch_poll_state(KeyKeyEngine *engine);
+static void clear_watch_target(void);
 
 static void apply_snapshot(KeyKeyEngine *engine, KkSnapshot *snap) {
     IBusEngine *ibus = IBUS_ENGINE(engine);
@@ -128,6 +135,7 @@ static void apply_snapshot(KeyKeyEngine *engine, KkSnapshot *snap) {
                         ibus->cursor_area.width, ibus->cursor_area.height);
         kk_ui_apply_snapshot(engine->ui, snap);
     }
+    update_watch_poll_state(engine);
 }
 
 static void ui_cycle(void *user) {
@@ -632,96 +640,34 @@ static gboolean on_press_wake(gint fd, GIOCondition condition, gpointer data) {
     return TRUE;
 }
 
-static Window thread_toplevel(Display *dpy, Window win) {
-    Window root = 0, parent = 0, *children = NULL;
-    unsigned n = 0;
-    Window top = win;
-    if (!dpy || !win) {
-        return 0;
-    }
-    while (XQueryTree(dpy, top, &root, &parent, &children, &n)) {
-        if (children) {
-            XFree(children);
-            children = NULL;
-        }
-        if (!parent || parent == root) {
-            break;
-        }
-        top = parent;
-    }
-    return top;
-}
-
-static int window_pid_on(Display *dpy, Window win) {
-    Atom atom;
-    Atom type = None;
-    int format = 0;
-    unsigned long nitems = 0, after = 0;
-    unsigned char *prop = NULL;
-    Window top;
-    int pid = 0;
-    if (!dpy || !win) {
-        return 0;
-    }
-    atom = XInternAtom(dpy, "_NET_WM_PID", True);
-    if (atom == None) {
-        return 0;
-    }
-    top = win;
-    while (top) {
-        if (XGetWindowProperty(dpy, top, atom, 0, 1, False, XA_CARDINAL,
-                               &type, &format, &nitems, &after, &prop) == Success && prop) {
-            if (format == 32 && nitems >= 1) {
-                pid = (int)(*(unsigned long *)prop);
-            }
-            XFree(prop);
-            prop = NULL;
-            if (pid) {
-                return pid;
-            }
-        }
-        {
-            Window root = 0, parent = 0, *children = NULL;
-            unsigned n = 0;
-            if (!XQueryTree(dpy, top, &root, &parent, &children, &n)) {
-                break;
-            }
-            if (children) {
-                XFree(children);
-            }
-            if (!parent || parent == root) {
-                break;
-            }
-            top = parent;
-        }
-    }
-    return 0;
-}
-
-static int thread_pointer_outside_client(Display *dpy) {
+static int thread_pointer_outside_client(Display *dpy, Window watch_win, Window watch_top, int *buttons_out) {
     Window root = 0, child = 0;
     int rx = 0, ry = 0, wx = 0, wy = 0;
     unsigned mask = 0;
     int client_pid;
     int pointer_pid;
-    if (!dpy || (!g_watch_top && !g_watch_win)) {
+    if (buttons_out) *buttons_out = 0;
+    if (!dpy || (!watch_top && !watch_win)) {
         return 0;
     }
     if (!XQueryPointer(dpy, DefaultRootWindow(dpy), &root, &child, &rx, &ry, &wx, &wy, &mask)) {
         return 0;
     }
+    if (buttons_out) {
+        *buttons_out = (mask & (Button1Mask | Button2Mask | Button3Mask)) != 0;
+    }
     if (!child) {
         return 1;
     }
     {
-        Window top = thread_toplevel(dpy, child);
-        if (child == g_watch_win || child == g_watch_top ||
-            (top && (top == g_watch_top || top == g_watch_win))) {
+        Window top = x_toplevel_window(dpy, child);
+        if (child == watch_win || child == watch_top ||
+            (top && (top == watch_top || top == watch_win))) {
             return 0;
         }
     }
-    client_pid = window_pid_on(dpy, g_watch_win ? g_watch_win : g_watch_top);
-    pointer_pid = window_pid_on(dpy, child);
+    client_pid = x_window_pid(dpy, watch_win ? watch_win : watch_top);
+    pointer_pid = x_window_pid(dpy, child);
     if (pointer_pid && client_pid && pointer_pid == client_pid) {
         return 0;
     }
@@ -740,6 +686,11 @@ static void wake_main_loop(void) {
     }
 }
 
+static int keysym_in_keymap(Display *dpy, const char keys[32], KeySym sym) {
+    KeyCode code = XKeysymToKeycode(dpy, sym);
+    return code && ((keys[code / 8] & (1 << (code % 8))) != 0);
+}
+
 static void *press_poll_thread(void *arg) {
     Display *dpy;
     int last_outside = -1;
@@ -752,41 +703,50 @@ static void *press_poll_thread(void *arg) {
     }
     XSetErrorHandler(x_ignore_error);
     while (1) {
+        Window watch_win = 0;
+        Window watch_top = 0;
+        pthread_mutex_lock(&g_watch_lock);
+        while (!g_watch_poll_active || (!g_watch_win && !g_watch_top)) {
+            last_outside = -1;
+            last_mod = -1;
+            last_buttons = -1;
+            pthread_cond_wait(&g_watch_cond, &g_watch_lock);
+        }
+        watch_win = g_watch_win;
+        watch_top = g_watch_top;
+        pthread_mutex_unlock(&g_watch_lock);
+
         Window focus = None;
         int revert = 0;
         int outside;
         int mod;
         int buttons = 0;
-        Window root = 0, child = 0;
-        int rx = 0, ry = 0, wx = 0, wy = 0;
-        unsigned mask = 0;
+        char keys[32];
         XGetInputFocus(dpy, &focus, &revert);
-        outside = thread_pointer_outside_client(dpy);
-        mod = (x_key_down(dpy, XK_Alt_L) || x_key_down(dpy, XK_Alt_R) ||
-               x_key_down(dpy, XK_Super_L) || x_key_down(dpy, XK_Super_R) ||
-               x_key_down(dpy, XK_Tab)) ? 1 : 0;
-        if (XQueryPointer(dpy, DefaultRootWindow(dpy), &root, &child, &rx, &ry, &wx, &wy, &mask)) {
-            buttons = (mask & (Button1Mask | Button2Mask | Button3Mask)) != 0;
-        }
+        outside = thread_pointer_outside_client(dpy, watch_win, watch_top, &buttons);
+        XQueryKeymap(dpy, keys);
+        mod = (keysym_in_keymap(dpy, keys, XK_Alt_L) || keysym_in_keymap(dpy, keys, XK_Alt_R) ||
+               keysym_in_keymap(dpy, keys, XK_Super_L) || keysym_in_keymap(dpy, keys, XK_Super_R) ||
+               keysym_in_keymap(dpy, keys, XK_Tab)) ? 1 : 0;
         {
-            int focus_on_client = (focus == g_watch_win || focus == g_watch_top);
+            int focus_on_client = (focus == watch_win || focus == watch_top);
             if (!focus_on_client && focus != None && focus != PointerRoot) {
-                Window top = thread_toplevel(dpy, focus);
-                focus_on_client = top && (top == g_watch_top || top == g_watch_win);
+                Window top = x_toplevel_window(dpy, focus);
+                focus_on_client = top && (top == watch_top || top == watch_win);
             }
-        if (focus_on_client &&
-            (outside != last_outside || mod != last_mod || buttons != last_buttons)) {
-            last_outside = outside;
-            last_mod = mod;
-            last_buttons = buttons;
-            wake_main_loop();
-        } else if (!focus_on_client) {
-            last_outside = -1;
-            last_mod = -1;
-            last_buttons = -1;
+            if (focus_on_client &&
+                (outside != last_outside || mod != last_mod || buttons != last_buttons)) {
+                last_outside = outside;
+                last_mod = mod;
+                last_buttons = buttons;
+                wake_main_loop();
+            } else if (!focus_on_client) {
+                last_outside = -1;
+                last_mod = -1;
+                last_buttons = -1;
+            }
         }
-        }
-        usleep(1000);
+        usleep(10000);
     }
     return NULL;
 }
@@ -813,6 +773,54 @@ static void start_press_poll_thread(void) {
         pthread_detach(g_press_thread);
         g_press_thread_started = 1;
         debug_focus_line("press-thread started");
+    }
+}
+
+static void update_watch_poll_state(KeyKeyEngine *engine) {
+    if (g_active && engine && engine != g_active) {
+        return;
+    }
+    KeyKeyEngine *active = g_active;
+    int composing = (active && active->ready &&
+                     !active->secure && !active->preedit_hold &&
+                     active->sess.session && kk_session_is_composing(active->sess.session)) ? 1 : 0;
+    int need_start = 0;
+    pthread_mutex_lock(&g_watch_lock);
+    int want = (composing && (g_watch_win || g_watch_top)) ? 1 : 0;
+    int was = g_watch_poll_active;
+    g_watch_poll_active = want;
+    if (want && !g_press_thread_started && g_watch_dpy) {
+        need_start = 1;
+    }
+    if (want && !was) {
+        pthread_cond_signal(&g_watch_cond);
+    }
+    pthread_mutex_unlock(&g_watch_lock);
+    if (need_start) {
+        start_press_poll_thread();
+        pthread_mutex_lock(&g_watch_lock);
+        if (g_watch_poll_active) {
+            pthread_cond_signal(&g_watch_cond);
+        }
+        pthread_mutex_unlock(&g_watch_lock);
+    }
+}
+
+static void clear_watch_target(void) {
+    Window old_win = 0;
+    Window old_top = 0;
+    pthread_mutex_lock(&g_watch_lock);
+    old_win = g_watch_win;
+    old_top = g_watch_top;
+    g_watch_win = 0;
+    g_watch_top = 0;
+    g_watch_poll_active = 0;
+    pthread_mutex_unlock(&g_watch_lock);
+    g_watch_engine = NULL;
+    if (g_watch_dpy) {
+        if (old_win) XSelectInput(g_watch_dpy, old_win, 0);
+        if (old_top && old_top != old_win) XSelectInput(g_watch_dpy, old_top, 0);
+        XFlush(g_watch_dpy);
     }
 }
 
@@ -909,59 +917,78 @@ static void watch_focused_client_window(KeyKeyEngine *engine) {
         XSetErrorHandler(x_ignore_error);
         g_unix_fd_add(ConnectionNumber(g_watch_dpy), G_IO_IN, on_watch_x_event, NULL);
         setup_raw_input_watch();
-        start_press_poll_thread();
     }
     Window focus = None;
     int revert = 0;
     XGetInputFocus(g_watch_dpy, &focus, &revert);
-    if (g_watch_win && g_watch_win != focus) {
+    Window next_win = (focus != None && focus != PointerRoot) ? focus : 0;
+    Window next_top = next_win ? x_toplevel_window(g_watch_dpy, next_win) : 0;
+    if (g_watch_win && g_watch_win != next_win) {
         XSelectInput(g_watch_dpy, g_watch_win, 0);
     }
-    if (g_watch_top && g_watch_top != g_watch_win && g_watch_top != focus) {
+    if (g_watch_top && g_watch_top != g_watch_win && g_watch_top != next_win && g_watch_top != next_top) {
         XSelectInput(g_watch_dpy, g_watch_top, 0);
     }
     g_watch_engine = engine;
-    g_watch_win = (focus != None && focus != PointerRoot) ? focus : 0;
-    g_watch_top = 0;
-    if (g_watch_win) {
-        Window root = 0, parent = 0, *children = NULL;
-        unsigned n = 0;
-        Window top = g_watch_win;
-        while (XQueryTree(g_watch_dpy, top, &root, &parent, &children, &n)) {
-            if (children) {
-                XFree(children);
-                children = NULL;
-            }
-            if (!parent || parent == root) {
-                break;
-            }
-            top = parent;
-        }
-        g_watch_top = top;
-        XSelectInput(g_watch_dpy, g_watch_win, FocusChangeMask);
-        if (g_watch_top && g_watch_top != g_watch_win) {
-            XSelectInput(g_watch_dpy, g_watch_top, FocusChangeMask);
+    pthread_mutex_lock(&g_watch_lock);
+    g_watch_win = next_win;
+    g_watch_top = next_top;
+    pthread_mutex_unlock(&g_watch_lock);
+    if (next_win) {
+        XSelectInput(g_watch_dpy, next_win, FocusChangeMask);
+        if (next_top && next_top != next_win) {
+            XSelectInput(g_watch_dpy, next_top, FocusChangeMask);
         }
         XFlush(g_watch_dpy);
     }
+    update_watch_poll_state(engine);
 }
 static void ui_prefs(void *user) {
     (void)user;
-    g_spawn_command_line_async("keykey-preferences", NULL);
+    gchar *argv[] = {"keykey-preferences", NULL};
+    (void)g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL);
 }
 static void ui_pad(void *user) {
     (void)user;
-    g_spawn_command_line_async("keykey-pad", NULL);
+    gchar *argv[] = {"keykey-pad", NULL};
+    (void)g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL);
 }
 
 static const char *engine_t(const KkAppearance *app, const char *hk, const char *cn, const char *en) {
     const char *lang = (app && app->ui_language[0]) ? app->ui_language : "zh-HK";
-    if (!strncasecmp(lang, "en", 2)) return en;
-    if (strstr(lang, "CN") || strstr(lang, "cn") || strstr(lang, "Hans") ||
-        strstr(lang, "SG") || strstr(lang, "sg")) {
-        return cn;
+    return kk_linux_pick_ui_lang(lang, hk, cn, en);
+}
+
+static void register_unready_properties(KeyKeyEngine *engine) {
+    if (!engine || engine->ready) return;
+    char lang[16];
+    kk_linux_boot_ui_language(NULL, lang, sizeof(lang));
+    const char *detail = engine->sess.runtime_error[0]
+        ? engine->sess.runtime_error
+        : kk_linux_pick_ui_lang(lang, "詞庫或執行環境載入失敗", "词库或运行环境加载失败", "Lexicon or runtime initialization failed");
+    char label[640];
+    snprintf(label, sizeof(label), "%s%s",
+             kk_linux_pick_ui_lang(lang, "KeyKey 無法啟動：", "KeyKey 无法启动：", "KeyKey failed to start: "),
+             detail);
+    if (engine->prop_list) {
+        g_object_unref(engine->prop_list);
+        engine->prop_list = NULL;
     }
-    return hk;
+    IBusPropList *props = ibus_prop_list_new();
+    g_object_ref_sink(props);
+    IBusProperty *err_prop = ibus_property_new(
+        "KeyKey.Error.Init", PROP_TYPE_NORMAL,
+        ibus_text_new_from_string(label),
+        NULL, ibus_text_new_from_string(detail),
+        FALSE, TRUE, PROP_STATE_UNCHECKED, NULL);
+    ibus_property_set_symbol(err_prop, ibus_text_new_from_string("!"));
+    ibus_prop_list_append(props, err_prop);
+    ibus_prop_list_append(props, ibus_property_new(
+        "KeyKey.Action.Preferences", PROP_TYPE_NORMAL,
+        ibus_text_new_from_string(kk_linux_pick_ui_lang(lang, "偏好設定...", "偏好设置...", "Preferences...")),
+        NULL, NULL, TRUE, TRUE, PROP_STATE_UNCHECKED, NULL));
+    engine->prop_list = props;
+    ibus_engine_register_properties(IBUS_ENGINE(engine), engine->prop_list);
 }
 
 static char *alloc_custom_im_signature(const KkImInfo *ims, int im_n) {
@@ -1419,26 +1446,29 @@ static void scrub_secure_session(KeyKeyEngine *engine, IBusEngine *ibus) {
         kk_ui_hide_transient(engine->ui);
         kk_ui_set_focused(engine->ui, 0);
     }
+    update_watch_poll_state(engine);
 }
 
 static void keykey_engine_enable(IBusEngine *ibus) {
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
-    if (engine->ready) {
-        pthread_mutex_lock(&g_engine_lock);
-        engine->secure = ibus_purpose_is_secure(ibus);
-        kk_linux_check_config_reload(&engine->sess, 0);
-        ensure_ui(engine);
-        if (engine->ui) {
-            engine->sess.caps_lock_on = kk_ui_hw_caps_lock_on();
-            kk_ui_refresh_appearance(engine->ui);
-            kk_ui_set_im_active(engine->ui, 1);
-        }
-        if (engine->secure) {
-            scrub_secure_session(engine, ibus);
-        }
-        sync_engine_properties(engine, 1);
-        pthread_mutex_unlock(&g_engine_lock);
+    if (!engine->ready) {
+        register_unready_properties(engine);
+        return;
     }
+    pthread_mutex_lock(&g_engine_lock);
+    engine->secure = ibus_purpose_is_secure(ibus);
+    kk_linux_check_config_reload(&engine->sess, 0);
+    ensure_ui(engine);
+    if (engine->ui) {
+        engine->sess.caps_lock_on = kk_ui_hw_caps_lock_on();
+        kk_ui_refresh_appearance(engine->ui);
+        kk_ui_set_im_active(engine->ui, 1);
+    }
+    if (engine->secure) {
+        scrub_secure_session(engine, ibus);
+    }
+    sync_engine_properties(engine, 1);
+    pthread_mutex_unlock(&g_engine_lock);
 }
 
 static void keykey_engine_disable(IBusEngine *ibus) {
@@ -1471,12 +1501,25 @@ static void keykey_engine_disable(IBusEngine *ibus) {
             kk_ui_hide_reading_cover(engine->ui);
             kk_ui_set_im_active(engine->ui, 0);
         }
+        if (g_active == engine) {
+            g_active = NULL;
+        }
+        if (g_watch_engine == engine) {
+            clear_watch_target();
+        } else {
+            update_watch_poll_state(engine);
+        }
         pthread_mutex_unlock(&g_engine_lock);
     }
 }
 
 static void keykey_engine_focus_in(IBusEngine *ibus) {
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
+    if (!engine->ready) {
+        register_unready_properties(engine);
+        IBUS_ENGINE_CLASS(keykey_engine_parent_class)->focus_in(ibus);
+        return;
+    }
     if (engine->ready) {
         pthread_mutex_lock(&g_engine_lock);
         engine->secure = ibus_purpose_is_secure(ibus);
@@ -1595,6 +1638,11 @@ static void keykey_engine_focus_out(IBusEngine *ibus) {
         if (g_active == engine) {
             g_active = NULL;
         }
+        if (g_watch_engine == engine) {
+            clear_watch_target();
+        } else {
+            update_watch_poll_state(engine);
+        }
         pthread_mutex_unlock(&g_engine_lock);
     }
     IBUS_ENGINE_CLASS(keykey_engine_parent_class)->focus_out(ibus);
@@ -1625,6 +1673,7 @@ static void keykey_engine_reset(IBusEngine *ibus) {
         if (engine->ui) {
             kk_ui_hide_transient(engine->ui);
         }
+        update_watch_poll_state(engine);
         pthread_mutex_unlock(&g_engine_lock);
     }
 }
@@ -1697,11 +1746,16 @@ static void keykey_engine_init(KeyKeyEngine *engine) {
     engine->prop_primary_im[0] = 0;
     engine->prop_custom_sig = NULL;
     engine->reload_deferred = 0;
+    if (!engine->ready) {
+        g_printerr("KeyKey IBus engine failed to initialize: %s\n",
+                   engine->sess.runtime_error[0] ? engine->sess.runtime_error : "unknown error");
+        return;
+    }
     if (engine->ready) {
         char path[4200];
         snprintf(path, sizeof(path), "%s/.keykey_reload_gen", engine->sess.user_dir);
         GFile *file = g_file_new_for_path(path);
-        engine->reload_monitor = g_file_monitor_file(file, G_FILE_MONITOR_NONE, NULL, NULL);
+        engine->reload_monitor = g_file_monitor_file(file, G_FILE_MONITOR_WATCH_MOVES, NULL, NULL);
         g_object_unref(file);
         if (engine->reload_monitor) {
             g_signal_connect(engine->reload_monitor, "changed", G_CALLBACK(on_reload_marker), engine);
@@ -1711,6 +1765,12 @@ static void keykey_engine_init(KeyKeyEngine *engine) {
 
 static void keykey_engine_finalize(GObject *object) {
     KeyKeyEngine *engine = (KeyKeyEngine *)object;
+    if (g_active == engine) {
+        g_active = NULL;
+    }
+    if (g_watch_engine == engine) {
+        clear_watch_target();
+    }
     if (engine->prop_list) {
         g_object_unref(engine->prop_list);
         engine->prop_list = NULL;
@@ -1763,7 +1823,13 @@ static void keykey_engine_set_content_type(IBusEngine *ibus, guint purpose, guin
 
 static void keykey_engine_property_activate(IBusEngine *ibus, const gchar *prop_name, guint prop_state) {
     KeyKeyEngine *engine = (KeyKeyEngine *)ibus;
-    if (!engine || !engine->ready || !prop_name || !prop_name[0]) {
+    if (!engine || !prop_name || !prop_name[0]) {
+        return;
+    }
+    if (!engine->ready) {
+        if (!strcmp(prop_name, "KeyKey.Action.Preferences")) {
+            ui_prefs(engine);
+        }
         return;
     }
     if (strncmp(prop_name, "KeyKey.IM.", 10) == 0) {
@@ -1846,8 +1912,14 @@ static void keykey_engine_property_activate(IBusEngine *ibus, const gchar *prop_
         int show = (prop_state == PROP_STATE_CHECKED) ? 1 : 0;
         KkPlist *plist = kk_linux_plist_open(&engine->sess, NULL);
         kk_linux_plist_set_bool(plist, "ShouldShowFloatingBar", show);
-        kk_linux_plist_write(plist);
+        int wrote = kk_linux_plist_write(plist);
         kk_linux_plist_close(plist);
+        if (!wrote) {
+            g_warning("KeyKey IBus: failed to persist ShouldShowFloatingBar in %s/com.keykeywin.KeyKey.plist",
+                      engine->sess.user_dir);
+            sync_engine_properties(engine, 0);
+            return;
+        }
         kk_linux_reload(&engine->sess);
         kk_linux_signal_config_reload(engine->sess.user_dir);
         ensure_ui(engine);

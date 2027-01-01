@@ -59,9 +59,17 @@ int main(int argc, char **argv) {
             fprintf(stderr, "cannot open %s\n", assoc_path);
             return 1;
         }
-        fseek(f, 0, SEEK_END);
+        if (fseek(f, 0, SEEK_END) != 0) {
+            fclose(f);
+            fprintf(stderr, "cannot read %s\n", assoc_path);
+            return 1;
+        }
         long n = ftell(f);
-        fseek(f, 0, SEEK_SET);
+        if (n < 0 || fseek(f, 0, SEEK_SET) != 0) {
+            fclose(f);
+            fprintf(stderr, "cannot read %s\n", assoc_path);
+            return 1;
+        }
         unsigned char *buf = (unsigned char *)malloc(n > 0 ? (size_t)n : 1);
         size_t got = (buf && n > 0) ? fread(buf, 1, (size_t)n, f) : 0;
         fclose(f);
@@ -85,9 +93,17 @@ int main(int argc, char **argv) {
             fprintf(stderr, "cannot open %s\n", english_path);
             return 1;
         }
-        fseek(f, 0, SEEK_END);
+        if (fseek(f, 0, SEEK_END) != 0) {
+            fclose(f);
+            fprintf(stderr, "cannot read %s\n", english_path);
+            return 1;
+        }
         long n = ftell(f);
-        fseek(f, 0, SEEK_SET);
+        if (n < 0 || fseek(f, 0, SEEK_SET) != 0) {
+            fclose(f);
+            fprintf(stderr, "cannot read %s\n", english_path);
+            return 1;
+        }
         unsigned char *buf = (unsigned char *)malloc(n > 0 ? (size_t)n : 1);
         size_t got = (buf && n > 0) ? fread(buf, 1, (size_t)n, f) : 0;
         fclose(f);
@@ -963,8 +979,14 @@ int main(int argc, char **argv) {
             return 1;
         }
         {
-            kk_linux_seed_generic_plist(&sess, "Generic-NewYale-cin", 1);
-            kk_linux_seed_generic_plist(&sess, "Generic-simplex5-hk-cin", 1);
+            if (!kk_linux_seed_generic_plist(&sess, "Generic-NewYale-cin", 1) ||
+                !kk_linux_seed_generic_plist(&sess, "Generic-simplex5-hk-cin", 1) ||
+                kk_linux_seed_generic_plist(NULL, "Generic-NewYale-cin", 1) != 0) {
+                fprintf(stderr, "parity-selftest: kk_linux_seed_generic_plist return contract failed\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
             KkPlist *ny = kk_linux_plist_open(&sess, "Generic-NewYale-cin");
             KkPlist *sx = kk_linux_plist_open(&sess, "Generic-simplex5-hk-cin");
             int ny_max = kk_linux_plist_get_int(ny, "MaximumRadicalLength", 0);
@@ -2477,6 +2499,343 @@ int main(int argc, char **argv) {
                 kk_snapshot_free(&snap);
                 kk_linux_session_close(&sess);
                 return 1;
+            }
+        }
+        /* Philosophy alignment regressions (P0-1, P0-3, P0-4, P1-2, P1-3, P1-4). */
+        {
+            /* 1. Missing data_dir populates non-empty runtime_error (P0-3). */
+            KkLinuxSession bad_sess;
+            if (kk_linux_session_open(&bad_sess, "/tmp/keykey-nonexistent-data-dir-999999", sess.user_dir) == 0 ||
+                !bad_sess.runtime_error[0]) {
+                fprintf(stderr, "parity-selftest: missing data_dir did not fail with non-empty runtime_error\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+
+            /* 2. UI language SSOT & single-line plist boot loader (P1-2, P1-3). */
+            char lang_norm[16];
+            kk_linux_normalize_ui_lang("en_US:zh_HK", lang_norm, sizeof(lang_norm));
+            if (strcmp(lang_norm, "en") != 0) {
+                fprintf(stderr, "parity-selftest: normalize_ui_lang(en_US:zh_HK) got '%s'\n", lang_norm);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            if (strcmp(kk_linux_pick_ui_lang("zh-SG", "hk", "cn", "en"), "cn") != 0) {
+                fprintf(stderr, "parity-selftest: pick_ui_lang(zh-SG) did not select zh-CN\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            char boot_dir[] = "/tmp/keykey-bootlang-XXXXXX";
+            if (!mkdtemp(boot_dir)) {
+                fprintf(stderr, "parity-selftest: mkdtemp boot_dir failed\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            char boot_plist[256];
+            snprintf(boot_plist, sizeof(boot_plist), "%s/com.keykeywin.KeyKey.plist", boot_dir);
+            const char *single_line_en =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>"
+                "<key>UiLanguage</key><string>en</string></dict></plist>\n";
+            const char *single_line_sg =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>"
+                "<key>UiLanguage</key><string>zh-SG</string></dict></plist>\n";
+            char boot_en[16] = {0}, boot_sg[16] = {0};
+            kk_linux_write_atomic(boot_plist, single_line_en, strlen(single_line_en), 1);
+            kk_linux_boot_ui_language(boot_dir, boot_en, sizeof(boot_en));
+            kk_linux_write_atomic(boot_plist, single_line_sg, strlen(single_line_sg), 1);
+            kk_linux_boot_ui_language(boot_dir, boot_sg, sizeof(boot_sg));
+            unlink(boot_plist);
+            rmdir(boot_dir);
+            if (strcmp(boot_en, "en") != 0 || strcmp(boot_sg, "zh-CN") != 0) {
+                fprintf(stderr, "parity-selftest: boot_ui_language single-line plist failed (en='%s' sg='%s')\n",
+                        boot_en, boot_sg);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+
+            /* 3. Unified IM display names: runtime vs prefs & live re-localization (P1-3). */
+            char im_rt[128] = "鬆馳耶魯", im_pr[128] = "鬆馳耶魯";
+            kk_linux_localize_im_name("Generic-Relaxhk-cin", im_rt, "en", im_rt, sizeof(im_rt));
+            kk_linux_prefs_im_name(&sess, "Generic-Relaxhk-cin", im_pr, "en", im_pr, sizeof(im_pr));
+            if (strcmp(im_rt, "RelaxHK") != 0 || strcmp(im_pr, "RelaxHK Cantonese (鬆馳耶魯)") != 0) {
+                fprintf(stderr, "parity-selftest: IM name SSOT mismatch (rt='%s' pr='%s')\n", im_rt, im_pr);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+
+            /* 4. Per-user_dir shared mode isolation (P1-4). */
+            char dir_a[] = "/tmp/keykey-isoA-XXXXXX";
+            char dir_b[] = "/tmp/keykey-isoB-XXXXXX";
+            if (!mkdtemp(dir_a) || !mkdtemp(dir_b)) {
+                fprintf(stderr, "parity-selftest: mkdtemp isolation dirs failed\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            int iso_ok = 0;
+            KkLinuxSession sa1, sb1, sa2;
+            if (kk_linux_session_open(&sa1, data_dir, dir_a) == 0) {
+                sa1.alphanumeric = 1;
+                sa1.full_width = 1;
+                kk_linux_share_input_mode(&sa1);
+                if (kk_linux_session_open(&sb1, data_dir, dir_b) == 0) {
+                    int b_clean = (sb1.alphanumeric == 0 && sb1.full_width == 0);
+                    kk_linux_session_close(&sb1);
+                    if (kk_linux_session_open(&sa2, data_dir, dir_a) == 0) {
+                        int a_shared = (sa2.alphanumeric == 1 && sa2.full_width == 1);
+                        kk_linux_session_close(&sa2);
+                        iso_ok = b_clean && a_shared;
+                    }
+                }
+                kk_linux_session_close(&sa1);
+            }
+            rmdir(dir_a);
+            rmdir(dir_b);
+            if (!iso_ok) {
+                fprintf(stderr, "parity-selftest: per-user_dir shared mode isolation failed\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+
+            /* 5. CUSTOM_EN_MAX_CANDS == 36 & custom_assoc physical line numbers after blank lines (P1-2). */
+            char en36[2048];
+            size_t epos = (size_t)snprintf(en36, sizeof(en36), "test\t");
+            for (int i = 1; i <= 36; i++) {
+                epos += (size_t)snprintf(en36 + epos, sizeof(en36) - epos, "%s詞%d", i > 1 ? "," : "", i);
+            }
+            en36[epos++] = '\n';
+            en36[epos] = '\0';
+            char *en36_norm = NULL;
+            int w36 = 0, c36 = 0;
+            char p_err[256] = {0};
+            if (kk_linux_parse_custom_english((const unsigned char *)en36, epos, &en36_norm, &w36, &c36, p_err, sizeof(p_err)) != 0 ||
+                w36 != 1 || c36 != 36) {
+                fprintf(stderr, "parity-selftest: custom_english 36-candidate parity failed (w=%d c=%d err=%s)\n", w36, c36, p_err);
+                free(en36_norm);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            free(en36_norm);
+
+            const char *blank_assoc = "\n\n唔\t,,,\n";
+            p_err[0] = '\0';
+            if (kk_linux_parse_custom_assoc((const unsigned char *)blank_assoc, strlen(blank_assoc),
+                                            NULL, NULL, NULL, p_err, sizeof(p_err)) == 0 ||
+                !strstr(p_err, "Line 3 ")) {
+                fprintf(stderr, "parity-selftest: custom_assoc blank-line numbering failed: '%s'\n", p_err);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+
+            /* 6. Phrase import/export boolean return + real phrase count (P0-1). */
+            if (kk_linux_phrase_import(&sess, "/tmp/keykey-nonexistent-phrases-999999.txt") != 0 ||
+                kk_linux_phrase_export(&sess, sess.user_dir) != 0) {
+                fprintf(stderr, "parity-selftest: phrase import/export did not return 0 on invalid path\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            char ph_exp[4200];
+            snprintf(ph_exp, sizeof(ph_exp), "%s/export-check.txt", sess.user_dir);
+            if (!kk_linux_phrase_add(&sess, "香港加油", "newyale:heung,gong,ga,yau") ||
+                !kk_linux_phrase_export(&sess, ph_exp) ||
+                kk_linux_phrase_count(&sess) < 1) {
+                fprintf(stderr, "parity-selftest: phrase add/export/count check failed\n");
+                unlink(ph_exp);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            unlink(ph_exp);
+
+            /* 7. Explicit KEYKEY_DATA_DIR fail-fast (no silent fallback) & dynamic full-width conversion (P0-3, P0-4). */
+            {
+                const char *prev_dd = getenv("KEYKEY_DATA_DIR");
+                char saved_dd[4096] = {0};
+                if (prev_dd) snprintf(saved_dd, sizeof(saved_dd), "%s", prev_dd);
+                setenv("KEYKEY_DATA_DIR", "/tmp/keykey-explicit-missing-data-dir-999999", 1);
+                char resolved_dd[4096] = {0};
+                int dd_rc = kk_resolve_data_dir(resolved_dd, sizeof(resolved_dd));
+                if (prev_dd) setenv("KEYKEY_DATA_DIR", saved_dd, 1);
+                else unsetenv("KEYKEY_DATA_DIR");
+                if (dd_rc == 0) {
+                    fprintf(stderr, "parity-selftest: kk_resolve_data_dir silently fell back to '%s' despite invalid KEYKEY_DATA_DIR\n",
+                            resolved_dd);
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+            }
+            {
+                /* Direct boundary tests of kk_linux_alloc_fullwidth_ascii: n=1, mixed UTF-8, and n=1500 (>4096B). */
+                char *fw1 = kk_linux_alloc_fullwidth_ascii("a");
+                char *fwm = kk_linux_alloc_fullwidth_ascii("a中 ");
+                char src1500[1501];
+                memset(src1500, 'x', 1499);
+                src1500[1499] = ' ';
+                src1500[1500] = '\0';
+                char *fw1500 = kk_linux_alloc_fullwidth_ascii(src1500);
+                size_t len1 = fw1 ? strlen(fw1) : 0;
+                size_t len1500 = fw1500 ? strlen(fw1500) : 0;
+                int direct_ok = fw1 && strcmp(fw1, "ａ") == 0 &&
+                                fwm && strcmp(fwm, "ａ中　") == 0 &&
+                                fw1500 && len1500 == 1500 * 3 &&
+                                memcmp(fw1500, "\xEF\xBD\x98", 3) == 0 &&
+                                memcmp(fw1500 + 1499 * 3, "\xE3\x80\x80", 3) == 0;
+                if (!direct_ok) {
+                    fprintf(stderr, "parity-selftest: kk_linux_alloc_fullwidth_ascii failed (len1=%zu got1='%s' len1500=%zu expected=4500)\n",
+                            len1, fw1 ? fw1 : "(null)", len1500);
+                    free(fw1);
+                    free(fwm);
+                    free(fw1500);
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+                free(fw1);
+                free(fwm);
+                free(fw1500);
+            }
+            {
+                /* End-to-end built-in BlendedMixed full-width ASCII token commit via handle_key_ex_inner. */
+                char fw_dir[] = "/tmp/keykey-fwbm-XXXXXX";
+                if (!mkdtemp(fw_dir)) {
+                    fprintf(stderr, "parity-selftest: mkdtemp fw_dir failed\n");
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+                KkLinuxSession sfw;
+                int fw_ok = 0;
+                char got_fw[128] = {0};
+                if (kk_linux_session_open(&sfw, data_dir, fw_dir) == 0) {
+                    kk_linux_set_primary_im(&sfw, "BlendedMixed");
+                    kk_session_clear(sfw.session);
+                    kk_session_activate(sfw.session, sfw.runtime);
+                    sfw.alphanumeric = 0;
+                    sfw.full_width = 1;
+                    KkSnapshot fwsnap;
+                    kk_snapshot_init(&fwsnap);
+                    const char *url = "www.gov.hk";
+                    for (const char *p = url; *p; p++) {
+                        kk_linux_handle_key(&sfw, (unsigned char)*p, 0, 0, &fwsnap);
+                    }
+                    kk_linux_handle_key(&sfw, 0xff0d, 0, 0, &fwsnap);
+                    if (fwsnap.committed_text) {
+                        snprintf(got_fw, sizeof(got_fw), "%s", fwsnap.committed_text);
+                    }
+                    fw_ok = strcmp(got_fw, "ｗｗｗ．ｇｏｖ．ｈｋ") == 0;
+                    kk_snapshot_free(&fwsnap);
+                    kk_linux_session_close(&sfw);
+                }
+                {
+                    char p[320];
+                    snprintf(p, sizeof(p), "%s/com.keykeywin.KeyKey.plist", fw_dir); unlink(p);
+                    snprintf(p, sizeof(p), "%s/DataTables/Generic", fw_dir); rmdir(p);
+                    snprintf(p, sizeof(p), "%s/DataTables", fw_dir); rmdir(p);
+                    snprintf(p, sizeof(p), "%s/OVIMMandarinPackage", fw_dir); rmdir(p);
+                    rmdir(fw_dir);
+                }
+                if (!fw_ok) {
+                    fprintf(stderr, "parity-selftest: BlendedMixed full-width commit mismatch (got='%s' len=%zu expected='ｗｗｗ．ｇｏｖ．ｈｋ' len=30)\n",
+                            got_fw, strlen(got_fw));
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+            }
+            /* Verify kk_linux_import_cin fails closed and rolls back both brand-new and
+             * pre-existing 0-byte .cin files when com.keykeywin.KeyKey.plist is a directory. */
+            {
+                char rb_dir[] = "/tmp/kk-cin-rb-XXXXXX";
+                if (!mkdtemp(rb_dir)) {
+                    fprintf(stderr, "parity-selftest: mkdtemp failed for import_cin rollback test\n");
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
+                char src_dir[320], src_new[360], src_zero[360];
+                char gplist[360], dt_dir[340], gen_dir[360], dest_new[400], dest_zero[400];
+                snprintf(src_dir, sizeof(src_dir), "%s/src", rb_dir);
+                snprintf(src_new, sizeof(src_new), "%s/rbnew.cin", src_dir);
+                snprintf(src_zero, sizeof(src_zero), "%s/rbzero.cin", src_dir);
+                snprintf(gplist, sizeof(gplist), "%s/com.keykeywin.KeyKey.plist", rb_dir);
+                snprintf(dt_dir, sizeof(dt_dir), "%s/DataTables", rb_dir);
+                snprintf(gen_dir, sizeof(gen_dir), "%s/Generic", dt_dir);
+                snprintf(dest_new, sizeof(dest_new), "%s/rbnew.cin", gen_dir);
+                snprintf(dest_zero, sizeof(dest_zero), "%s/rbzero.cin", gen_dir);
+                mkdir(src_dir, 0755);
+                const char *valid_cin =
+                    "%ename RollbackTest\n"
+                    "%cname 回滾測試\n"
+                    "%keyname begin\n"
+                    "a 日\n"
+                    "%keyname end\n"
+                    "%chardef begin\n"
+                    "a 日\n"
+                    "%chardef end\n";
+                int rb_setup_ok =
+                    (kk_linux_write_atomic(src_new, valid_cin, strlen(valid_cin), 1) == 0) &&
+                    (kk_linux_write_atomic(src_zero, valid_cin, strlen(valid_cin), 1) == 0);
+                KkLinuxSession srb;
+                int rb_open_ok = rb_setup_ok && (kk_linux_session_open(&srb, data_dir, rb_dir) == 0);
+                int rb_new_ok = 0;
+                int rb_zero_ok = 0;
+                if (rb_open_ok) {
+                    unlink(gplist);
+                    mkdir(gplist, 0755);
+                    mkdir(dt_dir, 0755);
+                    mkdir(gen_dir, 0755);
+
+                    char rerr[256] = {0};
+                    int rc_new = kk_linux_import_cin(&srb, src_new, rerr, sizeof(rerr));
+                    rb_new_ok = (rc_new != 0) &&
+                                (strstr(rerr, "Unable to persist .cin module configuration.") != NULL) &&
+                                (access(dest_new, F_OK) != 0);
+
+                    FILE *zf = fopen(dest_zero, "wb");
+                    if (zf) fclose(zf);
+                    rerr[0] = '\0';
+                    int rc_zero = kk_linux_import_cin(&srb, src_zero, rerr, sizeof(rerr));
+                    struct stat zst;
+                    rb_zero_ok = (rc_zero != 0) &&
+                                 (strstr(rerr, "Unable to persist .cin module configuration.") != NULL) &&
+                                 (stat(dest_zero, &zst) == 0) &&
+                                 S_ISREG(zst.st_mode) &&
+                                 (zst.st_size == 0);
+
+                    kk_linux_session_close(&srb);
+                }
+                unlink(dest_new);
+                unlink(dest_zero);
+                rmdir(gen_dir);
+                rmdir(dt_dir);
+                rmdir(gplist);
+                unlink(src_new);
+                unlink(src_zero);
+                rmdir(src_dir);
+                {
+                    char p[360];
+                    snprintf(p, sizeof(p), "%s/OVIMMandarinPackage", rb_dir);
+                    rmdir(p);
+                }
+                rmdir(rb_dir);
+                if (!rb_open_ok || !rb_new_ok || !rb_zero_ok) {
+                    fprintf(stderr, "parity-selftest: kk_linux_import_cin rollback failed (open=%d new=%d zero=%d)\n",
+                            rb_open_ok, rb_new_ok, rb_zero_ok);
+                    kk_snapshot_free(&snap);
+                    kk_linux_session_close(&sess);
+                    return 1;
+                }
             }
         }
         printf("parity-selftest OK\n");

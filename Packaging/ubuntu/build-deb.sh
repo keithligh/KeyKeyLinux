@@ -67,11 +67,6 @@ install -m 0755 "$ROOT_DIR/Packaging/ubuntu/debian/postinst" "$STAGE/DEBIAN/post
 install -m 0755 "$ROOT_DIR/Packaging/ubuntu/debian/prerm" "$STAGE/DEBIAN/prerm"
 install -m 0755 "$ROOT_DIR/Packaging/ubuntu/debian/postrm" "$STAGE/DEBIAN/postrm"
 
-# Desktop files should use the KeyKey icon.
-sed -i 's/^Icon=.*/Icon=keykey/' \
-  "$STAGE/usr/share/applications/keykey-pad.desktop" \
-  "$STAGE/usr/share/applications/keykey-preferences.desktop"
-
 mkdir -p "$ROOT_DIR/dist"
 dpkg-deb --root-owner-group --build "$STAGE" "$OUT"
 (

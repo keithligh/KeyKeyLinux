@@ -260,6 +260,9 @@ typedef struct {
     int cj_loaded_gen;
     int ignore_watch;
     char loaded_primary[128];
+    char snip_load_err[320];
+    int snip_load_failed;
+    int snips_dirty;
     GFileMonitor *plist_monitor;
     guint plist_poll_id;
     time_t plist_mtime;
@@ -321,29 +324,11 @@ static void mark_dirty(PrefsApp *app) {
 }
 
 static void normalize_ui_language(const char *in, char *out, size_t out_len) {
-    char buf[64];
-    snprintf(buf, sizeof(buf), "%s", in ? in : "");
-    for (char *p = buf; *p; p++) {
-        if (*p == '_') *p = '-';
-        else *p = (char)g_ascii_tolower((guchar)*p);
-    }
-    char *s = buf;
-    while (*s == ' ' || *s == '\t') s++;
-    if (!strncmp(s, "en", 2)) {
-        snprintf(out, out_len, "en");
-    } else if (!strncmp(s, "zh-cn", 5) || !strncmp(s, "zh-sg", 5) || !strncmp(s, "zh-hans", 7)) {
-        snprintf(out, out_len, "zh-CN");
-    } else {
-        snprintf(out, out_len, "zh-HK");
-    }
+    kk_linux_normalize_ui_lang(in, out, out_len);
 }
 
 static const char *prefs_t(PrefsApp *app, const char *hk, const char *cn, const char *en) {
-    char lang[16];
-    normalize_ui_language(app && app->ui_lang_code[0] ? app->ui_lang_code : "zh-HK", lang, sizeof(lang));
-    if (!strcmp(lang, "en")) return en;
-    if (!strcmp(lang, "zh-CN")) return cn;
-    return hk;
+    return kk_linux_pick_ui_lang(app && app->ui_lang_code[0] ? app->ui_lang_code : "zh-HK", hk, cn, en);
 }
 
 static void clear_cin_drafts(void) {
@@ -472,9 +457,13 @@ static void commit_cj_pane(PrefsApp *app) {
     sync_generic_draft_from_cj(gen == 5 ? "Generic-simplex5-hk-cin" : "Generic-simplex-cin");
 }
 
-static void write_generic_draft(PrefsApp *app, const GenericDraft *d) {
-    if (!d || !d->valid) return;
+static int write_generic_draft(PrefsApp *app, const GenericDraft *d, char *failed_out, size_t failed_len) {
+    if (!d || !d->valid) return 1;
     KkPlist *gp = kk_linux_plist_open(&app->sess, d->id);
+    if (!gp) {
+        if (failed_out && failed_len && !failed_out[0]) snprintf(failed_out, failed_len, "%s", d->id);
+        return 0;
+    }
     char num[16];
     snprintf(num, sizeof(num), "%d", d->max_len);
     kk_linux_plist_set(gp, "MaximumRadicalLength", num);
@@ -491,18 +480,28 @@ static void write_generic_draft(PrefsApp *app, const GenericDraft *d) {
         kk_linux_plist_set_bool(gp, "UseUiojklStrokeKeys", d->uiojkl);
         kk_linux_plist_set_bool(gp, "UseNumpadStrokeKeys", d->numpad);
     }
-    kk_linux_plist_write(gp);
+    int ok = kk_linux_plist_write(gp);
     kk_linux_plist_close(gp);
+    if (!ok && failed_out && failed_len && !failed_out[0]) {
+        snprintf(failed_out, failed_len, "%s", d->id);
+    }
+    return ok ? 1 : 0;
 }
 
-static void write_cj_drafts(PrefsApp *app) {
+static int write_cj_drafts(PrefsApp *app, char *failed_out, size_t failed_len) {
     const char *ids[4] = {
         "Generic-cj-cin", "Generic-simplex-cin", "Generic-cj5-hk-cin", "Generic-simplex5-hk-cin"
     };
+    int all_ok = 1;
     for (int i = 0; i < 4; i++) {
         CinDraft *d = &g_cj_drafts[i];
         if (!d->valid) continue;
         KkPlist *p = kk_linux_plist_open(&app->sess, ids[i]);
+        if (!p) {
+            if (failed_out && failed_len && !failed_out[0]) snprintf(failed_out, failed_len, "%s", ids[i]);
+            all_ok = 0;
+            continue;
+        }
         int simplex = (i % 2) == 1;
         if (!simplex) {
             kk_linux_plist_set_bool(p, "ShouldCommitAtMaximumRadicalLength", d->commit_at_max);
@@ -517,9 +516,13 @@ static void write_cj_drafts(PrefsApp *app) {
         kk_linux_plist_set_bool(p, "ShiftKeyAlwaysCommitUppercaseCharacters", d->shift_upper);
         kk_linux_plist_set(p, "UseOverrideTable", d->punct);
         kk_linux_plist_set(p, "UseCharactersSupportedByEncoding", d->charset);
-        kk_linux_plist_write(p);
+        if (!kk_linux_plist_write(p)) {
+            if (failed_out && failed_len && !failed_out[0]) snprintf(failed_out, failed_len, "%s", ids[i]);
+            all_ok = 0;
+        }
         kk_linux_plist_close(p);
     }
+    return all_ok;
 }
 
 static void refresh_stepper_labels(PrefsApp *app);
@@ -917,18 +920,6 @@ static const char *combo_id(GtkWidget *combo) {
     return id ? id : "";
 }
 
-static const char *prefs_builtin_cin_name(PrefsApp *app, const char *id) {
-    if (!id) return NULL;
-    if (!strcmp(id, "Generic-Relaxhk-cin")) return prefs_t(app, "鬆馳耶魯", "松驰耶鲁", "RelaxHK Cantonese (鬆馳耶魯)");
-    if (!strcmp(id, "Generic-NewYale-cin")) return prefs_t(app, "新耶魯", "新耶鲁", "NewYale Cantonese (新耶魯)");
-    if (!strcmp(id, "Generic-simplex-cin")) return prefs_t(app, "速成三代", "速成三代", "Quick 3");
-    if (!strcmp(id, "Generic-cj-cin")) return prefs_t(app, "倉頡三代", "仓颉三代", "Cangjie 3");
-    if (!strcmp(id, "Generic-simplex5-hk-cin")) return prefs_t(app, "速成五代（香港）", "速成五代（香港）", "Quick 5 (HK)");
-    if (!strcmp(id, "Generic-cj5-hk-cin")) return prefs_t(app, "倉頡五代（香港）", "仓颉五代（香港）", "Cangjie 5 (HK)");
-    if (!strcmp(id, "Generic-stroke5-cin")) return prefs_t(app, "五筆畫", "五笔画", "5-Stroke");
-    return NULL;
-}
-
 static int is_builtin_generic(const char *id);
 static void sort_custom_im_list(const char *user_dir, KkImInfo *ims, int n);
 
@@ -975,38 +966,9 @@ static int ensure_generic_cap(PrefsApp *app, int need) {
 
 static void prefs_localize_mod_names(PrefsApp *app) {
     for (int i = 0; i < app->mod_count; i++) {
-        char localized[128];
-        kk_linux_localize_im_name(app->mods[i].identifier, app->mods[i].localized_name, app->ui_lang_code,
-                                  localized, sizeof(localized));
-        snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s", localized);
-        const char *cin_name = prefs_builtin_cin_name(app, app->mods[i].identifier);
-        if (cin_name) {
-            snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s", cin_name);
-        }
-        if (!is_builtin_generic(app->mods[i].identifier) &&
-            !strncmp(app->mods[i].identifier, "Generic-", 8)) {
-            char custom[128];
-            if (kk_linux_custom_cin_localized_name(&app->sess, app->mods[i].identifier, app->ui_lang_code,
-                                                   custom, sizeof(custom))) {
-                snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s", custom);
-            }
-        }
-        if (!strcmp(app->mods[i].identifier, "SmartCantonese")) {
-            snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
-                     prefs_t(app, "智慧粵語", "智慧粤语", "Smart Cantonese"));
-        } else if (!strcmp(app->mods[i].identifier, "BlendedMixed")) {
-            snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
-                     prefs_t(app, "混合輸入（倉頡＋粵語＋英譯）", "混合输入（仓颉＋粤语＋英译）", "Mixed (Cangjie + Cantonese + EN)"));
-        } else if (!strcmp(app->mods[i].identifier, "HanyuPinyin")) {
-            snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
-                     prefs_t(app, "漢語拼音", "汉语拼音", "Hanyu Pinyin"));
-        } else if (!strcmp(app->mods[i].identifier, "SmartMandarin")) {
-            snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
-                     prefs_t(app, "好打注音", "好打注音", "Smart Phonetic"));
-        } else if (!strcmp(app->mods[i].identifier, "TraditionalMandarin")) {
-            snprintf(app->mods[i].localized_name, sizeof(app->mods[i].localized_name), "%s",
-                     prefs_t(app, "傳統注音", "传统注音", "Traditional Phonetic"));
-        }
+        kk_linux_prefs_im_name(&app->sess, app->mods[i].identifier, app->mods[i].localized_name,
+                               app->ui_lang_code,
+                               app->mods[i].localized_name, sizeof(app->mods[i].localized_name));
         if (app->mod_checks[i]) {
             gtk_button_set_label(GTK_BUTTON(app->mod_checks[i]), app->mods[i].localized_name);
         }
@@ -1762,39 +1724,6 @@ static int module_suppressed(char **vals, int n, const char *want) {
     return 0;
 }
 
-static void xml_escape(const char *in, char *out, size_t out_len) {
-    size_t o = 0;
-    for (const unsigned char *p = (const unsigned char *)in; *p && o + 8 < out_len; p++) {
-        if (*p == '&') { memcpy(out + o, "&amp;", 5); o += 5; }
-        else if (*p == '<') { memcpy(out + o, "&lt;", 4); o += 4; }
-        else if (*p == '>') { memcpy(out + o, "&gt;", 4); o += 4; }
-        else out[o++] = (char)*p;
-    }
-    out[o] = 0;
-}
-
-static int extract_plist_string(const char *line, char *out, size_t out_len) {
-    const char *a;
-    const char *b;
-    size_t n;
-    if (!line || !out || out_len == 0) return 0;
-    a = strstr(line, "<string>");
-    b = a ? strstr(a, "</string>") : NULL;
-    if (!a || !b || b < a + 8) return 0;
-    n = (size_t)(b - (a + 8));
-    if (n >= out_len) n = out_len - 1;
-    memcpy(out, a + 8, n);
-    out[n] = 0;
-    return 1;
-}
-
-static int read_plist_string(FILE *f, const char *line, char *out, size_t out_len) {
-    char next[1024];
-    if (extract_plist_string(line, out, out_len)) return 1;
-    if (!f || !fgets(next, sizeof(next), f)) return 0;
-    return extract_plist_string(next, out, out_len);
-}
-
 static void snip_free_cat(SnipCat *cat) {
     if (!cat) return;
     for (int i = 0; i < cat->count; i++) free(cat->items[i]);
@@ -1841,56 +1770,273 @@ static int snip_append_item(SnipCat *cat, const char *text) {
     return 1;
 }
 
+typedef enum {
+    SNIP_CTX_ROOT = 0,
+    SNIP_CTX_PLIST,
+    SNIP_CTX_TOP_DICT,
+    SNIP_CTX_CATS_ARRAY,
+    SNIP_CTX_CAT_DICT,
+    SNIP_CTX_MSGS_ARRAY,
+    SNIP_CTX_IGNORED
+} SnipXmlCtx;
+
+typedef struct {
+    PrefsApp *app;
+    SnipXmlCtx *stack;
+    int depth;
+    int cap;
+    char top_key[64];
+    char cat_key[64];
+    int collecting_text;
+    GString *text_buf;
+    int has_pending;
+    SnipCat pending;
+} SnipXmlState;
+
+static SnipXmlCtx snip_xml_top(const SnipXmlState *st) {
+    return (st->stack && st->depth > 0) ? st->stack[st->depth - 1] : SNIP_CTX_ROOT;
+}
+
+static int snip_xml_push(SnipXmlState *st, SnipXmlCtx ctx, GError **error) {
+    enum { SNIP_XML_MAX_DEPTH = 4096 };
+    if (st->depth >= SNIP_XML_MAX_DEPTH) {
+        g_set_error_literal(error, G_MARKUP_ERROR, G_MARKUP_ERROR_INVALID_CONTENT,
+                            "Plist nesting exceeds maximum depth");
+        return 0;
+    }
+    if (st->depth >= st->cap) {
+        int next_cap = st->cap > 0 ? st->cap * 2 : 32;
+        if (next_cap > SNIP_XML_MAX_DEPTH) next_cap = SNIP_XML_MAX_DEPTH;
+        SnipXmlCtx *grown = (SnipXmlCtx *)realloc(st->stack, (size_t)next_cap * sizeof(SnipXmlCtx));
+        if (!grown) {
+            g_set_error_literal(error, G_MARKUP_ERROR, G_MARKUP_ERROR_INVALID_CONTENT,
+                                "Out of memory parsing plist");
+            return 0;
+        }
+        st->stack = grown;
+        st->cap = next_cap;
+    }
+    st->stack[st->depth++] = ctx;
+    return 1;
+}
+
+static void snip_xml_start(GMarkupParseContext *ctx, const gchar *elem,
+                           const gchar **attr_names, const gchar **attr_values,
+                           gpointer user_data, GError **error) {
+    (void)ctx;
+    (void)attr_names;
+    (void)attr_values;
+    SnipXmlState *st = (SnipXmlState *)user_data;
+    SnipXmlCtx cur = snip_xml_top(st);
+    st->collecting_text = 0;
+    g_string_truncate(st->text_buf, 0);
+
+    if (cur == SNIP_CTX_ROOT && !strcmp(elem, "plist")) {
+        snip_xml_push(st, SNIP_CTX_PLIST, error);
+        return;
+    }
+    if (cur == SNIP_CTX_PLIST && !strcmp(elem, "dict")) {
+        st->top_key[0] = '\0';
+        snip_xml_push(st, SNIP_CTX_TOP_DICT, error);
+        return;
+    }
+    if (cur == SNIP_CTX_TOP_DICT) {
+        if (!strcmp(elem, "key")) {
+            st->collecting_text = 1;
+            snip_xml_push(st, SNIP_CTX_IGNORED, error);
+            return;
+        }
+        if (!strcmp(elem, "array") && !strcmp(st->top_key, "CannedMessages")) {
+            snip_xml_push(st, SNIP_CTX_CATS_ARRAY, error);
+            return;
+        }
+        snip_xml_push(st, SNIP_CTX_IGNORED, error);
+        return;
+    }
+    if (cur == SNIP_CTX_CATS_ARRAY && !strcmp(elem, "dict")) {
+        snip_free_cat(&st->pending);
+        memset(&st->pending, 0, sizeof(st->pending));
+        st->has_pending = 1;
+        st->cat_key[0] = '\0';
+        snip_xml_push(st, SNIP_CTX_CAT_DICT, error);
+        return;
+    }
+    if (cur == SNIP_CTX_CAT_DICT) {
+        if (!strcmp(elem, "key") || !strcmp(elem, "string")) {
+            st->collecting_text = 1;
+            snip_xml_push(st, SNIP_CTX_IGNORED, error);
+            return;
+        }
+        if ((!strcmp(elem, "true") || !strcmp(elem, "false")) &&
+            (!strcmp(st->cat_key, "IsSymbolButtonList") || !strcmp(st->cat_key, "IsButtonList"))) {
+            st->pending.is_button_list = !strcmp(elem, "true") ? 1 : 0;
+            st->cat_key[0] = '\0';
+            snip_xml_push(st, SNIP_CTX_IGNORED, error);
+            return;
+        }
+        if (!strcmp(elem, "array") &&
+            (!strcmp(st->cat_key, "Messages") || !strcmp(st->cat_key, "Buttons"))) {
+            snip_xml_push(st, SNIP_CTX_MSGS_ARRAY, error);
+            return;
+        }
+        snip_xml_push(st, SNIP_CTX_IGNORED, error);
+        return;
+    }
+    if (cur == SNIP_CTX_MSGS_ARRAY && !strcmp(elem, "string")) {
+        st->collecting_text = 1;
+        snip_xml_push(st, SNIP_CTX_IGNORED, error);
+        return;
+    }
+    snip_xml_push(st, SNIP_CTX_IGNORED, error);
+}
+
+static void snip_xml_text(GMarkupParseContext *ctx, const gchar *text, gsize text_len,
+                          gpointer user_data, GError **error) {
+    (void)ctx;
+    (void)error;
+    SnipXmlState *st = (SnipXmlState *)user_data;
+    if (st->collecting_text && text && text_len > 0) {
+        g_string_append_len(st->text_buf, text, (gssize)text_len);
+    }
+}
+
+static void snip_xml_end(GMarkupParseContext *ctx, const gchar *elem,
+                         gpointer user_data, GError **error) {
+    (void)ctx;
+    (void)error;
+    SnipXmlState *st = (SnipXmlState *)user_data;
+    if (st->depth <= 0) return;
+    SnipXmlCtx popped = st->stack[--st->depth];
+    SnipXmlCtx parent = snip_xml_top(st);
+
+    if (parent == SNIP_CTX_TOP_DICT && !strcmp(elem, "key")) {
+        snprintf(st->top_key, sizeof(st->top_key), "%s", st->text_buf->str);
+    } else if (parent == SNIP_CTX_CAT_DICT && !strcmp(elem, "key")) {
+        snprintf(st->cat_key, sizeof(st->cat_key), "%s", st->text_buf->str);
+    } else if (parent == SNIP_CTX_CAT_DICT && !strcmp(elem, "string") && st->has_pending) {
+        if (!strcmp(st->cat_key, "Name")) {
+            snprintf(st->pending.name, sizeof(st->pending.name), "%s", st->text_buf->str);
+        } else if (!strcmp(st->cat_key, "IsSymbolButtonList") || !strcmp(st->cat_key, "IsButtonList")) {
+            st->pending.is_button_list = (!strcasecmp(st->text_buf->str, "true") ||
+                                          !strcmp(st->text_buf->str, "1")) ? 1 : 0;
+        }
+        st->cat_key[0] = '\0';
+    } else if (parent == SNIP_CTX_MSGS_ARRAY && !strcmp(elem, "string") && st->has_pending) {
+        snip_append_item(&st->pending, st->text_buf->str);
+    } else if (popped == SNIP_CTX_MSGS_ARRAY && parent == SNIP_CTX_CAT_DICT) {
+        st->cat_key[0] = '\0';
+    } else if (popped == SNIP_CTX_CAT_DICT && st->has_pending) {
+        if (st->pending.name[0]) {
+            SnipCat *dst = snip_append_cat(st->app);
+            if (dst) {
+                *dst = st->pending;
+                dst->is_builtin = 0;
+                memset(&st->pending, 0, sizeof(st->pending));
+            } else {
+                snip_free_cat(&st->pending);
+            }
+        } else {
+            snip_free_cat(&st->pending);
+        }
+        st->has_pending = 0;
+    }
+    st->collecting_text = 0;
+    g_string_truncate(st->text_buf, 0);
+}
+
+static int parse_user_snips_xml(PrefsApp *app, const char *raw, gsize len, char *err_out, size_t err_len) {
+    if (err_out && err_len) err_out[0] = '\0';
+    if (!app || !raw) return 0;
+    if (len >= 3 && (unsigned char)raw[0] == 0xEF && (unsigned char)raw[1] == 0xBB && (unsigned char)raw[2] == 0xBF) {
+        raw += 3;
+        len -= 3;
+    }
+    int base_count = app->snip_count;
+    SnipXmlState st;
+    memset(&st, 0, sizeof(st));
+    st.app = app;
+    st.text_buf = g_string_sized_new(128);
+    static const GMarkupParser parser = {
+        snip_xml_start,
+        snip_xml_end,
+        snip_xml_text,
+        NULL,
+        NULL
+    };
+    GMarkupParseContext *ctx = g_markup_parse_context_new(&parser, G_MARKUP_TREAT_CDATA_AS_TEXT, &st, NULL);
+    GError *gerr = NULL;
+    gboolean ok = g_markup_parse_context_parse(ctx, raw, (gssize)len, &gerr) &&
+                  g_markup_parse_context_end_parse(ctx, &gerr);
+    if (!ok) {
+        while (app->snip_count > base_count) {
+            app->snip_count--;
+            snip_free_cat(&app->snips[app->snip_count]);
+            memset(&app->snips[app->snip_count], 0, sizeof(SnipCat));
+        }
+        if (err_out && err_len) {
+            snprintf(err_out, err_len, "%s", (gerr && gerr->message) ? gerr->message : "Invalid XML");
+        }
+        if (gerr) g_error_free(gerr);
+    }
+    g_markup_parse_context_free(ctx);
+    free(st.stack);
+    snip_free_cat(&st.pending);
+    g_string_free(st.text_buf, TRUE);
+    return ok ? 0 : -1;
+}
+
 static void load_snips(PrefsApp *app) {
     snip_clear_all(app);
+    app->snip_load_err[0] = '\0';
+    app->snip_load_failed = 0;
+    app->snips_dirty = 0;
     char path[4200];
     snprintf(path, sizeof(path), "%s/UserCannedMessages.plist", app->sess.user_dir);
-    FILE *f = fopen(path, "r");
-    if (f) {
-        char line[1024];
-        SnipCat *cur = NULL;
-        int in_messages = 0;
-        while (fgets(line, sizeof(line), f)) {
-            if (strstr(line, "<key>Name</key>")) {
-                char name[128] = {0};
-                if (read_plist_string(f, line, name, sizeof(name))) {
-                    cur = snip_append_cat(app);
-                    if (cur) {
-                        snprintf(cur->name, sizeof(cur->name), "%s", name);
-                        cur->is_builtin = 0;
-                    }
-                }
-            } else if (cur && strstr(line, "<key>IsSymbolButtonList</key>")) {
-                char flag[32] = {0};
-                if (read_plist_string(f, line, flag, sizeof(flag))) {
-                    cur->is_button_list = !strcasecmp(flag, "true") || !strcmp(flag, "1");
-                }
-            } else if (strstr(line, "<key>Messages</key>")) {
-                in_messages = 1;
-            } else if (in_messages && strstr(line, "</array>")) {
-                in_messages = 0;
-            } else if (cur && in_messages) {
-                char *a = strstr(line, "<string>");
-                char *b = strstr(line, "</string>");
-                if (a && b) {
-                    size_t n = (size_t)(b - (a + 8));
-                    char *item = (char *)malloc(n + 1);
-                    if (item) {
-                        memcpy(item, a + 8, n);
-                        item[n] = 0;
-                        snip_append_item(cur, item);
-                        free(item);
-                    }
-                }
+    if (access(path, F_OK) == 0) {
+        gchar *raw = NULL;
+        gsize len = 0;
+        GError *gerr = NULL;
+        if (!g_file_get_contents(path, &raw, &len, &gerr)) {
+            app->snip_load_failed = 1;
+            snprintf(app->snip_load_err, sizeof(app->snip_load_err),
+                     prefs_t(app,
+                             "讀取自訂符號與罐頭訊息（UserCannedMessages.plist）失敗：%s",
+                             "读取自定义符号与罐头讯息（UserCannedMessages.plist）失败：%s",
+                             "Failed to read custom snippets (UserCannedMessages.plist): %s"),
+                     (gerr && gerr->message) ? gerr->message : "I/O error");
+            fprintf(stderr, "KeyKey Preferences: %s\n", app->snip_load_err);
+            set_prefs_error(app, app->snip_load_err);
+            if (gerr) g_error_free(gerr);
+        } else {
+            char parse_err[256] = {0};
+            if (parse_user_snips_xml(app, raw, len, parse_err, sizeof(parse_err)) != 0) {
+                app->snip_load_failed = 1;
+                snprintf(app->snip_load_err, sizeof(app->snip_load_err),
+                         prefs_t(app,
+                                 "解析自訂符號與罐頭訊息（UserCannedMessages.plist）失敗：%s",
+                                 "解析自定义符号与罐头讯息（UserCannedMessages.plist）失败：%s",
+                                 "Failed to parse custom snippets (UserCannedMessages.plist): %s"),
+                         parse_err[0] ? parse_err : "Invalid XML");
+                fprintf(stderr, "KeyKey Preferences: %s\n", app->snip_load_err);
+                set_prefs_error(app, app->snip_load_err);
             }
+            g_free(raw);
         }
-        fclose(f);
     }
 
+    int custom_count = app->snip_count;
     KkSymbolCategory *cats = NULL;
     int cat_n = 0;
     kk_linux_symbol_categories(&app->sess, &cats, &cat_n);
     for (int i = 0; i < cat_n; i++) {
+        int dup_custom = 0;
+        for (int k = 0; k < custom_count; k++) {
+            if (!strcmp(app->snips[k].name, cats[i].name)) {
+                dup_custom = 1;
+                break;
+            }
+        }
+        if (dup_custom) continue;
         SnipCat *cur = snip_append_cat(app);
         if (!cur) break;
         snprintf(cur->name, sizeof(cur->name), "%s", cats[i].name);
@@ -1904,33 +2050,41 @@ static void load_snips(PrefsApp *app) {
 }
 
 static int save_snips(PrefsApp *app) {
+    if (app->snip_load_failed) {
+        return -1;
+    }
     char path[4200];
     snprintf(path, sizeof(path), "%s/UserCannedMessages.plist", app->sess.user_dir);
     GString *xml = g_string_sized_new(1024);
     g_string_append(xml, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n  <key>CannedMessages</key>\n  <array>\n");
     for (int i = 0; i < app->snip_count; i++) {
         if (app->snips[i].is_builtin) continue;
-        char name[256];
-        xml_escape(app->snips[i].name, name, sizeof(name));
-        g_string_append_printf(xml, "    <dict>\n      <key>Name</key><string>%s</string>\n", name);
+        gchar *name = g_markup_escape_text(app->snips[i].name, -1);
+        g_string_append_printf(xml, "    <dict>\n      <key>Name</key><string>%s</string>\n", name ? name : "");
+        g_free(name);
         g_string_append_printf(xml, "      <key>IsSymbolButtonList</key><string>%s</string>\n",
                                app->snips[i].is_button_list ? "true" : "false");
         g_string_append(xml, "      <key>Messages</key>\n      <array>\n");
         for (int j = 0; j < app->snips[i].count; j++) {
             const char *raw = app->snips[i].items[j] ? app->snips[i].items[j] : "";
-            size_t need = strlen(raw) * 6 + 1;
-            char *item = (char *)malloc(need);
-            if (!item) continue;
-            xml_escape(raw, item, need);
+            gchar *item = g_markup_escape_text(raw, -1);
+            if (!item) {
+                g_string_free(xml, TRUE);
+                return -1;
+            }
             g_string_append_printf(xml, "        <string>%s</string>\n", item);
-            free(item);
+            g_free(item);
         }
         g_string_append(xml, "      </array>\n    </dict>\n");
     }
     g_string_append(xml, "  </array>\n</dict>\n</plist>\n");
     int ok = kk_linux_write_atomic(path, xml->str, xml->len, 1);
     g_string_free(xml, TRUE);
-    return ok == 0 ? 0 : -1;
+    if (ok == 0) {
+        app->snips_dirty = 0;
+        return 0;
+    }
+    return -1;
 }
 
 static void on_ui_lang_changed(GtkComboBox *box, gpointer data);
@@ -2211,7 +2365,7 @@ static void load_all(PrefsApp *app) {
         gtk_widget_set_sensitive(app->apply_btn, FALSE);
     }
     refresh_sandbox_apply_bar(app);
-    set_prefs_error(app, "");
+    set_prefs_error(app, app->snip_load_err[0] ? app->snip_load_err : "");
     set_assoc_error(app, "");
     set_english_error(app, "");
     refresh_stepper_labels(app);
@@ -2394,19 +2548,29 @@ static int save_all(PrefsApp *app) {
     kk_linux_plist_set(tm, "UseCharactersSupportedByEncoding",
                        gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->trad_unicode)) ? "" : "BIG-5");
 
+    char failed_target[160] = {0};
+    int extra_ok = 1;
     commit_cj_pane(app);
     commit_generic_pane(app);
-    write_cj_drafts(app);
+    if (!write_cj_drafts(app, failed_target, sizeof(failed_target))) extra_ok = 0;
     for (int i = 0; i < g_generic_draft_count; i++) {
-        write_generic_draft(app, &g_generic_drafts[i]);
+        if (!write_generic_draft(app, &g_generic_drafts[i], failed_target, sizeof(failed_target))) extra_ok = 0;
     }
     for (int i = 0; i < app->generic_count; i++) {
-        kk_linux_seed_generic_plist(&app->sess, app->generic_ids[i], 1);
+        if (!kk_linux_seed_generic_plist(&app->sess, app->generic_ids[i], 1)) {
+            if (!failed_target[0]) snprintf(failed_target, sizeof(failed_target), "%s", app->generic_ids[i]);
+            extra_ok = 0;
+        }
         if (!strcmp(app->generic_ids[i], "Generic-stroke5-cin")) continue;
         KkPlist *gp = kk_linux_plist_open(&app->sess, app->generic_ids[i]);
-        kk_linux_plist_remove(gp, "UseUiojklStrokeKeys");
-        kk_linux_plist_remove(gp, "UseNumpadStrokeKeys");
-        kk_linux_plist_write(gp);
+        if (gp && (kk_linux_plist_has(gp, "UseUiojklStrokeKeys") || kk_linux_plist_has(gp, "UseNumpadStrokeKeys"))) {
+            kk_linux_plist_remove(gp, "UseUiojklStrokeKeys");
+            kk_linux_plist_remove(gp, "UseNumpadStrokeKeys");
+            if (!kk_linux_plist_write(gp)) {
+                if (!failed_target[0]) snprintf(failed_target, sizeof(failed_target), "%s", app->generic_ids[i]);
+                extra_ok = 0;
+            }
+        }
         kk_linux_plist_close(gp);
     }
 
@@ -2449,20 +2613,38 @@ static int save_all(PrefsApp *app) {
             kk_linux_plist_set_bool(gp, "UseUiojklStrokeKeys", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->gen_uiojkl)));
             kk_linux_plist_set_bool(gp, "UseNumpadStrokeKeys", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->gen_numpad)));
         }
-        kk_linux_plist_write(gp);
+        if (!kk_linux_plist_write(gp)) {
+            if (!failed_target[0]) snprintf(failed_target, sizeof(failed_target), "%s", app->generic_ids[app->generic_sel]);
+            extra_ok = 0;
+        }
         kk_linux_plist_close(gp);
     }
 
-    ok = kk_linux_plist_write(g) && kk_linux_plist_write(c) && kk_linux_plist_write(bm) && kk_linux_plist_write(sm) &&
-             kk_linux_plist_write(tm) && kk_linux_plist_write(py) && kk_linux_plist_write(cj) && kk_linux_plist_write(sx) &&
-             save_snips(app) == 0 && save_custom_assoc_if_dirty(app) && save_custom_english_if_dirty(app);
+    ok = extra_ok;
+    if (!kk_linux_plist_write(g)) { ok = 0; if (!failed_target[0]) snprintf(failed_target, sizeof(failed_target), "com.keykeywin.KeyKey.plist"); }
+    if (!kk_linux_plist_write(c)) { ok = 0; if (!failed_target[0]) snprintf(failed_target, sizeof(failed_target), "SmartCantonese"); }
+    if (!kk_linux_plist_write(bm)) { ok = 0; if (!failed_target[0]) snprintf(failed_target, sizeof(failed_target), "BlendedMixed"); }
+    if (!kk_linux_plist_write(sm)) { ok = 0; if (!failed_target[0]) snprintf(failed_target, sizeof(failed_target), "SmartMandarin"); }
+    if (!kk_linux_plist_write(tm)) { ok = 0; if (!failed_target[0]) snprintf(failed_target, sizeof(failed_target), "TraditionalMandarin"); }
+    if (!kk_linux_plist_write(py)) { ok = 0; if (!failed_target[0]) snprintf(failed_target, sizeof(failed_target), "HanyuPinyin"); }
+    if (!kk_linux_plist_write(cj)) { ok = 0; if (!failed_target[0]) snprintf(failed_target, sizeof(failed_target), "%s", cj_id); }
+    if (!kk_linux_plist_write(sx)) { ok = 0; if (!failed_target[0]) snprintf(failed_target, sizeof(failed_target), "%s", sx_id); }
+    if (!(app->snip_load_failed && !app->snips_dirty)) {
+        if (save_snips(app) != 0) { ok = 0; if (!failed_target[0]) snprintf(failed_target, sizeof(failed_target), "UserCannedMessages.plist"); }
+    }
+    if (!save_custom_assoc_if_dirty(app)) { ok = 0; if (!failed_target[0]) snprintf(failed_target, sizeof(failed_target), "CustomAssociatedPhrases.txt"); }
+    if (!save_custom_english_if_dirty(app)) { ok = 0; if (!failed_target[0]) snprintf(failed_target, sizeof(failed_target), "CustomEnglishTranslation.txt"); }
     kk_linux_plist_close(g); kk_linux_plist_close(c); kk_linux_plist_close(bm); kk_linux_plist_close(sm); kk_linux_plist_close(tm); kk_linux_plist_close(py);
     kk_linux_plist_close(cj); kk_linux_plist_close(sx);
     if (!ok) {
-        char msg[320];
+        char msg[512];
         snprintf(msg, sizeof(msg),
-                 prefs_t(app, "無法儲存設定：%s", "无法保存设置：%s", "Failed to save preferences: %s"),
-                 g_strerror(errno));
+                 prefs_t(app,
+                         "無法儲存設定（%s）：請檢查 %s 的寫入權限與可用磁碟空間。",
+                         "无法保存设置（%s）：请检查 %s 的写入权限与可用磁盘空间。",
+                         "Failed to save preferences (%s): check write permissions and free disk space in %s."),
+                 failed_target[0] ? failed_target : "plist",
+                 app->sess.user_dir[0] ? app->sess.user_dir : "~/.local/share/KeyKey");
         set_prefs_error(app, msg);
         app->ignore_watch = 0;
         return 0;
@@ -2490,7 +2672,7 @@ static int save_all(PrefsApp *app) {
         gtk_widget_set_sensitive(app->apply_btn, FALSE);
     }
     refresh_sandbox_apply_bar(app);
-    set_prefs_error(app, "");
+    set_prefs_error(app, app->snip_load_err[0] ? app->snip_load_err : "");
     remember_plist_mtime(app);
     app->ignore_watch = 0;
     return 1;
@@ -2798,17 +2980,10 @@ static void refresh_generic_list(PrefsApp *app) {
         if (strncmp(ims[i].identifier, "Generic-", 8) != 0) continue;
         if (!ensure_generic_cap(app, app->generic_count + 1)) break;
         snprintf(app->generic_ids[app->generic_count], 128, "%s", ims[i].identifier);
-        {
-            const char *cin_name = prefs_builtin_cin_name(app, ims[i].identifier);
-            if (cin_name) {
-                snprintf(app->generic_names[app->generic_count], sizeof(app->generic_names[app->generic_count]), "%s", cin_name);
-            } else if (!kk_linux_custom_cin_localized_name(&app->sess, ims[i].identifier, app->ui_lang_code,
-                                                          app->generic_names[app->generic_count],
-                                                          sizeof(app->generic_names[app->generic_count]))) {
-                kk_linux_localize_im_name(ims[i].identifier, ims[i].localized_name, app->ui_lang_code,
-                                          app->generic_names[app->generic_count], sizeof(app->generic_names[app->generic_count]));
-            }
-        }
+        kk_linux_prefs_im_name(&app->sess, ims[i].identifier, ims[i].localized_name,
+                               app->ui_lang_code,
+                               app->generic_names[app->generic_count],
+                               sizeof(app->generic_names[app->generic_count]));
         app->generic_builtin[app->generic_count] = is_builtin_generic(ims[i].identifier);
         app->generic_count++;
     }
@@ -3345,7 +3520,14 @@ static void on_phrase_edit(GtkButton *b, gpointer data) {
             phrase_reading_flags(app, phrase, reading, candidate, &after_count, &has_old, &has_new);
             if (reading && strcmp(reading, candidate) &&
                 (after_count > before_count || (has_old && has_new))) {
-                kk_linux_phrase_delete_phrase(&app->sess, phrase, reading);
+                if (!kk_linux_phrase_delete_phrase(&app->sess, phrase, reading)) {
+                    set_phrase_status(app, prefs_t(app,
+                        "已新增新讀音，但無法移除舊讀音（請檢查詞庫資料庫權限）。",
+                        "已添加新读音，但无法移除旧读音（请检查词库数据库权限）。",
+                        "Added new reading, but failed to remove the old reading (check phrase DB permissions)."));
+                    refresh_phrases(app);
+                    break;
+                }
             }
         }
         char updated[256];
@@ -3369,7 +3551,18 @@ static void on_phrase_del(GtkButton *b, gpointer data) {
     if (!gtk_tree_selection_get_selected(sel, &model, &iter)) return;
     int idx = 0;
     gtk_tree_model_get(model, &iter, 2, &idx, -1);
-    kk_linux_phrase_delete(&app->sess, idx);
+    if (!kk_linux_phrase_delete(&app->sess, idx)) {
+        const char *msg = prefs_t(app,
+            "刪除詞彙失敗：無法更新詞庫資料庫。",
+            "删除词汇失败：无法更新词库数据库。",
+            "Failed to delete phrase: could not update the user phrase database.");
+        set_phrase_status(app, msg);
+        set_prefs_error(app, msg);
+        refresh_phrases(app);
+        return;
+    }
+    set_prefs_error(app, "");
+    set_phrase_status(app, prefs_t(app, "已刪除選取詞彙。", "已删除选中词汇。", "Deleted selected phrase."));
     refresh_phrases(app);
     kk_linux_signal_config_reload(app->sess.user_dir);
 }
@@ -3411,7 +3604,23 @@ static void on_excl_restore(GtkButton *b, gpointer data) {
     const char *phrase = (const char *)g_object_get_data(G_OBJECT(b), "kk-phrase");
     const char *reading = (const char *)g_object_get_data(G_OBJECT(b), "kk-reading");
     if (phrase && phrase[0]) {
-        kk_linux_exclusion_remove(&app->sess, phrase, reading ? reading : "");
+        if (!kk_linux_exclusion_remove(&app->sess, phrase, reading ? reading : "")) {
+            const char *msg = prefs_t(app,
+                "恢復排除詞彙失敗：無法更新詞庫資料庫。",
+                "恢复排除词汇失败：无法更新词库数据库。",
+                "Failed to restore excluded phrase: could not update the user phrase database.");
+            set_phrase_status(app, msg);
+            set_prefs_error(app, msg);
+            GtkWidget *parent_win = gtk_widget_get_toplevel(GTK_WIDGET(b));
+            GtkWidget *err_dlg = gtk_message_dialog_new(
+                GTK_IS_WINDOW(parent_win) ? GTK_WINDOW(parent_win) : GTK_WINDOW(app->window),
+                GTK_DIALOG_MODAL, GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE, "%s", msg);
+            gtk_dialog_run(GTK_DIALOG(err_dlg));
+            gtk_widget_destroy(err_dlg);
+            refresh_phrases(app);
+            return;
+        }
+        set_prefs_error(app, "");
         kk_linux_signal_config_reload(app->sess.user_dir);
     }
     refresh_phrases(app);
@@ -3426,14 +3635,41 @@ static void on_phrase_import(GtkButton *b, gpointer data) {
                                                     prefs_t(app, "匯入", "导入", "Import"), GTK_RESPONSE_ACCEPT, NULL);
     if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
         char *path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
-        int added = kk_linux_phrase_import(&app->sess, path);
-        char msg[128];
-        snprintf(msg, sizeof(msg), prefs_t(app, "已匯入 %d 筆詞彙", "已导入 %d 条词汇", "Imported %d phrases"), added);
-        set_phrase_status(app, msg);
+        int before = kk_linux_phrase_count(&app->sess);
+        int ok = path ? kk_linux_phrase_import(&app->sess, path) : 0;
         g_free(path);
-        refresh_phrases(app);
-        kk_linux_reload(&app->sess);
-        kk_linux_signal_config_reload(app->sess.user_dir);
+        if (!ok) {
+            const char *msg = prefs_t(app,
+                "匯入詞庫失敗：檔案無法讀取或格式無效。",
+                "导入词库失败：文件无法读取或格式无效。",
+                "Failed to import phrases: file is unreadable or has an invalid format.");
+            set_phrase_status(app, msg);
+            set_prefs_error(app, msg);
+        } else {
+            int after = kk_linux_phrase_count(&app->sess);
+            int delta = after - before;
+            char msg[192];
+            if (delta > 0) {
+                snprintf(msg, sizeof(msg),
+                         prefs_t(app,
+                                 "已匯入詞庫（新增 %d 筆，共 %d 筆詞彙）",
+                                 "已导入词库（新增 %d 条，共 %d 条词汇）",
+                                 "Imported phrases (%d added, %d total)"),
+                         delta, after);
+            } else {
+                snprintf(msg, sizeof(msg),
+                         prefs_t(app,
+                                 "已匯入詞庫（目前共 %d 筆詞彙）",
+                                 "已导入词库（当前共 %d 条词汇）",
+                                 "Imported user phrase file (%d total phrases)"),
+                         after);
+            }
+            set_prefs_error(app, "");
+            set_phrase_status(app, msg);
+            refresh_phrases(app);
+            kk_linux_reload(&app->sess);
+            kk_linux_signal_config_reload(app->sess.user_dir);
+        }
     }
     gtk_widget_destroy(dialog);
 }
@@ -3448,11 +3684,22 @@ static void on_phrase_export(GtkButton *b, gpointer data) {
     gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(dialog), "KeyKeyUserPhrases.txt");
     if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
         char *path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
-        int n = kk_linux_phrase_export(&app->sess, path);
-        char msg[128];
-        snprintf(msg, sizeof(msg), prefs_t(app, "已匯出 %d 筆詞彙", "已导出 %d 条词汇", "Exported %d phrases"), n);
-        set_phrase_status(app, msg);
+        int ok = path ? kk_linux_phrase_export(&app->sess, path) : 0;
         g_free(path);
+        if (!ok) {
+            const char *msg = prefs_t(app,
+                "匯出詞庫失敗：無法寫入目標檔案。",
+                "导出词库失败：无法写入目标文件。",
+                "Failed to export phrases: could not write destination file.");
+            set_phrase_status(app, msg);
+            set_prefs_error(app, msg);
+        } else {
+            int total = kk_linux_phrase_count(&app->sess);
+            char msg[160];
+            snprintf(msg, sizeof(msg), prefs_t(app, "已匯出 %d 筆詞彙", "已导出 %d 条词汇", "Exported %d phrases"), total);
+            set_prefs_error(app, "");
+            set_phrase_status(app, msg);
+        }
     }
     gtk_widget_destroy(dialog);
 }
@@ -3463,8 +3710,82 @@ static int custom_assoc_can_reset(PrefsApp *app) {
 }
 
 static void localize_assoc_error(PrefsApp *app, const char *err, char *out, size_t out_len) {
-    (void)app;
-    snprintf(out, out_len, "%s", err && err[0] ? err : "Could not import custom associated-phrase table.");
+    if (!out || out_len == 0) return;
+    if (!err || !err[0]) {
+        snprintf(out, out_len, "%s", prefs_t(app, "無法匯入自訂聯想詞表。", "无法导入自定义联想词表。", "Could not import custom associated-phrase table."));
+        return;
+    }
+    int line_no = 0;
+    if (!strcmp(err, "The custom associated-phrase file is empty.")) {
+        snprintf(out, out_len, "%s", prefs_t(app, "自訂聯想詞檔案是空的。", "自定义联想词文件是空的。", err));
+    } else if (strstr(err, "4 MiB normalized UTF-8 size limit")) {
+        snprintf(out, out_len, "%s", prefs_t(app, "轉換為 UTF-8 後超過 4 MiB 上限。", "转换为 UTF-8 后超过 4 MiB 上限。", err));
+    } else if (strstr(err, "4 MiB size limit")) {
+        snprintf(out, out_len, "%s", prefs_t(app, "檔案超過 4 MiB 上限。", "文件超过 4 MiB 上限。", err));
+    } else if (strstr(err, "Binary NUL")) {
+        snprintf(out, out_len, "%s", prefs_t(app, "檔案包含無效的二進位 NUL 字元。", "文件包含无效的二进制 NUL 字符。", err));
+    } else if (strstr(err, "No valid associated-phrase entries")) {
+        snprintf(out, out_len, "%s", prefs_t(app, "檔案內沒有有效的聯想詞條目。", "文件内没有有效的联想词条目。", err));
+    } else if (sscanf(err, "Line %d has no continuation tails after the delimiter.", &line_no) == 1 &&
+               strstr(err, "has no continuation tails after the delimiter.")) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行分隔符號後缺少接續詞尾。", "第 %d 行分隔符后缺少接续词尾。", "Line %d has no continuation tails after the delimiter."), line_no);
+    } else if (sscanf(err, "Line %d has no valid continuation tails.", &line_no) == 1 &&
+               strstr(err, "has no valid continuation tails.")) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行沒有有效的接續詞尾。", "第 %d 行没有有效的接续词尾。", "Line %d has no valid continuation tails."), line_no);
+    } else if (sscanf(err, "Line %d contains an invalid control character.", &line_no) == 1 &&
+               strstr(err, "invalid control character")) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行包含無效的控制字元。", "第 %d 行包含无效的控制字符。", "Line %d contains an invalid control character."), line_no);
+    } else if (sscanf(err, "Line %d is incomplete", &line_no) == 1 && strstr(err, "is incomplete")) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行格式不完整（需為 2 字以上詞組或「字頭<TAB>詞尾1,詞尾2」）。", "第 %d 行格式不完整（需为 2 字以上词组或“字头<TAB>词尾1,词尾2”）。", "Line %d is incomplete (expected a 2+ character phrase or 'head<TAB>tail1,tail2')."), line_no);
+    } else if (sscanf(err, "Line %d contains an invalid or overly long tail", &line_no) == 1 && strstr(err, "overly long tail")) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行詞尾格式無效或超過 16 字上限。", "第 %d 行词尾格式无效或超过 16 字上限。", "Line %d contains an invalid or overly long tail (>16 characters)."), line_no);
+    } else if (sscanf(err, "Line %d contains an invalid or overly long phrase", &line_no) == 1 && strstr(err, "overly long phrase")) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行詞組格式無效或超過 17 字上限。", "第 %d 行词组格式无效或超过 17 字上限。", "Line %d contains an invalid or overly long phrase (>17 characters)."), line_no);
+    } else if (sscanf(err, "Line %d contains unexpected whitespace", &line_no) == 1 && strstr(err, "unexpected whitespace")) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行詞組內含未預期的空白或分隔符號。", "第 %d 行词组内含未预期的空白或分隔符。", "Line %d contains unexpected whitespace or delimiter inside a phrase."), line_no);
+    } else {
+        snprintf(out, out_len, "%s", err);
+    }
+}
+
+static void localize_english_error(PrefsApp *app, const char *err, char *out, size_t out_len) {
+    if (!out || out_len == 0) return;
+    if (!err || !err[0]) {
+        snprintf(out, out_len, "%s", prefs_t(app, "檔案格式無效。", "文件格式无效。", "Invalid file."));
+        return;
+    }
+    int line_no = 0;
+    if (!strcmp(err, "The custom English translation file is empty.")) {
+        snprintf(out, out_len, "%s", prefs_t(app, "自訂英譯詞表檔案是空的。", "自定义英译词表文件是空的。", err));
+    } else if (strstr(err, "4 MiB normalized UTF-8 size limit")) {
+        snprintf(out, out_len, "%s", prefs_t(app, "轉換為 UTF-8 後超過 4 MiB 上限。", "转换为 UTF-8 后超过 4 MiB 上限。", err));
+    } else if (strstr(err, "4 MiB size limit")) {
+        snprintf(out, out_len, "%s", prefs_t(app, "檔案超過 4 MiB 上限。", "文件超过 4 MiB 上限。", err));
+    } else if (strstr(err, "Binary NUL")) {
+        snprintf(out, out_len, "%s", prefs_t(app, "檔案包含無效的二進位 NUL 字元。", "文件包含无效的二进制 NUL 字符。", err));
+    } else if (strstr(err, "No valid English translation entries")) {
+        snprintf(out, out_len, "%s", prefs_t(app, "檔案內沒有有效的英譯詞條目。", "文件内没有有效的英译词条目。", err));
+    } else if (sscanf(err, "Line %d English key must contain only ASCII letters A-Z.", &line_no) == 1 &&
+               strstr(err, "only ASCII letters A-Z.")) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行英文鍵值只可包含英文字母 A-Z。", "第 %d 行英文键值只可包含英文字母 A-Z。", "Line %d English key must contain only ASCII letters A-Z."), line_no);
+    } else if (sscanf(err, "Line %d must start with a 1-24 letter English word", &line_no) == 1 &&
+               strstr(err, "1-24 letter English word")) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行必須以 1–24 個英文字母開頭，並接 Tab、「=」或空白。", "第 %d 行必须以 1–24 个英文字母开头，并接 Tab、“=”或空格。", "Line %d must start with a 1-24 letter English word followed by TAB, '=', or space."), line_no);
+    } else if (sscanf(err, "Line %d has no translations after the English word.", &line_no) == 1 &&
+               strstr(err, "has no translations")) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行英文單字後缺少譯詞。", "第 %d 行英文单词后缺少译词。", "Line %d has no translations after the English word."), line_no);
+    } else if (sscanf(err, "Line %d has no valid translation candidates.", &line_no) == 1 &&
+               strstr(err, "no valid translation candidates")) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行沒有有效的譯詞候選。", "第 %d 行没有有效的译词候选。", "Line %d has no valid translation candidates."), line_no);
+    } else if (sscanf(err, "Line %d translation candidate cannot start with", &line_no) == 1 &&
+               strstr(err, "cannot start with")) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行譯詞不可由「=」、「:」或「：」開頭。", "第 %d 行译词不可由“=”、“:”或“：”开头。", "Line %d translation candidate cannot start with '=', ':', or '：'."), line_no);
+    } else if (sscanf(err, "Line %d contains an invalid or overly long translation", &line_no) == 1 &&
+               strstr(err, "overly long translation")) {
+        snprintf(out, out_len, prefs_t(app, "第 %d 行譯詞格式無效或超過 24 字上限。", "第 %d 行译词格式无效或超过 24 字上限。", "Line %d contains an invalid or overly long translation (>24 characters)."), line_no);
+    } else {
+        snprintf(out, out_len, "%s", err);
+    }
 }
 
 static void load_custom_assoc_from_disk(PrefsApp *app) {
@@ -3479,12 +3800,11 @@ static void load_custom_assoc_from_disk(PrefsApp *app) {
     FILE *f = fopen(path, "rb");
     if (!f) return;
     app->custom_assoc_has_file = 1;
-    fseek(f, 0, SEEK_END);
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return; }
     long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (n < 0) n = 0;
-    unsigned char *buf = (unsigned char *)malloc((size_t)n);
-    size_t got = buf ? fread(buf, 1, (size_t)n, f) : 0;
+    if (n < 0 || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return; }
+    unsigned char *buf = (unsigned char *)malloc(n > 0 ? (size_t)n : 1);
+    size_t got = (buf && n > 0) ? fread(buf, 1, (size_t)n, f) : 0;
     fclose(f);
     char err[256] = {0};
     if (buf && kk_linux_parse_custom_assoc(buf, got, &app->custom_assoc_text, &app->custom_assoc_heads,
@@ -3554,9 +3874,10 @@ static void set_assoc_error_label(GtkWidget *label, const char *text) {
         gtk_label_set_text(GTK_LABEL(label), "");
         return;
     }
+    gchar *esc = g_markup_escape_text(text, -1);
     char markup[768];
-    snprintf(markup, sizeof(markup), "<span foreground=\"#c0392b\" size=\"small\">%s</span>",
-             g_markup_escape_text(text, -1));
+    snprintf(markup, sizeof(markup), "<span foreground=\"#c0392b\" size=\"small\">%s</span>", esc ? esc : "");
+    g_free(esc);
     gtk_label_set_markup(GTK_LABEL(label), markup);
 }
 
@@ -3597,18 +3918,26 @@ static void on_assoc_import(GtkButton *b, gpointer data) {
         if (!in) {
             set_assoc_error(app, prefs_t(app, "找不到指定的自訂聯想詞檔案。", "找不到指定的自定义联想词文件。", "Selected custom associated-phrase file was not found."));
         } else {
-            fseek(in, 0, SEEK_END);
+            if (fseek(in, 0, SEEK_END) != 0) {
+                set_assoc_error(app, prefs_t(app, "無法讀取指定的自訂聯想詞檔案。", "无法读取指定的自定义联想词文件。", "Could not read the selected custom associated-phrase file."));
+                fclose(in);
+                g_free(path);
+                refresh_assoc_status(app);
+                gtk_widget_destroy(dialog);
+                return;
+            }
             long n = ftell(in);
-            fseek(in, 0, SEEK_SET);
-            if (n > 4 * 1024 * 1024) {
+            if (n < 0 || fseek(in, 0, SEEK_SET) != 0) {
+                set_assoc_error(app, prefs_t(app, "無法讀取指定的自訂聯想詞檔案。", "无法读取指定的自定义联想词文件。", "Could not read the selected custom associated-phrase file."));
+            } else if (n > 4 * 1024 * 1024) {
                 char msg[320];
                 snprintf(msg, sizeof(msg), "%s%s",
                          prefs_t(app, "無法匯入自訂聯想詞表：", "无法导入自定义联想词表：", "Could not import custom associated-phrase table: "),
                          prefs_t(app, "檔案超過 4 MiB 上限。", "文件超过 4 MiB 上限。", "File exceeds the 4 MiB size limit."));
                 set_assoc_error(app, msg);
             } else {
-                unsigned char *buf = (unsigned char *)malloc((size_t)n);
-                size_t got = buf ? fread(buf, 1, (size_t)n, in) : 0;
+                unsigned char *buf = (unsigned char *)malloc(n > 0 ? (size_t)n : 1);
+                size_t got = (buf && n > 0) ? fread(buf, 1, (size_t)n, in) : 0;
                 char *normalized = NULL;
                 int heads = 0, tails = 0;
                 char err[256] = {0};
@@ -3673,10 +4002,9 @@ static void load_custom_english_from_disk(PrefsApp *app) {
     FILE *f = fopen(path, "rb");
     if (!f) return;
     app->custom_en_has_file = 1;
-    fseek(f, 0, SEEK_END);
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return; }
     long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (n < 0) n = 0;
+    if (n < 0 || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return; }
     unsigned char *buf = (unsigned char *)malloc(n > 0 ? (size_t)n : 1);
     size_t got = (buf && n > 0) ? fread(buf, 1, (size_t)n, f) : 0;
     fclose(f);
@@ -3762,10 +4090,18 @@ static void on_english_import(GtkButton *b, gpointer data) {
         if (!in) {
             set_english_error(app, prefs_t(app, "找不到指定的自訂英譯詞表檔案。", "找不到指定的自定义英译词表文件。", "Selected custom English translation file was not found."));
         } else {
-            fseek(in, 0, SEEK_END);
+            if (fseek(in, 0, SEEK_END) != 0) {
+                set_english_error(app, prefs_t(app, "無法讀取指定的自訂英譯詞表檔案。", "无法读取指定的自定义英译词表文件。", "Could not read the selected custom English translation file."));
+                fclose(in);
+                g_free(path);
+                refresh_english_status(app);
+                gtk_widget_destroy(dialog);
+                return;
+            }
             long n = ftell(in);
-            fseek(in, 0, SEEK_SET);
-            if (n > 4 * 1024 * 1024) {
+            if (n < 0 || fseek(in, 0, SEEK_SET) != 0) {
+                set_english_error(app, prefs_t(app, "無法讀取指定的自訂英譯詞表檔案。", "无法读取指定的自定义英译词表文件。", "Could not read the selected custom English translation file."));
+            } else if (n > 4 * 1024 * 1024) {
                 char msg[320];
                 snprintf(msg, sizeof(msg), "%s%s",
                          prefs_t(app, "無法匯入自訂英譯詞表：", "无法导入自定义英译词表：", "Could not import custom English translation table: "),
@@ -3787,10 +4123,12 @@ static void on_english_import(GtkButton *b, gpointer data) {
                     mark_dirty(app);
                     normalized = NULL;
                 } else {
+                    char localized[256];
                     char msg[360];
+                    localize_english_error(app, err, localized, sizeof(localized));
                     snprintf(msg, sizeof(msg), "%s%s",
                              prefs_t(app, "無法匯入自訂英譯詞表：", "无法导入自定义英译词表：", "Could not import custom English translation table: "),
-                             err[0] ? err : "Invalid file.");
+                             localized);
                     set_english_error(app, msg);
                 }
                 free(normalized);
@@ -3926,6 +4264,7 @@ static void on_snip_add_cat(GtkButton *b, gpointer data) {
     app->snip_sel = insert;
     gtk_entry_set_text(GTK_ENTRY(app->snip_name), "");
     refresh_snips(app);
+    app->snips_dirty = 1;
     mark_dirty(app);
 }
 
@@ -3957,6 +4296,7 @@ static void on_snip_del_cat(GtkButton *b, gpointer data) {
     app->snip_sel = app->snip_sel > 0 ? app->snip_sel - 1 : 0;
     if (app->snip_count <= 0) app->snip_sel = -1;
     refresh_snips(app);
+    app->snips_dirty = 1;
     mark_dirty(app);
 }
 
@@ -3974,6 +4314,7 @@ static void on_snip_del_item(GtkButton *b, gpointer data) {
     cat->count--;
     cat->items[cat->count] = NULL;
     refresh_snip_items(app);
+    app->snips_dirty = 1;
     mark_dirty(app);
 }
 
@@ -3992,6 +4333,7 @@ static void move_snip_item(PrefsApp *app, int delta) {
         gtk_tree_selection_select_path(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->snip_items)), path);
         gtk_tree_path_free(path);
     }
+    app->snips_dirty = 1;
     mark_dirty(app);
 }
 
@@ -4016,6 +4358,7 @@ static void on_snip_add_item(GtkButton *b, gpointer data) {
     if (!item[0] || !snip_append_item(cat, item)) return;
     gtk_entry_set_text(GTK_ENTRY(app->snip_item), "");
     refresh_snips(app);
+    app->snips_dirty = 1;
     mark_dirty(app);
 }
 
@@ -4024,6 +4367,7 @@ static void on_snip_grid(GtkToggleButton *b, gpointer data) {
     if (app->suppress || app->snip_sel < 0) return;
     if (app->snips[app->snip_sel].is_builtin) return;
     app->snips[app->snip_sel].is_button_list = gtk_toggle_button_get_active(b);
+    app->snips_dirty = 1;
     mark_dirty(app);
 }
 
@@ -5386,15 +5730,30 @@ static void format_release_asset_name(const char *ver, int prefer_rpm, const cha
     }
 }
 
+static uint64_t g_copy_atomic_seq = 0;
+
 static int copy_file_atomic_0644(const char *src_path, const char *dest_path) {
     if (!src_path || !dest_path || !src_path[0] || !dest_path[0]) return -1;
-    char part_path[1152];
-    int pn = snprintf(part_path, sizeof(part_path), "%s.part.%d", dest_path, (int)getpid());
-    if (pn < 0 || (size_t)pn >= sizeof(part_path)) return -1;
-
     FILE *in = fopen(src_path, "rb");
     if (!in) return -1;
-    int out_fd = open(part_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+
+    char part_path[1152];
+    int out_fd = -1;
+    for (int attempt = 0; attempt < 16; attempt++) {
+        uint64_t seq = __atomic_add_fetch(&g_copy_atomic_seq, 1, __ATOMIC_RELAXED);
+        int pn = snprintf(part_path, sizeof(part_path), "%s.part.%d.%llu",
+                          dest_path, (int)getpid(), (unsigned long long)seq);
+        if (pn < 0 || (size_t)pn >= sizeof(part_path)) {
+            fclose(in);
+            return -1;
+        }
+        out_fd = open(part_path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+        if (out_fd >= 0) break;
+        if (errno != EEXIST) {
+            fclose(in);
+            return -1;
+        }
+    }
     if (out_fd < 0) {
         fclose(in);
         return -1;
@@ -6651,6 +7010,154 @@ static int run_prefs_sync_selftest(PrefsApp *app) {
                 return 1;
             }
         }
+        /* Philosophy alignment: verify GMarkupParser snippets round-trip (entities, multiline, >1024B, BOM,
+         * out-of-order keys, <true/>, corrupt XML banner) and localized assoc/english error helpers. */
+        {
+            char snip_path[4200];
+            snprintf(snip_path, sizeof(snip_path), "%s/UserCannedMessages.plist", app->sess.user_dir);
+            const char *cat_name = "R&D <Lab> \"Quotes\" 'Apos'";
+            char long_item[1700];
+            size_t pos = 0;
+            pos += (size_t)snprintf(long_item + pos, sizeof(long_item) - pos, "Line1 & <tag> \"q\" 'a' &amp;\nLine2 ");
+            while (pos + 12 < sizeof(long_item) - 1) {
+                memcpy(long_item + pos, "ABCDEFGHIJ", 10);
+                pos += 10;
+            }
+            long_item[pos] = '\0';
+
+            SnipCat *c_test = snip_append_cat(app);
+            if (!c_test) {
+                fprintf(stderr, "prefs-sync-selftest: snip_append_cat failed\n");
+                return 1;
+            }
+            snprintf(c_test->name, sizeof(c_test->name), "%s", cat_name);
+            c_test->is_builtin = 0;
+            c_test->is_button_list = 1;
+            snip_append_item(c_test, long_item);
+            if (save_snips(app) != 0) {
+                fprintf(stderr, "prefs-sync-selftest: save_snips #1 failed\n");
+                return 1;
+            }
+            load_snips(app);
+            if (save_snips(app) != 0) {
+                fprintf(stderr, "prefs-sync-selftest: save_snips #2 failed\n");
+                return 1;
+            }
+            load_snips(app);
+            int matched = 0;
+            for (int i = 0; i < app->snip_count; i++) {
+                if (!app->snips[i].is_builtin && !strcmp(app->snips[i].name, cat_name) &&
+                    app->snips[i].is_button_list == 1 && app->snips[i].count == 1 &&
+                    !strcmp(app->snips[i].items[0], long_item)) {
+                    matched = 1;
+                }
+            }
+            if (!matched) {
+                fprintf(stderr, "prefs-sync-selftest: snippets XML round-trip corrupted entities or >1024B item\n");
+                return 1;
+            }
+            /* Verify UTF-8 BOM + out-of-order keys + <true/> tag parsing. */
+            const char *bom_xml =
+                "\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                "<plist version=\"1.0\"><dict><key>CannedMessages</key><array><dict>"
+                "<key>Messages</key><array><string>A &amp; B</string></array>"
+                "<key>IsButtonList</key><true/>"
+                "<key>Name</key><string>BOM&amp;Order</string>"
+                "</dict></array></dict></plist>\n";
+            if (kk_linux_write_atomic(snip_path, bom_xml, strlen(bom_xml), 1) != 0) {
+                fprintf(stderr, "prefs-sync-selftest: failed writing BOM snippet fixture\n");
+                return 1;
+            }
+            load_snips(app);
+            if (app->snip_load_err[0] || app->snip_count < 1 || app->snips[0].is_builtin ||
+                strcmp(app->snips[0].name, "BOM&Order") != 0 || !app->snips[0].is_button_list ||
+                app->snips[0].count != 1 || strcmp(app->snips[0].items[0], "A & B") != 0) {
+                fprintf(stderr, "prefs-sync-selftest: BOM/out-of-order/<true/> snippet parse failed\n");
+                return 1;
+            }
+            /* Verify deeply nested unrelated metadata (>32 levels) and CDATA text preserve CannedMessages. */
+            GString *deep_xml = g_string_new("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>DeepMeta</key>");
+            for (int d = 0; d < 40; d++) g_string_append(deep_xml, "<dict><key>k</key>");
+            g_string_append(deep_xml, "<string>v</string>");
+            for (int d = 0; d < 40; d++) g_string_append(deep_xml, "</dict>");
+            g_string_append(deep_xml,
+                "<key>CannedMessages</key><array><dict><key>Name</key><string><![CDATA[Deep&CDATA]]></string>"
+                "<key>Messages</key><array><string><![CDATA[A & B <CDATA>]]></string></array></dict></array></dict></plist>\n");
+            if (kk_linux_write_atomic(snip_path, deep_xml->str, deep_xml->len, 1) != 0) {
+                g_string_free(deep_xml, TRUE);
+                fprintf(stderr, "prefs-sync-selftest: failed writing deep/CDATA snippet fixture\n");
+                return 1;
+            }
+            g_string_free(deep_xml, TRUE);
+            load_snips(app);
+            if (app->snip_load_failed || app->snip_load_err[0] || app->snip_count < 1 ||
+                app->snips[0].is_builtin || strcmp(app->snips[0].name, "Deep&CDATA") != 0 ||
+                app->snips[0].count != 1 || strcmp(app->snips[0].items[0], "A & B <CDATA>") != 0) {
+                fprintf(stderr, "prefs-sync-selftest: deep nesting (>32) / CDATA snippet parse failed\n");
+                return 1;
+            }
+
+            /* Verify corrupt UserCannedMessages.plist surfaces a visible error across load_all
+             * and is NEVER overwritten by save_snips() or unrelated save_all(). */
+            const char *bad_xml = "<plist><dict><broken>";
+            if (kk_linux_write_atomic(snip_path, bad_xml, strlen(bad_xml), 1) != 0) {
+                fprintf(stderr, "prefs-sync-selftest: failed writing corrupt snippet fixture\n");
+                return 1;
+            }
+            load_all(app);
+            const char *err_txt = app->error ? gtk_label_get_text(GTK_LABEL(app->error)) : "";
+            if (!app->snip_load_failed || !err_txt || !err_txt[0]) {
+                fprintf(stderr, "prefs-sync-selftest: corrupt UserCannedMessages.plist did not populate error banner\n");
+                return 1;
+            }
+            if (save_snips(app) == 0) {
+                fprintf(stderr, "prefs-sync-selftest: save_snips overwrote corrupt UserCannedMessages.plist\n");
+                return 1;
+            }
+            if (!save_all(app)) {
+                fprintf(stderr, "prefs-sync-selftest: unrelated save_all failed when UserCannedMessages.plist was unmodified\n");
+                return 1;
+            }
+            gchar *disk_after = NULL;
+            gsize disk_after_len = 0;
+            if (!g_file_get_contents(snip_path, &disk_after, &disk_after_len, NULL) ||
+                strcmp(disk_after ? disk_after : "", bad_xml) != 0) {
+                g_free(disk_after);
+                fprintf(stderr, "prefs-sync-selftest: save_all clobbered corrupt UserCannedMessages.plist on disk\n");
+                return 1;
+            }
+            g_free(disk_after);
+            err_txt = app->error ? gtk_label_get_text(GTK_LABEL(app->error)) : "";
+            if (!err_txt || !err_txt[0]) {
+                fprintf(stderr, "prefs-sync-selftest: save_all cleared corrupt snippet error banner\n");
+                return 1;
+            }
+            unlink(snip_path);
+            load_all(app);
+
+            /* Verify localized assoc & english import error helpers preserve line numbers across locales. */
+            char saved_lang[16];
+            snprintf(saved_lang, sizeof(saved_lang), "%s", app->ui_lang_code);
+            char loc_buf[256];
+            snprintf(app->ui_lang_code, sizeof(app->ui_lang_code), "zh-HK");
+            localize_assoc_error(app, "Line 7 has no continuation tails after the delimiter.", loc_buf, sizeof(loc_buf));
+            if (!strstr(loc_buf, "第 7 行")) {
+                fprintf(stderr, "prefs-sync-selftest: localize_assoc_error zh-HK failed: '%s'\n", loc_buf);
+                return 1;
+            }
+            localize_english_error(app, "Line 3 English key must contain only ASCII letters A-Z.", loc_buf, sizeof(loc_buf));
+            if (!strstr(loc_buf, "第 3 行")) {
+                fprintf(stderr, "prefs-sync-selftest: localize_english_error zh-HK failed: '%s'\n", loc_buf);
+                return 1;
+            }
+            snprintf(app->ui_lang_code, sizeof(app->ui_lang_code), "en");
+            localize_assoc_error(app, "Line 7 has no continuation tails after the delimiter.", loc_buf, sizeof(loc_buf));
+            if (strcmp(loc_buf, "Line 7 has no continuation tails after the delimiter.") != 0) {
+                fprintf(stderr, "prefs-sync-selftest: localize_assoc_error en mismatch: '%s'\n", loc_buf);
+                return 1;
+            }
+            snprintf(app->ui_lang_code, sizeof(app->ui_lang_code), "%s", saved_lang);
+        }
     }
     remember_plist_mtime(app);
     g_timeout_add(200, prefs_sync_selftest_reload_write, app);
@@ -6713,46 +7220,6 @@ static gboolean on_prefs_key(GtkWidget *widget, GdkEventKey *event, gpointer dat
     return FALSE;
 }
 
-static const char *dump_pick(const char *lang, const char *hk, const char *cn, const char *en) {
-    if (lang && !strcmp(lang, "en")) return en;
-    if (lang && !strcmp(lang, "zh-CN")) return cn;
-    return hk;
-}
-
-/* Preferences dump uses the same CinHelper / Preferences names as the General tab. */
-static void dump_prefs_im_name(const char *lang, const char *id, const char *fallback,
-                               char *out, size_t out_len) {
-    const char *name = NULL;
-    if (id) {
-        if (!strcmp(id, "SmartCantonese")) {
-            name = dump_pick(lang, "智慧粵語", "智慧粤语", "Smart Cantonese");
-        } else if (!strcmp(id, "Generic-Relaxhk-cin")) {
-            name = dump_pick(lang, "鬆馳耶魯", "松驰耶鲁", "RelaxHK Cantonese (鬆馳耶魯)");
-        } else if (!strcmp(id, "Generic-NewYale-cin")) {
-            name = dump_pick(lang, "新耶魯", "新耶鲁", "NewYale Cantonese (新耶魯)");
-        } else if (!strcmp(id, "Generic-simplex-cin")) {
-            name = dump_pick(lang, "速成三代", "速成三代", "Quick 3");
-        } else if (!strcmp(id, "Generic-cj-cin")) {
-            name = dump_pick(lang, "倉頡三代", "仓颉三代", "Cangjie 3");
-        } else if (!strcmp(id, "Generic-simplex5-hk-cin")) {
-            name = dump_pick(lang, "速成五代（香港）", "速成五代（香港）", "Quick 5 (HK)");
-        } else if (!strcmp(id, "Generic-cj5-hk-cin")) {
-            name = dump_pick(lang, "倉頡五代（香港）", "仓颉五代（香港）", "Cangjie 5 (HK)");
-        } else if (!strcmp(id, "BlendedMixed")) {
-            name = dump_pick(lang, "混合輸入（倉頡＋粵語＋英譯）", "混合输入（仓颉＋粤语＋英译）", "Mixed (Cangjie + Cantonese + EN)");
-        } else if (!strcmp(id, "Generic-stroke5-cin")) {
-            name = dump_pick(lang, "五筆畫", "五笔画", "5-Stroke");
-        } else if (!strcmp(id, "HanyuPinyin")) {
-            name = dump_pick(lang, "漢語拼音", "汉语拼音", "Hanyu Pinyin");
-        } else if (!strcmp(id, "SmartMandarin")) {
-            name = dump_pick(lang, "好打注音", "好打注音", "Smart Phonetic");
-        } else if (!strcmp(id, "TraditionalMandarin")) {
-            name = dump_pick(lang, "傳統注音", "传统注音", "Traditional Phonetic");
-        }
-    }
-    snprintf(out, out_len, "%s", name ? name : (fallback && fallback[0] ? fallback : (id ? id : "")));
-}
-
 static int dump_ux(void) {
     KkLinuxSession sess;
     char lang[16];
@@ -6762,6 +7229,13 @@ static int dump_ux(void) {
     const char **tabs = tabs_hk;
     int i;
 
+    memset(&sess, 0, sizeof(sess));
+    if (kk_linux_session_open(&sess, NULL, NULL) != 0) {
+        fprintf(stderr, "keykey-preferences --dump-ux: %s\n",
+                sess.runtime_error[0] ? sess.runtime_error : "session initialization failed");
+        return 1;
+    }
+
     printf("preferences_tabs=9\n");
     printf("floating_bar=1\n");
     printf("candidate_panel=1\n");
@@ -6769,64 +7243,53 @@ static int dump_ux(void) {
     printf("punctuation_keyboard=1\n");
     printf("ssot=KeyKey\n");
 
-    memset(&sess, 0, sizeof(sess));
     snprintf(lang, sizeof(lang), "zh-HK");
-    if (kk_linux_session_open(&sess, NULL, NULL) == 0) {
-        KkPlist *g = kk_linux_plist_open(&sess, NULL);
-        char *saved = kk_linux_plist_get(g, "UiLanguage", "zh-HK");
-        normalize_ui_language(saved && saved[0] ? saved : "zh-HK", lang, sizeof(lang));
-        free(saved);
-        kk_linux_plist_close(g);
-        if (!strcmp(lang, "en")) tabs = tabs_en;
-        else if (!strcmp(lang, "zh-CN")) tabs = tabs_cn;
-        printf("ui_language=%s\n", lang);
-        printf("window_title=%s\n", !strcmp(lang, "en") ? "KeyKey — Preferences" :
-               !strcmp(lang, "zh-CN") ? "KeyKey — 偏好设置" : "KeyKey — 偏好設定");
-        for (i = 0; i < 9; i++) {
-            printf("tab.%d=%s\n", i, tabs[i]);
-        }
-        printf("sandbox_placeholder=%s\n",
-               !strcmp(lang, "en") ? "Type here with KeyKey to test..." :
-               !strcmp(lang, "zh-CN") ? "在此处直接切换 KeyKey 测试输入..." :
-               "在此處直接切換 KeyKey 測試輸入...");
-        printf("gear_symbols=%s\n",
-               !strcmp(lang, "en") ? "Symbols & Snippets (Ctrl+Alt+.)" :
-               !strcmp(lang, "zh-CN") ? "符号与罐头讯息表 (Ctrl+Alt+.)" :
-               "符號與罐頭訊息表 (Ctrl+Alt+.)");
-        printf("gear_keyboard=%s\n",
-               !strcmp(lang, "en") ? "Punctuation Keyboard (Ctrl+Alt+,)" :
-               !strcmp(lang, "zh-CN") ? "标点符号键盘 (Ctrl+Alt+,)" :
-               "標點符號鍵盤 (Ctrl+Alt+,)");
-        printf("gear_reverse=%s\n",
-               !strcmp(lang, "en") ? "Reverse Lookup" :
-               !strcmp(lang, "zh-CN") ? "反查编码" : "反查編碼");
-        printf("symbol_window_title=%s\n",
-               !strcmp(lang, "en") ? "Symbols & Snippets" :
-               !strcmp(lang, "zh-CN") ? "符号与罐头讯息表" : "符號與罐頭訊息表");
-        printf("punctuation_window_title=%s\n",
-               !strcmp(lang, "en") ? "Punctuation Keyboard" :
-               !strcmp(lang, "zh-CN") ? "标点符号键盘" : "標點符號鍵盤");
-        {
-            KkImInfo *ims = NULL;
-            int n = kk_linux_list_ims_all(&sess, 0, &ims);
-            sort_custom_im_list(sess.user_dir, ims, n);
-            for (i = 0; i < n; i++) {
-                char prefs_name[128];
-                dump_prefs_im_name(lang, ims[i].identifier, ims[i].localized_name,
-                                   prefs_name, sizeof(prefs_name));
-                if (strncmp(ims[i].identifier, "Generic-", 8) == 0) {
-                    char custom[128];
-                    if (kk_linux_custom_cin_localized_name(&sess, ims[i].identifier, lang,
-                                                           custom, sizeof(custom))) {
-                        snprintf(prefs_name, sizeof(prefs_name), "%s", custom);
-                    }
-                }
-                printf("im.%s=%s\n", ims[i].identifier, prefs_name);
-            }
-            kk_linux_ims_free(ims);
-        }
-        kk_linux_session_close(&sess);
+    KkPlist *g = kk_linux_plist_open(&sess, NULL);
+    char *saved = kk_linux_plist_get(g, "UiLanguage", "zh-HK");
+    normalize_ui_language(saved && saved[0] ? saved : "zh-HK", lang, sizeof(lang));
+    free(saved);
+    kk_linux_plist_close(g);
+    if (!strcmp(lang, "en")) tabs = tabs_en;
+    else if (!strcmp(lang, "zh-CN")) tabs = tabs_cn;
+    printf("ui_language=%s\n", lang);
+    printf("window_title=%s\n", kk_linux_pick_ui_lang(lang, "KeyKey — 偏好設定", "KeyKey — 偏好设置", "KeyKey — Preferences"));
+    for (i = 0; i < 9; i++) {
+        printf("tab.%d=%s\n", i, tabs[i]);
     }
+    printf("sandbox_placeholder=%s\n",
+           kk_linux_pick_ui_lang(lang,
+                                 "在此處直接切換 KeyKey 測試輸入...",
+                                 "在此处直接切换 KeyKey 测试输入...",
+                                 "Type here with KeyKey to test..."));
+    printf("gear_symbols=%s\n",
+           kk_linux_pick_ui_lang(lang,
+                                 "符號與罐頭訊息表 (Ctrl+Alt+.)",
+                                 "符号与罐头讯息表 (Ctrl+Alt+.)",
+                                 "Symbols & Snippets (Ctrl+Alt+.)"));
+    printf("gear_keyboard=%s\n",
+           kk_linux_pick_ui_lang(lang,
+                                 "標點符號鍵盤 (Ctrl+Alt+,)",
+                                 "标点符号键盘 (Ctrl+Alt+,)",
+                                 "Punctuation Keyboard (Ctrl+Alt+,)"));
+    printf("gear_reverse=%s\n",
+           kk_linux_pick_ui_lang(lang, "反查編碼", "反查编码", "Reverse Lookup"));
+    printf("symbol_window_title=%s\n",
+           kk_linux_pick_ui_lang(lang, "符號與罐頭訊息表", "符号与罐头讯息表", "Symbols & Snippets"));
+    printf("punctuation_window_title=%s\n",
+           kk_linux_pick_ui_lang(lang, "標點符號鍵盤", "标点符号键盘", "Punctuation Keyboard"));
+    {
+        KkImInfo *ims = NULL;
+        int n = kk_linux_list_ims_all(&sess, 0, &ims);
+        sort_custom_im_list(sess.user_dir, ims, n);
+        for (i = 0; i < n; i++) {
+            char prefs_name[128];
+            kk_linux_prefs_im_name(&sess, ims[i].identifier, ims[i].localized_name,
+                                   lang, prefs_name, sizeof(prefs_name));
+            printf("im.%s=%s\n", ims[i].identifier, prefs_name);
+        }
+        kk_linux_ims_free(ims);
+    }
+    kk_linux_session_close(&sess);
     return 0;
 }
 
@@ -7180,11 +7643,30 @@ int main(int argc, char **argv) {
     }
     PrefsApp app;
     memset(&app, 0, sizeof(app));
-    if (kk_linux_session_open(&app.sess, NULL, NULL) != 0) return 1;
+    if (kk_linux_session_open(&app.sess, NULL, NULL) != 0) {
+        fprintf(stderr, "keykey-preferences: %s\n",
+                app.sess.runtime_error[0] ? app.sess.runtime_error : "session initialization failed");
+        if (!sync_selftest) {
+            char lang[16];
+            kk_linux_boot_ui_language(NULL, lang, sizeof(lang));
+            GtkWidget *dialog = gtk_message_dialog_new(
+                NULL, 0, GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE, "%s",
+                kk_linux_pick_ui_lang(lang,
+                    "無法啟動 KeyKey 偏好設定。請確認詞庫檔案（Databases/KeyKeyLexicon.klm）存在且可讀取。",
+                    "无法启动 KeyKey 偏好设置。请确认词库文件（Databases/KeyKeyLexicon.klm）存在且可读取。",
+                    "Could not start KeyKey Preferences. Confirm that Databases/KeyKeyLexicon.klm exists and is readable."));
+            if (app.sess.runtime_error[0]) {
+                gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", app.sess.runtime_error);
+            }
+            gtk_dialog_run(GTK_DIALOG(dialog));
+            gtk_widget_destroy(dialog);
+        }
+        return 1;
+    }
     {
         KkPlist *g = kk_linux_plist_open(&app.sess, NULL);
         char *lang = kk_linux_plist_get(g, "UiLanguage", "zh-HK");
-        snprintf(app.ui_lang_code, sizeof(app.ui_lang_code), "%s", lang && lang[0] ? lang : "zh-HK");
+        kk_linux_normalize_ui_lang(lang && lang[0] ? lang : "zh-HK", app.ui_lang_code, sizeof(app.ui_lang_code));
         free(lang);
         kk_linux_plist_close(g);
     }

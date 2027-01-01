@@ -16,6 +16,40 @@ typedef struct {
     int tail_count;
 } AssocHead;
 
+typedef struct {
+    AssocHead *items;
+    int count;
+    int cap;
+    int *slots;
+    int slot_cap;
+} AssocTable;
+
+static uint32_t fnv1a_str(const char *s);
+
+static void assoc_table_free(AssocTable *tbl) {
+    free(tbl->items);
+    free(tbl->slots);
+    memset(tbl, 0, sizeof(*tbl));
+}
+
+static int assoc_table_rehash(AssocTable *tbl, int next_cap) {
+    int *next_slots = (int *)malloc((size_t)next_cap * sizeof(int));
+    if (!next_slots) return -1;
+    for (int i = 0; i < next_cap; i++) next_slots[i] = -1;
+    uint32_t mask = (uint32_t)(next_cap - 1);
+    for (int i = 0; i < tbl->count; i++) {
+        uint32_t idx = fnv1a_str(tbl->items[i].head) & mask;
+        while (next_slots[idx] >= 0) {
+            idx = (idx + 1u) & mask;
+        }
+        next_slots[idx] = i;
+    }
+    free(tbl->slots);
+    tbl->slots = next_slots;
+    tbl->slot_cap = next_cap;
+    return 0;
+}
+
 static int is_trim_ws(unsigned char c) {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
@@ -111,20 +145,40 @@ static int tail_sep_len(const char *s) {
 }
 
 
-static AssocHead *find_head(AssocHead **heads, int *count, int *cap, const char *head) {
-    for (int i = 0; i < *count; i++) {
-        if (!strcmp((*heads)[i].head, head)) return &(*heads)[i];
+static AssocHead *find_head(AssocTable *tbl, const char *head) {
+    if (tbl->slot_cap == 0) {
+        if (assoc_table_rehash(tbl, 128) != 0) return NULL;
     }
-    if (*count >= *cap) {
-        int next = *cap ? *cap * 2 : 64;
-        AssocHead *grown = (AssocHead *)realloc(*heads, (size_t)next * sizeof(AssocHead));
+    uint32_t mask = (uint32_t)(tbl->slot_cap - 1);
+    uint32_t idx = fnv1a_str(head) & mask;
+    while (tbl->slots[idx] >= 0) {
+        int pos = tbl->slots[idx];
+        if (!strcmp(tbl->items[pos].head, head)) return &tbl->items[pos];
+        idx = (idx + 1u) & mask;
+    }
+    if ((tbl->count + 1) * 2 > tbl->slot_cap) {
+        int next_cap = tbl->slot_cap * 2;
+        if (next_cap <= tbl->slot_cap || assoc_table_rehash(tbl, next_cap) != 0) {
+            return NULL;
+        }
+        mask = (uint32_t)(tbl->slot_cap - 1);
+        idx = fnv1a_str(head) & mask;
+        while (tbl->slots[idx] >= 0) {
+            idx = (idx + 1u) & mask;
+        }
+    }
+    if (tbl->count >= tbl->cap) {
+        int next = tbl->cap ? tbl->cap * 2 : 64;
+        AssocHead *grown = (AssocHead *)realloc(tbl->items, (size_t)next * sizeof(AssocHead));
         if (!grown) return NULL;
-        *heads = grown;
-        *cap = next;
+        tbl->items = grown;
+        tbl->cap = next;
     }
-    AssocHead *h = &(*heads)[(*count)++];
+    int pos = tbl->count++;
+    AssocHead *h = &tbl->items[pos];
     memset(h, 0, sizeof(*h));
     snprintf(h->head, sizeof(h->head), "%s", head);
+    tbl->slots[idx] = pos;
     return h;
 }
 
@@ -161,14 +215,15 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
     char *text = kk_linux_decode_traditional_text(bytes, n, err, err_len);
     if (!text) return -1;
 
-    AssocHead *table = NULL;
-    int head_count = 0;
-    int head_cap = 0;
+    AssocTable table;
+    memset(&table, 0, sizeof(table));
     int line_no = 0;
-    char *save = NULL;
-    for (char *line = strtok_r(text, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+    char *cur = text;
+    while (cur) {
+        char *nl = strchr(cur, '\n');
+        if (nl) *nl = 0;
         line_no++;
-        char *start = line;
+        char *start = cur;
         int ws_step = 0;
         while ((ws_step = trim_ws_prefix_len(start)) > 0) {
             start += ws_step;
@@ -178,12 +233,14 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
             end -= ws_step;
         }
         *end = 0;
-        if (!start[0]) continue;
-        if (start[0] == '#' || start[0] == ';' || (start[0] == '/' && start[1] == '/')) continue;
+        if (!start[0] || start[0] == '#' || start[0] == ';' || (start[0] == '/' && start[1] == '/')) {
+            cur = nl ? (nl + 1) : NULL;
+            continue;
+        }
         if (((unsigned char)start[0] <= 0x1f) || (unsigned char)start[0] == 0x7f ||
             ((unsigned char)start[0] == 0xc2 && (unsigned char)start[1] >= 0x80 && (unsigned char)start[1] <= 0x9f)) {
             snprintf(err, err_len, "Line %d contains an invalid control character.", line_no);
-            free(table);
+            assoc_table_free(&table);
             free(text);
             return -1;
         }
@@ -191,16 +248,16 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
         int head_len = utf8_len((unsigned char)start[0]);
         if (head_len <= 0 || (int)strlen(start) <= head_len) {
             snprintf(err, err_len, "Line %d is incomplete (expected a 2+ character phrase or 'head<TAB>tail1,tail2').", line_no);
-            free(table);
+            assoc_table_free(&table);
             free(text);
             return -1;
         }
         char head[8] = {0};
         memcpy(head, start, (size_t)head_len);
-        AssocHead *h = find_head(&table, &head_count, &head_cap, head);
+        AssocHead *h = find_head(&table, head);
         if (!h) {
             snprintf(err, err_len, "Out of memory.");
-            free(table);
+            assoc_table_free(&table);
             free(text);
             return -1;
         }
@@ -210,7 +267,7 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
             while (*after && delim_len(after)) after += delim_len(after);
             if (!*after) {
                 snprintf(err, err_len, "Line %d has no continuation tails after the delimiter.", line_no);
-                free(table);
+                assoc_table_free(&table);
                 free(text);
                 return -1;
             }
@@ -225,7 +282,7 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
                     int len = utf8_len((unsigned char)*p);
                     if (len <= 0) {
                         snprintf(err, err_len, "Line %d contains an invalid control character.", line_no);
-                        free(table);
+                        assoc_table_free(&table);
                         free(text);
                         return -1;
                     }
@@ -235,21 +292,21 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
                 size_t tlen = (size_t)(p - tok);
                 if (tlen >= sizeof(buf)) {
                     snprintf(err, err_len, "Line %d contains an invalid or overly long tail (>16 characters).", line_no);
-                    free(table);
+                    assoc_table_free(&table);
                     free(text);
                     return -1;
                 }
                 memcpy(buf, tok, tlen);
                 buf[tlen] = 0;
                 if (add_tail(h, buf, err, err_len, line_no) != 0) {
-                    free(table);
+                    assoc_table_free(&table);
                     free(text);
                     return -1;
                 }
             }
             if (!saw_tail) {
                 snprintf(err, err_len, "Line %d has no valid continuation tails.", line_no);
-                free(table);
+                assoc_table_free(&table);
                 free(text);
                 return -1;
             }
@@ -257,14 +314,14 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
             for (const char *p = after; *p; ) {
                 if (tail_sep_len(p) || trim_ws_prefix_len(p) > 0) {
                     snprintf(err, err_len, "Line %d contains unexpected whitespace or delimiter inside a phrase.", line_no);
-                    free(table);
+                    assoc_table_free(&table);
                     free(text);
                     return -1;
                 }
                 int len = utf8_len((unsigned char)*p);
                 if (len <= 0) {
                     snprintf(err, err_len, "Line %d contains an invalid control character.", line_no);
-                    free(table);
+                    assoc_table_free(&table);
                     free(text);
                     return -1;
                 }
@@ -272,47 +329,53 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
             }
             if (add_tail(h, after, err, err_len, line_no) != 0) {
                 snprintf(err, err_len, "Line %d contains an invalid or overly long phrase (>17 characters).", line_no);
-                free(table);
+                assoc_table_free(&table);
                 free(text);
                 return -1;
             }
         }
+        cur = nl ? (nl + 1) : NULL;
     }
 
     size_t cap = 64;
-    for (int i = 0; i < head_count; i++) {
-        cap += strlen(table[i].head) + 4;
-        for (int t = 0; t < table[i].tail_count; t++) cap += strlen(table[i].tails[t]) + 2;
+    for (int i = 0; i < table.count; i++) {
+        cap += strlen(table.items[i].head) + 4;
+        for (int t = 0; t < table.items[i].tail_count; t++) cap += strlen(table.items[i].tails[t]) + 2;
     }
     char *out = (char *)malloc(cap);
     if (!out) {
-        free(table);
+        assoc_table_free(&table);
         free(text);
         snprintf(err, err_len, "Out of memory.");
         return -1;
     }
-    out[0] = 0;
+    size_t used = 0;
     int total_heads = 0, total_tails = 0;
-    for (int i = 0; i < head_count; i++) {
-        if (table[i].tail_count == 0) continue;
+    for (int i = 0; i < table.count; i++) {
+        if (table.items[i].tail_count == 0) continue;
         total_heads++;
-        total_tails += table[i].tail_count;
-        strcat(out, table[i].head);
-        strcat(out, "\t");
-        for (int t = 0; t < table[i].tail_count; t++) {
-            if (t) strcat(out, ",");
-            strcat(out, table[i].tails[t]);
+        total_tails += table.items[i].tail_count;
+        size_t hlen = strlen(table.items[i].head);
+        memcpy(out + used, table.items[i].head, hlen);
+        used += hlen;
+        out[used++] = '\t';
+        for (int t = 0; t < table.items[i].tail_count; t++) {
+            if (t) out[used++] = ',';
+            size_t tlen = strlen(table.items[i].tails[t]);
+            memcpy(out + used, table.items[i].tails[t], tlen);
+            used += tlen;
         }
-        strcat(out, "\n");
+        out[used++] = '\n';
     }
-    free(table);
+    out[used] = 0;
+    assoc_table_free(&table);
     free(text);
     if (total_heads == 0 || total_tails == 0) {
         free(out);
         snprintf(err, err_len, "No valid associated-phrase entries were found in the file.");
         return -1;
     }
-    if (strlen(out) > ASSOC_MAX_BYTES) {
+    if (used > ASSOC_MAX_BYTES) {
         free(out);
         snprintf(err, err_len, "The custom associated-phrase file exceeds the 4 MiB normalized UTF-8 size limit.");
         return -1;
@@ -324,7 +387,7 @@ int kk_linux_parse_custom_assoc(const unsigned char *bytes, size_t n,
     return 0;
 }
 
-#define CUSTOM_EN_MAX_CANDS 24
+#define CUSTOM_EN_MAX_CANDS 36
 #define CUSTOM_EN_MAX_SCALARS 24
 
 typedef struct {

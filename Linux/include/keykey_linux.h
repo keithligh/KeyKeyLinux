@@ -105,6 +105,7 @@ typedef struct {
     int rshift_held;
     int shift_used_during_hold;
     int caps_lock_on;
+    int keycode_evdev;
     char runtime_error[512];
     char reload_gen[160];
 } KkLinuxSession;
@@ -141,8 +142,13 @@ int  kk_linux_available_ims(KkLinuxSession *sess, KkImInfo *out, int max_out);
 int  kk_linux_list_ims(KkLinuxSession *sess, KkImInfo *out, int max_out, int include_suppressed);
 int  kk_linux_list_ims_all(KkLinuxSession *sess, int include_suppressed, KkImInfo **out);
 void kk_linux_ims_free(KkImInfo *ims);
+void kk_linux_normalize_ui_lang(const char *raw, char *out, size_t out_len);
+const char *kk_linux_pick_ui_lang(const char *lang, const char *hk, const char *cn, const char *en);
+void kk_linux_boot_ui_language(const char *user_dir, char *out, size_t out_len);
 void kk_linux_localize_im_name(const char *identifier, const char *fallback, const char *ui_lang,
                                char *out, size_t out_len);
+void kk_linux_prefs_im_name(KkLinuxSession *sess, const char *identifier, const char *fallback,
+                            const char *ui_lang, char *out, size_t out_len);
 int  kk_linux_is_builtin_generic_module(const char *module_id);
 int  kk_linux_custom_cin_localized_name(KkLinuxSession *sess, const char *identifier, const char *ui_lang,
                                         char *out, size_t out_len);
@@ -156,7 +162,7 @@ char *kk_linux_decode_traditional_text(const unsigned char *bytes, size_t n, cha
 int  kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_t err_len);
 int  kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err, size_t err_len);
 void kk_linux_seed_generic_doc(KkLinuxSession *sess, KkPlist *doc, const char *module_id);
-void kk_linux_seed_generic_plist(KkLinuxSession *sess, const char *module_id, int write_if_changed);
+int  kk_linux_seed_generic_plist(KkLinuxSession *sess, const char *module_id, int write_if_changed);
 
 void kk_linux_detect_system_locale(char *out, size_t out_len);
 int  kk_linux_get_appearance(KkLinuxSession *sess, KkAppearance *out);
@@ -186,6 +192,7 @@ void kk_linux_adopt_shared_input_mode(KkLinuxSession *sess);
 void kk_linux_commit_composition(KkLinuxSession *sess, KkSnapshot *out);
 int  kk_linux_parse_candidate_color(const char *raw, unsigned *r, unsigned *g, unsigned *b);
 void kk_linux_normalize_candidate_color(const char *raw, char *out, size_t out_len);
+char *kk_linux_alloc_fullwidth_ascii(const char *in);
 uint32_t kk_linux_utf16_to_chars(const char *utf8, uint32_t utf16_off);
 
 int  kk_linux_symbol_categories(KkLinuxSession *sess, KkSymbolCategory **out, int *count);

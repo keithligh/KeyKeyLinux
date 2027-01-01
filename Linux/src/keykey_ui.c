@@ -1027,7 +1027,10 @@ static void persist_bar_pos(KkUiHost *ui) {
     kk_linux_plist_set(plist, "FloatingBarPosX", buf);
     snprintf(buf, sizeof(buf), "%d", gtk_bar_y_to_mac(ui, x, y));
     kk_linux_plist_set(plist, "FloatingBarPosY", buf);
-    kk_linux_plist_write(plist);
+    if (!kk_linux_plist_write(plist)) {
+        g_warning("KeyKey UI: failed to persist floating bar position to %s/com.keykeywin.KeyKey.plist",
+                  ui->sess->user_dir);
+    }
     kk_linux_plist_close(plist);
 }
 
@@ -1121,7 +1124,8 @@ static void on_menu_prefs(GtkMenuItem *item, gpointer data) {
     KkUiHost *ui = (KkUiHost *)data;
     kk_ui_dismiss_tooltip(ui);
     if (g_object_get_data(G_OBJECT(item), "kk-updates")) {
-        g_spawn_command_line_async("keykey-preferences --tab update", NULL);
+        gchar *argv[] = {"keykey-preferences", "--tab", "update", NULL};
+        (void)g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL);
         return;
     }
     if (ui->cb.open_prefs) ui->cb.open_prefs(ui->cb.user);
@@ -1139,8 +1143,15 @@ static void on_menu_float(GtkCheckMenuItem *item, gpointer data) {
     int show = gtk_check_menu_item_get_active(item);
     KkPlist *plist = kk_linux_plist_open(ui->sess, NULL);
     kk_linux_plist_set_bool(plist, "ShouldShowFloatingBar", show);
-    kk_linux_plist_write(plist);
+    int wrote = kk_linux_plist_write(plist);
     kk_linux_plist_close(plist);
+    if (!wrote) {
+        g_warning("KeyKey UI: failed to persist ShouldShowFloatingBar in %s/com.keykeywin.KeyKey.plist",
+                  ui->sess->user_dir);
+        kk_ui_refresh_appearance(ui);
+        if (ui->cb.state_changed) ui->cb.state_changed(ui->cb.user);
+        return;
+    }
     kk_linux_reload(ui->sess);
     kk_linux_signal_config_reload(ui->sess->user_dir);
     kk_ui_refresh_appearance(ui);
@@ -1167,11 +1178,7 @@ static void on_menu_im(GtkMenuItem *item, gpointer data) {
 
 static const char *ui_t(KkUiHost *ui, const char *hk, const char *cn, const char *en) {
     const char *lang = ui && ui->appearance.ui_language[0] ? ui->appearance.ui_language : "zh-HK";
-    if (!strncasecmp(lang, "en", 2)) return en;
-    if (strstr(lang, "CN") || strstr(lang, "cn") || strstr(lang, "Hans") || strstr(lang, "SG") || strstr(lang, "sg")) {
-        return cn;
-    }
-    return hk;
+    return kk_linux_pick_ui_lang(lang, hk, cn, en);
 }
 
 static GtkWidget *gear_im_menu_item(const char *name, const char *identifier, int active) {
@@ -2168,7 +2175,13 @@ static void on_symbol_cat(GtkComboBox *combo, gpointer data) {
     char buf[16];
     snprintf(buf, sizeof(buf), "%d", page);
     kk_linux_plist_set(plist, "LastSymbolTablePage", buf);
-    kk_linux_plist_write(plist);
+    if (!kk_linux_plist_write(plist)) {
+        g_warning("KeyKey UI: failed to persist LastSymbolTablePage in %s/com.keykeywin.KeyKey.plist",
+                  ui->sess->user_dir);
+        kk_linux_plist_close(plist);
+        ui->appearance.last_symbol_table_page = page;
+        return;
+    }
     kk_linux_plist_close(plist);
     kk_linux_signal_config_reload(ui->sess->user_dir);
     kk_linux_check_config_reload(ui->sess, 1);

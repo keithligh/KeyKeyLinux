@@ -66,7 +66,6 @@ enum {
     ST_RELEASE = 1 << 30
 };
 
-static int g_keycode_evdev = -1;
 static uint64_t g_atomic_tmp_seq = 0;
 static uint64_t g_reload_gen_seq = 0;
 static pthread_mutex_t g_sessions_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -477,7 +476,10 @@ int kk_resolve_data_dir(char *out, size_t out_len) {
     if (!env || !env[0]) {
         env = getenv("KEYKEYWIN_DATA_DIR");
     }
-    if (env && env[0] && dir_has_lexicon(env)) {
+    if (env && env[0]) {
+        if (!dir_has_lexicon(env)) {
+            return -1;
+        }
         char resolved[4096];
         if (realpath(env, resolved)) {
             snprintf(out, out_len, "%s", resolved);
@@ -536,15 +538,14 @@ int kk_resolve_data_dir(char *out, size_t out_len) {
     return -1;
 }
 
-int kk_resolve_user_dir(char *out, size_t out_len) {
+static void resolve_user_dir_path(char *out, size_t out_len) {
     const char *env = getenv("KEYKEY_USER_DIR");
     if (!env || !env[0]) {
         env = getenv("KEYKEYWIN_USER_DIR");
     }
     if (env && env[0]) {
         snprintf(out, out_len, "%s", env);
-        mkdir_p(out);
-        return 0;
+        return;
     }
     const char *xdg = getenv("XDG_DATA_HOME");
     const char *home = getenv("HOME");
@@ -555,8 +556,89 @@ int kk_resolve_user_dir(char *out, size_t out_len) {
     } else {
         snprintf(out, out_len, "/tmp/KeyKey");
     }
+}
+
+int kk_resolve_user_dir(char *out, size_t out_len) {
+    resolve_user_dir_path(out, out_len);
     mkdir_p(out);
     return 0;
+}
+
+void kk_linux_normalize_ui_lang(const char *raw, char *out, size_t out_len) {
+    char buf[80];
+    if (!out || out_len == 0) return;
+    snprintf(buf, sizeof(buf), "%s", raw ? raw : "");
+    char *s = buf;
+    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') s++;
+    char *colon = strchr(s, ':');
+    if (colon) *colon = '\0';
+    for (char *p = s; *p; p++) {
+        if (*p == '_') *p = '-';
+        else *p = (char)tolower((unsigned char)*p);
+    }
+    if (!strncmp(s, "en", 2)) {
+        snprintf(out, out_len, "en");
+    } else if (strstr(s, "zh-cn") || strstr(s, "zh-sg") || strstr(s, "hans") ||
+               !strcmp(s, "cn") || !strcmp(s, "sg")) {
+        snprintf(out, out_len, "zh-CN");
+    } else {
+        snprintf(out, out_len, "zh-HK");
+    }
+}
+
+const char *kk_linux_pick_ui_lang(const char *lang, const char *hk, const char *cn, const char *en) {
+    char norm[16];
+    kk_linux_normalize_ui_lang(lang && lang[0] ? lang : "zh-HK", norm, sizeof(norm));
+    if (!strcmp(norm, "en")) return en;
+    if (!strcmp(norm, "zh-CN")) return cn;
+    return hk;
+}
+
+void kk_linux_boot_ui_language(const char *user_dir, char *out, size_t out_len) {
+    if (!out || out_len == 0) return;
+    const char *env_vars[4] = {
+        getenv("LANGUAGE"),
+        getenv("LC_ALL"),
+        getenv("LC_MESSAGES"),
+        getenv("LANG"),
+    };
+    const char *picked_env = NULL;
+    for (int i = 0; i < 4; i++) {
+        if (env_vars[i] && env_vars[i][0]) {
+            picked_env = env_vars[i];
+            break;
+        }
+    }
+    if (picked_env) {
+        kk_linux_normalize_ui_lang(picked_env, out, out_len);
+    } else {
+        char locale[16];
+        kk_linux_detect_system_locale(locale, sizeof(locale));
+        kk_linux_normalize_ui_lang(locale, out, out_len);
+    }
+
+    char dir[4096];
+    if (user_dir && user_dir[0]) {
+        snprintf(dir, sizeof(dir), "%s", user_dir);
+    } else {
+        resolve_user_dir_path(dir, sizeof(dir));
+    }
+    char path[4200];
+    snprintf(path, sizeof(path), "%s/com.keykeywin.KeyKey.plist", dir);
+    if (access(path, R_OK) != 0) return;
+    KkPlist *plist = kk_plist_open((const uint8_t *)path, strlen(path), 1);
+    if (!plist) return;
+    KkBytes val = kk_plist_get_string(plist, (const uint8_t *)"UiLanguage", 10);
+    if (val.ptr && val.len > 0) {
+        char *s = kk_bytes_to_cstr(val);
+        if (s && s[0]) {
+            kk_linux_normalize_ui_lang(s, out, out_len);
+        }
+        free(s);
+    } else {
+        kk_bytes_free(val);
+    }
+    kk_plist_destroy(plist);
 }
 
 void kk_linux_detect_system_locale(char *out, size_t out_len) {
@@ -590,10 +672,13 @@ void kk_linux_detect_system_locale(char *out, size_t out_len) {
 
 int kk_linux_session_open(KkLinuxSession *sess, const char *data_dir, const char *user_dir) {
     memset(sess, 0, sizeof(*sess));
-    g_keycode_evdev = -1;
+    sess->keycode_evdev = -1;
     if (data_dir && data_dir[0]) {
         snprintf(sess->data_dir, sizeof(sess->data_dir), "%s", data_dir);
     } else if (kk_resolve_data_dir(sess->data_dir, sizeof(sess->data_dir)) != 0) {
+        snprintf(sess->runtime_error, sizeof(sess->runtime_error),
+                 "KeyKey data directory (Databases/KeyKeyLexicon.klm) not found.");
+        fprintf(stderr, "KeyKey runtime failed: %s\n", sess->runtime_error);
         return -1;
     }
     if (user_dir && user_dir[0]) {
@@ -613,12 +698,21 @@ int kk_linux_session_open(KkLinuxSession *sess, const char *data_dir, const char
         &err);
     if (!sess->runtime) {
         char *msg = kk_bytes_to_cstr(err);
-        snprintf(sess->runtime_error, sizeof(sess->runtime_error), "%s", msg ? msg : "");
+        snprintf(sess->runtime_error, sizeof(sess->runtime_error), "%s",
+                 (msg && msg[0]) ? msg : "Failed to initialize KeyKey runtime.");
         fprintf(stderr, "KeyKey runtime failed: %s\n", sess->runtime_error);
         free(msg);
         return -1;
     }
     sess->session = kk_session_create();
+    if (!sess->session) {
+        kk_runtime_destroy(sess->runtime);
+        sess->runtime = NULL;
+        snprintf(sess->runtime_error, sizeof(sess->runtime_error),
+                 "Failed to allocate KeyKey input session.");
+        fprintf(stderr, "KeyKey runtime failed: %s\n", sess->runtime_error);
+        return -1;
+    }
     kk_session_activate(sess->session, sess->runtime);
     kk_runtime_check_reload(sess->runtime, 1, 1);
     KkAppearance appearance;
@@ -714,7 +808,14 @@ static int translate_key(uint32_t keyval, uint32_t state, int caps_lock_alphanum
 
 static void to_fullwidth_ascii(const char *in, char *out, size_t out_len) {
     size_t o = 0;
-    for (const unsigned char *p = (const unsigned char *)in; *p && o + 4 < out_len; p++) {
+    if (!out || out_len == 0) return;
+    if (!in) {
+        out[0] = '\0';
+        return;
+    }
+    for (const unsigned char *p = (const unsigned char *)in; *p; p++) {
+        size_t need = (*p >= 0x20 && *p <= 0x7E) ? 3 : 1;
+        if (o + need >= out_len) break;
         if (*p == 0x20) {
             out[o++] = (char)0xE3; out[o++] = (char)0x80; out[o++] = (char)0x80;
         } else if (*p >= 0x21 && *p <= 0x7E) {
@@ -727,6 +828,17 @@ static void to_fullwidth_ascii(const char *in, char *out, size_t out_len) {
         }
     }
     out[o] = '\0';
+}
+
+char *kk_linux_alloc_fullwidth_ascii(const char *in) {
+    if (!in) return strdup("");
+    size_t n = strlen(in);
+    if (n > (SIZE_MAX - 1) / 3) return NULL;
+    size_t cap = n * 3 + 1;
+    char *out = (char *)malloc(cap);
+    if (!out) return NULL;
+    to_fullwidth_ascii(in, out, cap);
+    return out;
 }
 
 static int key_matches_shortcut(uint32_t keyval, const char *configured) {
@@ -748,15 +860,14 @@ static int key_matches_shortcut(uint32_t keyval, const char *configured) {
     return got && got == want;
 }
 
-static const char *pick_ui_lang(const char *lang, const char *hk, const char *cn, const char *en);
 static void toast_alpha(KkLinuxSession *sess, KkSnapshot *out);
 static void toast_width(KkLinuxSession *sess, KkSnapshot *out);
 static void toast_simp(KkLinuxSession *sess, KkSnapshot *out);
 static void toast_im(KkLinuxSession *sess, KkSnapshot *out);
 static uint32_t us_ansi_from_keycode(uint32_t keycode, int shift);
-static void note_keycode_base(uint32_t keyval, uint32_t keycode);
-static void note_modifier_keycode(uint32_t keyval, uint32_t keycode);
-static uint32_t hardware_ansi(uint32_t keycode, int shift);
+static void note_keycode_base(KkLinuxSession *sess, uint32_t keyval, uint32_t keycode);
+static void note_modifier_keycode(KkLinuxSession *sess, uint32_t keyval, uint32_t keycode);
+static uint32_t hardware_ansi(const KkLinuxSession *sess, uint32_t keycode, int shift);
 static int keyval_is_usable_ascii(uint32_t keyval);
 static int is_function_key(uint32_t keyval);
 static int is_navigation_or_edit_key(uint32_t keyval);
@@ -821,7 +932,7 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
     int super = (state & (ST_SUPER | ST_MOD4 | ST_META)) != 0;
 
     if (keyval == XK_SHIFT_L || keyval == XK_SHIFT_R) {
-        note_modifier_keycode(keyval, keycode);
+        note_modifier_keycode(sess, keyval, keycode);
         sess->caps_lock_on = (state & ST_LOCK) != 0;
         struct timeval tv;
         gettimeofday(&tv, NULL);
@@ -883,7 +994,7 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
     }
 
     if (keyval == XK_CAPS_LOCK) {
-        note_modifier_keycode(keyval, keycode);
+        note_modifier_keycode(sess, keyval, keycode);
         sess->shift_down = 0;
         sess->shift_used = 1;
         if (sess->lshift_held || sess->rshift_held) {
@@ -915,7 +1026,7 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
     }
     if (is_release || is_modifier_key(keyval)) {
         if (is_modifier_key(keyval)) {
-            note_modifier_keycode(keyval, keycode);
+            note_modifier_keycode(sess, keyval, keycode);
         }
         if (keyval != XK_SHIFT_L && keyval != XK_SHIFT_R) {
             sess->shift_down = 0;
@@ -935,23 +1046,23 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
         return;
     }
     if (!(ctrl || alt)) {
-        note_keycode_base(keyval, keycode);
+        note_keycode_base(sess, keyval, keycode);
     }
     if ((ctrl || alt) && keycode && !keyval_keeps_identity(keyval)) {
         /* KeyKey always derives Ctrl/Opt shortcuts from the hardware key. */
-        if (g_keycode_evdev >= 0 || !keyval_is_usable_ascii(keyval)) {
-            uint32_t ansi = hardware_ansi(keycode, shift);
+        if (sess->keycode_evdev >= 0 || !keyval_is_usable_ascii(keyval)) {
+            uint32_t ansi = hardware_ansi(sess, keycode, shift);
             if (ansi) keyval = ansi;
         }
     } else if (shift && keycode && !keyval_keeps_identity(keyval)) {
-        uint32_t unshifted = hardware_ansi(keycode, 0);
-        uint32_t shifted = hardware_ansi(keycode, 1);
+        uint32_t unshifted = hardware_ansi(sess, keycode, 0);
+        uint32_t shifted = hardware_ansi(sess, keycode, 1);
         if (shifted && (keyval == unshifted || keyval == shifted || !keyval_is_usable_ascii(keyval))) {
             keyval = shifted;
         }
     }
     if (!ctrl && !alt && keycode && !keyval_is_usable_ascii(keyval) && !keyval_keeps_identity(keyval)) {
-        uint32_t ansi = hardware_ansi(keycode, shift);
+        uint32_t ansi = hardware_ansi(sess, keycode, shift);
         if (ansi) keyval = ansi;
     }
 
@@ -1040,7 +1151,7 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
             typed = '.';
             kp_mod = KK_MOD_NUMLOCK;
         } else if (keycode && !keyval_is_usable_ascii(keyval)) {
-            uint32_t ansi = hardware_ansi(keycode, shift);
+            uint32_t ansi = hardware_ansi(sess, keycode, shift);
             if (ansi) typed = ansi;
         }
         if (sess->full_width && !ctrl && !alt) {
@@ -1112,7 +1223,7 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
     if (!out->handled && sess->full_width && !ctrl && !alt && printable) {
         char ascii[2] = { (char)printable, 0 };
         if (appearance.caps_lock_alphanumeric && (state & ST_LOCK) && keycode) {
-            uint32_t uncaps = hardware_ansi(keycode, shift);
+            uint32_t uncaps = hardware_ansi(sess, keycode, shift);
             if (uncaps) ascii[0] = (char)uncaps;
         }
         char fw[8];
@@ -1122,10 +1233,11 @@ static void handle_key_ex_inner(KkLinuxSession *sess,
         out->handled = 1;
         out->state_changed = 1;
     } else if (sess->full_width && out->committed_text && out->committed_text[0]) {
-        char fw[1024];
-        to_fullwidth_ascii(out->committed_text, fw, sizeof(fw));
-        free(out->committed_text);
-        out->committed_text = strdup(fw);
+        char *fw = kk_linux_alloc_fullwidth_ascii(out->committed_text);
+        if (fw) {
+            free(out->committed_text);
+            out->committed_text = fw;
+        }
     }
 }
 
@@ -1141,12 +1253,12 @@ static void toast_alpha(KkLinuxSession *sess, KkSnapshot *out) {
     if (!appearance.show_notify_window) return;
     if (sess->alphanumeric) {
         set_status_toast(out, sess->full_width
-            ? pick_ui_lang(appearance.ui_language, "英文（全形）", "英文（全角）", "English (Full-Width)")
-            : pick_ui_lang(appearance.ui_language, "英文", "英文", "English"));
+            ? kk_linux_pick_ui_lang(appearance.ui_language, "英文（全形）", "英文（全角）", "English (Full-Width)")
+            : kk_linux_pick_ui_lang(appearance.ui_language, "英文", "英文", "English"));
     } else {
         set_status_toast(out, sess->full_width
-            ? pick_ui_lang(appearance.ui_language, "中文（全形）", "中文（全角）", "Chinese (Full-Width)")
-            : pick_ui_lang(appearance.ui_language, "中文", "中文", "Chinese"));
+            ? kk_linux_pick_ui_lang(appearance.ui_language, "中文（全形）", "中文（全角）", "Chinese (Full-Width)")
+            : kk_linux_pick_ui_lang(appearance.ui_language, "中文", "中文", "Chinese"));
     }
 }
 
@@ -1155,8 +1267,8 @@ static void toast_width(KkLinuxSession *sess, KkSnapshot *out) {
     kk_linux_get_appearance(sess, &appearance);
     if (!appearance.show_notify_window) return;
     set_status_toast(out, sess->full_width
-        ? pick_ui_lang(appearance.ui_language, "全形", "全角", "Full-Width")
-        : pick_ui_lang(appearance.ui_language, "半形", "半角", "Half-Width"));
+        ? kk_linux_pick_ui_lang(appearance.ui_language, "全形", "全角", "Full-Width")
+        : kk_linux_pick_ui_lang(appearance.ui_language, "半形", "半角", "Half-Width"));
 }
 
 static void toast_simp(KkLinuxSession *sess, KkSnapshot *out) {
@@ -1164,8 +1276,8 @@ static void toast_simp(KkLinuxSession *sess, KkSnapshot *out) {
     kk_linux_get_appearance(sess, &appearance);
     if (!appearance.show_notify_window) return;
     set_status_toast(out, kk_linux_is_sc(sess)
-        ? pick_ui_lang(appearance.ui_language, "簡體中文", "简体中文", "Simplified Chinese")
-        : pick_ui_lang(appearance.ui_language, "繁體中文", "繁体中文", "Traditional Chinese"));
+        ? kk_linux_pick_ui_lang(appearance.ui_language, "簡體中文", "简体中文", "Simplified Chinese")
+        : kk_linux_pick_ui_lang(appearance.ui_language, "繁體中文", "繁体中文", "Traditional Chinese"));
 }
 
 static void toast_im(KkLinuxSession *sess, KkSnapshot *out) {
@@ -1250,23 +1362,23 @@ static int keycode_matches_keyval(uint32_t keycode, uint32_t keyval) {
     return letter && (unshifted == letter || shifted == letter);
 }
 
-static void note_keycode_base(uint32_t keyval, uint32_t keycode) {
+static void note_keycode_base(KkLinuxSession *sess, uint32_t keyval, uint32_t keycode) {
     int x11;
     int evdev;
-    if (!keycode || !keyval_is_usable_ascii(keyval)) return;
+    if (!sess || !keycode || !keyval_is_usable_ascii(keyval)) return;
     x11 = keycode_matches_keyval(keycode, keyval);
     evdev = keycode_matches_keyval(keycode + 8, keyval);
     if (x11 && !evdev) {
-        g_keycode_evdev = 0;
+        sess->keycode_evdev = 0;
     } else if (evdev && !x11) {
-        g_keycode_evdev = 1;
+        sess->keycode_evdev = 1;
     }
 }
 
-static void note_modifier_keycode(uint32_t keyval, uint32_t keycode) {
+static void note_modifier_keycode(KkLinuxSession *sess, uint32_t keyval, uint32_t keycode) {
     int x11 = 0;
     int evdev = 0;
-    if (!keycode) return;
+    if (!sess || !keycode) return;
     switch (keyval) {
         case XK_CONTROL_L: x11 = keycode == 37; evdev = keycode == 29; break;
         case XK_CONTROL_R: x11 = keycode == 105; evdev = keycode == 97; break;
@@ -1280,16 +1392,17 @@ static void note_modifier_keycode(uint32_t keyval, uint32_t keycode) {
         default: return;
     }
     if (x11 && !evdev) {
-        g_keycode_evdev = 0;
+        sess->keycode_evdev = 0;
     } else if (evdev && !x11) {
-        g_keycode_evdev = 1;
+        sess->keycode_evdev = 1;
     }
 }
 
-static uint32_t hardware_ansi(uint32_t keycode, int shift) {
+static uint32_t hardware_ansi(const KkLinuxSession *sess, uint32_t keycode, int shift) {
+    int evdev_flag = sess ? sess->keycode_evdev : -1;
     if (!keycode) return 0;
-    if (g_keycode_evdev == 1) return us_ansi_from_keycode(keycode + 8, shift);
-    if (g_keycode_evdev == 0) return us_ansi_from_keycode(keycode, shift);
+    if (evdev_flag == 1) return us_ansi_from_keycode(keycode + 8, shift);
+    if (evdev_flag == 0) return us_ansi_from_keycode(keycode, shift);
     {
         uint32_t x11 = us_ansi_from_keycode(keycode, shift);
         uint32_t evdev = us_ansi_from_keycode(keycode + 8, shift);
@@ -1362,11 +1475,10 @@ static void flush_shift_toggle_and_clear(KkLinuxSession *sess, KkSnapshot *out, 
         char *raw = kk_bytes_to_cstr(kk_session_shift_toggle_raw_text(sess->session, sess->runtime));
         if (out && raw && raw[0]) {
             if (sess->full_width) {
-                char fw[4096];
-                to_fullwidth_ascii(raw, fw, sizeof(fw));
+                char *fw = kk_linux_alloc_fullwidth_ascii(raw);
                 free(out->committed_text);
-                out->committed_text = strdup(fw);
-                free(raw);
+                out->committed_text = fw ? fw : raw;
+                if (fw) free(raw);
             } else {
                 free(out->committed_text);
                 out->committed_text = raw;
@@ -1409,15 +1521,6 @@ static int dismiss_associated_into(KkLinuxSession *sess, KkSnapshot *out) {
         free(kept_toast);
     }
     return 1;
-}
-
-static const char *pick_ui_lang(const char *lang, const char *hk, const char *cn, const char *en) {
-    if (lang && !strncasecmp(lang, "en", 2)) return en;
-    if (lang && (strstr(lang, "CN") || strstr(lang, "cn") || strstr(lang, "Hans") ||
-                 strstr(lang, "SG") || strstr(lang, "sg"))) {
-        return cn;
-    }
-    return hk;
 }
 
 void kk_linux_im_badge(const char *identifier, const char *localized_name, char *out, size_t out_len) {
@@ -1477,47 +1580,83 @@ void kk_linux_im_badge(const char *identifier, const char *localized_name, char 
     snprintf(out, out_len, "泛");
 }
 
+typedef struct {
+    const char *id;
+    const char *hk;
+    const char *cn;
+    const char *runtime_en;
+    const char *prefs_en;
+} BuiltinImName;
+
+static const BuiltinImName k_builtin_im_names[] = {
+    { "SmartCantonese",          "智慧粵語",                     "智慧粤语",                     "Smart Cantonese",                   "Smart Cantonese" },
+    { "Generic-Relaxhk-cin",     "鬆馳耶魯",                     "松驰耶鲁",                     "RelaxHK",                           "RelaxHK Cantonese (鬆馳耶魯)" },
+    { "Generic-NewYale-cin",     "新耶魯",                       "新耶鲁",                       "NewYale",                           "NewYale Cantonese (新耶魯)" },
+    { "Generic-simplex-cin",     "速成三代",                     "速成三代",                     "Quick 3",                           "Quick 3" },
+    { "Generic-cj-cin",          "倉頡三代",                     "仓颉三代",                     "Cangjie 3",                         "Cangjie 3" },
+    { "Generic-simplex5-hk-cin", "速成五代（香港）",             "速成五代（香港）",             "Quick 5 (HK)",                      "Quick 5 (HK)" },
+    { "Generic-cj5-hk-cin",      "倉頡五代（香港）",             "仓颉五代（香港）",             "Cangjie 5 (HK)",                    "Cangjie 5 (HK)" },
+    { "BlendedMixed",            "混合輸入（倉頡＋粵語＋英譯）", "混合输入（仓颉＋粤语＋英译）", "Mixed (Cangjie + Cantonese + EN)",  "Mixed (Cangjie + Cantonese + EN)" },
+    { "Generic-stroke5-cin",     "五筆畫",                       "五笔画",                       "5-Stroke",                          "5-Stroke" },
+    { "HanyuPinyin",             "漢語拼音",                     "汉语拼音",                     "Hanyu Pinyin",                      "Hanyu Pinyin" },
+    { "SmartMandarin",           "好打注音",                     "好打注音",                     "Smart Phonetic",                    "Smart Phonetic" },
+    { "TraditionalMandarin",     "傳統注音",                     "传统注音",                     "Traditional Phonetic",              "Traditional Phonetic" },
+};
+
+static const char *lookup_builtin_im_name(const char *identifier, const char *ui_lang, int prefs_style) {
+    if (!identifier || !identifier[0]) return NULL;
+    for (size_t i = 0; i < sizeof(k_builtin_im_names) / sizeof(k_builtin_im_names[0]); i++) {
+        if (!strcmp(identifier, k_builtin_im_names[i].id)) {
+            return kk_linux_pick_ui_lang(ui_lang,
+                                         k_builtin_im_names[i].hk,
+                                         k_builtin_im_names[i].cn,
+                                         prefs_style ? k_builtin_im_names[i].prefs_en
+                                                     : k_builtin_im_names[i].runtime_en);
+        }
+    }
+    return NULL;
+}
+
 void kk_linux_localize_im_name(const char *identifier, const char *fallback, const char *ui_lang,
                                char *out, size_t out_len) {
+    if (!out || out_len == 0) return;
     char fallback_copy[128];
     fallback_copy[0] = 0;
     if (fallback && fallback[0]) {
         snprintf(fallback_copy, sizeof(fallback_copy), "%s", fallback);
         fallback = fallback_copy;
     }
-    if (fallback && fallback[0] && (!identifier || strcmp(fallback, identifier))) {
-        snprintf(out, out_len, "%s", fallback);
+    const char *builtin = lookup_builtin_im_name(identifier, ui_lang, 0);
+    if (builtin) {
+        snprintf(out, out_len, "%s", builtin);
         return;
     }
-    const char *name = NULL;
-    if (identifier) {
-        if (!strcmp(identifier, "SmartCantonese")) {
-            name = pick_ui_lang(ui_lang, "智慧粵語", "智慧粤语", "Smart Cantonese");
-        } else if (!strcmp(identifier, "Generic-Relaxhk-cin")) {
-            name = pick_ui_lang(ui_lang, "鬆馳耶魯", "松驰耶鲁", "RelaxHK");
-        } else if (!strcmp(identifier, "Generic-NewYale-cin")) {
-            name = pick_ui_lang(ui_lang, "新耶魯", "新耶鲁", "NewYale");
-        } else if (!strcmp(identifier, "Generic-simplex-cin")) {
-            name = pick_ui_lang(ui_lang, "速成三代", "速成三代", "Quick 3");
-        } else if (!strcmp(identifier, "Generic-cj-cin")) {
-            name = pick_ui_lang(ui_lang, "倉頡三代", "仓颉三代", "Cangjie 3");
-        } else if (!strcmp(identifier, "Generic-simplex5-hk-cin")) {
-            name = pick_ui_lang(ui_lang, "速成五代（香港）", "速成五代（香港）", "Quick 5 (HK)");
-        } else if (!strcmp(identifier, "Generic-cj5-hk-cin")) {
-            name = pick_ui_lang(ui_lang, "倉頡五代（香港）", "仓颉五代（香港）", "Cangjie 5 (HK)");
-        } else if (!strcmp(identifier, "BlendedMixed")) {
-            name = pick_ui_lang(ui_lang, "混合輸入（倉頡＋粵語＋英譯）", "混合输入（仓颉＋粤语＋英译）", "Mixed (Cangjie + Cantonese + EN)");
-        } else if (!strcmp(identifier, "Generic-stroke5-cin")) {
-            name = pick_ui_lang(ui_lang, "五筆畫", "五笔画", "5-Stroke");
-        } else if (!strcmp(identifier, "HanyuPinyin")) {
-            name = pick_ui_lang(ui_lang, "漢語拼音", "汉语拼音", "Hanyu Pinyin");
-        } else if (!strcmp(identifier, "SmartMandarin")) {
-            name = pick_ui_lang(ui_lang, "好打注音", "好打注音", "Smart Phonetic");
-        } else if (!strcmp(identifier, "TraditionalMandarin")) {
-            name = pick_ui_lang(ui_lang, "傳統注音", "传统注音", "Traditional Phonetic");
+    snprintf(out, out_len, "%s", (fallback && fallback[0]) ? fallback : (identifier ? identifier : ""));
+}
+
+void kk_linux_prefs_im_name(KkLinuxSession *sess, const char *identifier, const char *fallback,
+                            const char *ui_lang, char *out, size_t out_len) {
+    if (!out || out_len == 0) return;
+    char fallback_copy[128];
+    fallback_copy[0] = 0;
+    if (fallback && fallback[0]) {
+        snprintf(fallback_copy, sizeof(fallback_copy), "%s", fallback);
+        fallback = fallback_copy;
+    }
+    const char *builtin = lookup_builtin_im_name(identifier, ui_lang, 1);
+    if (builtin) {
+        snprintf(out, out_len, "%s", builtin);
+        return;
+    }
+    if (sess && identifier && strncmp(identifier, "Generic-", 8) == 0 &&
+        !kk_linux_is_builtin_generic_module(identifier)) {
+        char custom[128];
+        if (kk_linux_custom_cin_localized_name(sess, identifier, ui_lang, custom, sizeof(custom))) {
+            snprintf(out, out_len, "%s", custom);
+            return;
         }
     }
-    snprintf(out, out_len, "%s", name ? name : (fallback && fallback[0] ? fallback : (identifier ? identifier : "")));
+    snprintf(out, out_len, "%s", (fallback && fallback[0]) ? fallback : (identifier ? identifier : ""));
 }
 
 static void generic_module_id_from_filename(const char *file, char *out, size_t out_len) {
@@ -2324,13 +2463,14 @@ void kk_linux_seed_generic_doc(KkLinuxSession *sess, KkPlist *doc, const char *m
     free(owned);
 }
 
-void kk_linux_seed_generic_plist(KkLinuxSession *sess, const char *module_id, int write_if_changed) {
-    if (!sess || !module_id || !module_id[0]) return;
+int kk_linux_seed_generic_plist(KkLinuxSession *sess, const char *module_id, int write_if_changed) {
+    if (!sess || !module_id || !module_id[0]) return 0;
     KkPlist *doc = kk_linux_plist_open(sess, module_id);
-    if (!doc) return;
+    if (!doc) return 0;
     kk_linux_seed_generic_doc(sess, doc, module_id);
-    if (write_if_changed) kk_linux_plist_write(doc);
+    int ok = write_if_changed ? kk_linux_plist_write(doc) : 1;
     kk_linux_plist_close(doc);
+    return ok ? 1 : 0;
 }
 
 int kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_t err_len) {
@@ -2385,7 +2525,46 @@ int kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_
     mkdir_p(dest_dir);
     char dest[4400];
     snprintf(dest, sizeof(dest), "%s/%s", dest_dir, base);
+
+    int had_prev = (access(dest, F_OK) == 0);
+    char *prev_bytes = NULL;
+    size_t prev_len = 0;
+    if (had_prev) {
+        FILE *pf = fopen(dest, "rb");
+        if (!pf || fseek(pf, 0, SEEK_END) != 0) {
+            if (pf) fclose(pf);
+            free(decoded);
+            snprintf(err, err_len, "Unable to back up existing .cin table.");
+            return -1;
+        }
+        long psz = ftell(pf);
+        if (psz < 0 || fseek(pf, 0, SEEK_SET) != 0) {
+            fclose(pf);
+            free(decoded);
+            snprintf(err, err_len, "Unable to back up existing .cin table.");
+            return -1;
+        }
+        prev_bytes = (char *)malloc((size_t)psz + 1);
+        if (!prev_bytes) {
+            fclose(pf);
+            free(decoded);
+            snprintf(err, err_len, "Unable to back up existing .cin table.");
+            return -1;
+        }
+        prev_len = (psz > 0) ? fread(prev_bytes, 1, (size_t)psz, pf) : 0;
+        int read_err = ferror(pf) || prev_len != (size_t)psz;
+        fclose(pf);
+        if (read_err) {
+            free(prev_bytes);
+            free(decoded);
+            snprintf(err, err_len, "Unable to back up existing .cin table.");
+            return -1;
+        }
+        prev_bytes[prev_len] = '\0';
+    }
+
     if (kk_linux_write_atomic(dest, decoded, strlen(decoded), 1) != 0) {
+        free(prev_bytes);
         free(decoded);
         snprintf(err, err_len, "Unable to write imported .cin table.");
         return -1;
@@ -2399,35 +2578,76 @@ int kk_linux_import_cin(KkLinuxSession *sess, const char *path, char *err, size_
     }
     module_id[o] = 0;
 
-    KkPlist *g = kk_linux_plist_open(sess, NULL);
-    if (g) {
-        char **sup = NULL;
-        int sn = 0;
-        kk_linux_plist_get_array(g, "ModulesSuppressedFromUI", &sup, &sn);
-        char *keep[64];
-        int kn = 0;
-        int changed = 0;
-        for (int i = 0; i < sn && kn < 64; i++) {
-            if (sup[i] && !strcasecmp(sup[i], module_id)) {
-                changed = 1;
-                continue;
+    char global_plist_path[4400];
+    struct stat gst;
+    int config_ok = 1;
+    kk_linux_plist_path(sess, NULL, global_plist_path, sizeof(global_plist_path));
+    if (stat(global_plist_path, &gst) == 0) {
+        if (!S_ISREG(gst.st_mode) || access(global_plist_path, R_OK | W_OK) != 0) {
+            config_ok = 0;
+        }
+    } else if (errno != ENOENT) {
+        config_ok = 0;
+    }
+    if (config_ok) {
+        KkPlist *g = kk_linux_plist_open(sess, NULL);
+        if (g) {
+            char **sup = NULL;
+            int sn = 0;
+            kk_linux_plist_get_array(g, "ModulesSuppressedFromUI", &sup, &sn);
+            char *keep[64];
+            int kn = 0;
+            int changed = 0;
+            for (int i = 0; i < sn && kn < 64; i++) {
+                if (sup[i] && !strcasecmp(sup[i], module_id)) {
+                    changed = 1;
+                    continue;
+                }
+                keep[kn++] = sup[i];
             }
-            keep[kn++] = sup[i];
+            if (changed) {
+                kk_linux_plist_set_array(g, "ModulesSuppressedFromUI", keep, kn);
+                if (!kk_linux_plist_write(g)) {
+                    config_ok = 0;
+                }
+            }
+            kk_linux_string_list_free(sup, sn);
+            kk_linux_plist_close(g);
+        } else {
+            config_ok = 0;
         }
-        if (changed) {
-            kk_linux_plist_set_array(g, "ModulesSuppressedFromUI", keep, kn);
-            kk_linux_plist_write(g);
-        }
-        kk_linux_string_list_free(sup, sn);
-        kk_linux_plist_close(g);
     }
 
     char plist_path[4400];
+    struct stat pst;
     kk_linux_plist_path(sess, module_id, plist_path, sizeof(plist_path));
-    if (access(plist_path, F_OK) != 0) {
-        kk_linux_seed_generic_plist(sess, module_id, 1);
+    if (config_ok) {
+        if (stat(plist_path, &pst) == 0) {
+            if (!S_ISREG(pst.st_mode) || access(plist_path, R_OK | W_OK) != 0) {
+                config_ok = 0;
+            }
+        } else if (errno == ENOENT) {
+            if (!kk_linux_seed_generic_plist(sess, module_id, 1)) {
+                config_ok = 0;
+            }
+        } else {
+            config_ok = 0;
+        }
     }
     free(decoded);
+    if (!config_ok) {
+        if (!had_prev) {
+            unlink(dest);
+            (void)kk_linux_sync_parent_dir(dest);
+        } else if (kk_linux_write_atomic(dest, prev_bytes, prev_len, 0) != 0) {
+            kk_runtime_check_reload(sess->runtime, 1, 1);
+            kk_linux_signal_config_reload(sess->user_dir);
+        }
+        free(prev_bytes);
+        snprintf(err, err_len, "Unable to persist .cin module configuration.");
+        return -1;
+    }
+    free(prev_bytes);
     kk_runtime_check_reload(sess->runtime, 1, 1);
     kk_linux_signal_config_reload(sess->user_dir);
     return 0;
@@ -2437,13 +2657,13 @@ int kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err,
     if (!identifier || strncmp(identifier, "Generic-", 8) != 0) {
         KkAppearance appearance;
         kk_linux_get_appearance(sess, &appearance);
-        snprintf(err, err_len, "%s", pick_ui_lang(appearance.ui_language, "只能移除自訂 .cin 碼表", "只能移除自定义 .cin 码表", "Only custom .cin tables can be removed"));
+        snprintf(err, err_len, "%s", kk_linux_pick_ui_lang(appearance.ui_language, "只能移除自訂 .cin 碼表", "只能移除自定义 .cin 码表", "Only custom .cin tables can be removed"));
         return -1;
     }
     if (kk_linux_is_builtin_generic_module(identifier)) {
         KkAppearance appearance;
         kk_linux_get_appearance(sess, &appearance);
-        snprintf(err, err_len, "%s", pick_ui_lang(appearance.ui_language, "內建碼表不能移除", "内置码表不能移除", "Built-in tables cannot be removed"));
+        snprintf(err, err_len, "%s", kk_linux_pick_ui_lang(appearance.ui_language, "內建碼表不能移除", "内置码表不能移除", "Built-in tables cannot be removed"));
         return -1;
     }
     char path[4400];
@@ -2451,13 +2671,13 @@ int kk_linux_remove_cin(KkLinuxSession *sess, const char *identifier, char *err,
     if (!find_generic_cin_path(sess, identifier, path, sizeof(path), NULL, 0)) {
         KkAppearance appearance;
         kk_linux_get_appearance(sess, &appearance);
-        snprintf(err, err_len, pick_ui_lang(appearance.ui_language, "無法移除 %s", "无法移除 %s", "Unable to remove %s"), identifier);
+        snprintf(err, err_len, kk_linux_pick_ui_lang(appearance.ui_language, "無法移除 %s", "无法移除 %s", "Unable to remove %s"), identifier);
         return -1;
     }
     if (unlink(path) != 0) {
         KkAppearance appearance;
         kk_linux_get_appearance(sess, &appearance);
-        snprintf(err, err_len, pick_ui_lang(appearance.ui_language, "無法移除 %s", "无法移除 %s", "Unable to remove %s"), path);
+        snprintf(err, err_len, kk_linux_pick_ui_lang(appearance.ui_language, "無法移除 %s", "无法移除 %s", "Unable to remove %s"), path);
         return -1;
     }
     (void)kk_linux_sync_parent_dir(path);
@@ -2701,7 +2921,7 @@ void kk_linux_click_alpha_indicator(KkLinuxSession *sess, int hw_caps_on, KkSnap
             out->handled = 1;
             out->state_changed = 1;
             free(out->tool_tip_text);
-            out->tool_tip_text = strdup(pick_ui_lang(
+            out->tool_tip_text = strdup(kk_linux_pick_ui_lang(
                 appearance.ui_language,
                 "Caps Lock 已開啟，請按鍵盤 Caps Lock 鍵恢復中文輸入",
                 "Caps Lock 已开启，请按键盘 Caps Lock 键恢复中文输入",
@@ -3284,11 +3504,11 @@ int kk_linux_list_reverse_lookups(KkLinuxSession *sess, const char *ui_lang,
     for (int i = 0; i < builtin_n; i++) {
         snprintf(opts[i].key, sizeof(opts[i].key), "%s", builtins[i].key);
         snprintf(opts[i].menu_label, sizeof(opts[i].menu_label), "%s",
-                 pick_ui_lang(lang_buf, builtins[i].menu_hk, builtins[i].menu_cn, builtins[i].menu_en));
+                 kk_linux_pick_ui_lang(lang_buf, builtins[i].menu_hk, builtins[i].menu_cn, builtins[i].menu_en));
         snprintf(opts[i].prefs_label, sizeof(opts[i].prefs_label), "%s",
-                 pick_ui_lang(lang_buf, builtins[i].prefs_hk, builtins[i].prefs_cn, builtins[i].prefs_en));
+                 kk_linux_pick_ui_lang(lang_buf, builtins[i].prefs_hk, builtins[i].prefs_cn, builtins[i].prefs_en));
     }
-    const char *prefix = pick_ui_lang(lang_buf, "反查：", "反查：", "Reverse Lookup: ");
+    const char *prefix = kk_linux_pick_ui_lang(lang_buf, "反查：", "反查：", "Reverse Lookup: ");
     for (int i = 0; i < custom_n; i++) {
         KkReverseLookupOption *opt = &opts[builtin_n + i];
         char disp[160] = {0};
@@ -3419,25 +3639,82 @@ void kk_linux_focus_out(KkLinuxSession *sess, KkSnapshot *out) {
     if (out) out->state_changed = 1;
 }
 
-static int g_shared_mode_valid;
-static int g_shared_alphanumeric;
-static int g_shared_full_width;
+typedef struct {
+    int valid;
+    char user_dir[4096];
+    int alphanumeric;
+    int full_width;
+} SharedModeEntry;
+
+#define SHARED_MODE_SLOTS 16
+static pthread_mutex_t g_shared_mode_lock = PTHREAD_MUTEX_INITIALIZER;
+static SharedModeEntry g_shared_modes[SHARED_MODE_SLOTS];
+static int g_shared_mode_next = 0;
+
+static void canonical_user_dir(const char *dir, char *out, size_t out_len) {
+    if (!out || out_len == 0) return;
+    out[0] = '\0';
+    if (!dir || !dir[0]) return;
+    char resolved[4096];
+    if (realpath(dir, resolved)) {
+        snprintf(out, out_len, "%s", resolved);
+    } else {
+        snprintf(out, out_len, "%s", dir);
+    }
+    size_t n = strlen(out);
+    while (n > 1 && out[n - 1] == '/') out[--n] = '\0';
+}
 
 void kk_linux_share_input_mode(KkLinuxSession *sess) {
-    if (!sess) return;
-    g_shared_alphanumeric = sess->alphanumeric;
-    g_shared_full_width = sess->full_width;
-    g_shared_mode_valid = 1;
+    if (!sess || !sess->user_dir[0]) return;
+    char key[4096];
+    canonical_user_dir(sess->user_dir, key, sizeof(key));
+    pthread_mutex_lock(&g_shared_mode_lock);
+    int slot = -1;
+    for (int i = 0; i < SHARED_MODE_SLOTS; i++) {
+        if (g_shared_modes[i].valid && !strcmp(g_shared_modes[i].user_dir, key)) {
+            slot = i;
+            break;
+        }
+        if (slot < 0 && !g_shared_modes[i].valid) {
+            slot = i;
+        }
+    }
+    if (slot < 0) {
+        slot = g_shared_mode_next % SHARED_MODE_SLOTS;
+        g_shared_mode_next = (g_shared_mode_next + 1) % SHARED_MODE_SLOTS;
+    }
+    g_shared_modes[slot].valid = 1;
+    snprintf(g_shared_modes[slot].user_dir, sizeof(g_shared_modes[slot].user_dir), "%s", key);
+    g_shared_modes[slot].alphanumeric = sess->alphanumeric;
+    g_shared_modes[slot].full_width = sess->full_width;
+    pthread_mutex_unlock(&g_shared_mode_lock);
 }
 
 void kk_linux_adopt_shared_input_mode(KkLinuxSession *sess) {
-    if (!sess || !g_shared_mode_valid) return;
-    sess->full_width = g_shared_full_width;
-    if (g_shared_alphanumeric && sess->session &&
+    if (!sess || !sess->user_dir[0]) return;
+    char key[4096];
+    canonical_user_dir(sess->user_dir, key, sizeof(key));
+    int found = 0;
+    int shared_alpha = 0;
+    int shared_fw = 0;
+    pthread_mutex_lock(&g_shared_mode_lock);
+    for (int i = 0; i < SHARED_MODE_SLOTS; i++) {
+        if (g_shared_modes[i].valid && !strcmp(g_shared_modes[i].user_dir, key)) {
+            found = 1;
+            shared_alpha = g_shared_modes[i].alphanumeric;
+            shared_fw = g_shared_modes[i].full_width;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_shared_mode_lock);
+    if (!found) return;
+    sess->full_width = shared_fw;
+    if (shared_alpha && sess->session &&
         (kk_session_is_composing(sess->session) || kk_session_is_candidate_visible(sess->session))) {
         kk_session_clear(sess->session);
     }
-    sess->alphanumeric = g_shared_alphanumeric;
+    sess->alphanumeric = shared_alpha;
 }
 
 char *kk_linux_residue_text(KkLinuxSession *sess) {

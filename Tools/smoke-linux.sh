@@ -1076,6 +1076,71 @@ PYIBUS
     grep -q "hoeng1 gong2" <<< "$cli_out" || { echo "v1.1.4 CLI missing hoeng1 gong2 annotation: $cli_out" >&2; exit 1; }
   ' -- "$v114_ibus_dir" "$ROOT_DIR" 2>&1)" || { rm -rf "$v114_ibus_dir"; fail "v1.1.4 IBus smoke failed: $v114_ibus_out"; }
   rm -rf "$v114_ibus_dir"
+
+  # Philosophy alignment (P0-3): Verify unready ibus-engine-keykey surfaces KeyKey.Error.Init over IBus
+  # instead of failing silently when KEYKEY_DATA_DIR is invalid.
+  err_ibus_dir="$(mktemp -d)"
+  err_ibus_out="$(dbus-run-session -- xvfb-run -a bash -lc '
+    set -euo pipefail
+    WORK="$1"
+    ROOT="$2"
+    export HOME="$WORK/home"
+    export XDG_CONFIG_HOME="$WORK/cfg"
+    export XDG_DATA_HOME="$WORK/data"
+    export XDG_CACHE_HOME="$WORK/cache"
+    export KEYKEY_USER_DIR="$WORK/user"
+    export KEYKEY_DATA_DIR="$WORK/missing-data-dir"
+    mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$KEYKEY_USER_DIR" "$WORK/comp"
+    sed "s|@LIBEXECDIR@|$ROOT/build|g" "$ROOT/Linux/data/keykey.xml.in" > "$WORK/comp/keykey.xml"
+    IBUS_COMPONENT_PATH="$WORK/comp" ibus-daemon --daemonize --panel=disable --config=disable --cache=none </dev/null >/dev/null 2>&1
+    sleep 1
+    python3 - <<'\''PYERR'\''
+import gi
+gi.require_version("IBus", "1.0")
+from gi.repository import GLib, IBus
+
+IBus.init()
+bus = IBus.Bus()
+assert bus.is_connected(), "IBus bus did not connect"
+bus.request_name(IBus.SERVICE_PANEL, 0)
+panel = IBus.PanelService.new(bus.get_connection())
+seen_keys = []
+seen_labels = {}
+
+def on_reg(_p, pl):
+    idx = 0
+    while pl is not None:
+        prop = pl.get(idx)
+        if prop is None:
+            break
+        k = prop.get_key()
+        seen_keys.append(k)
+        seen_labels[k] = prop.get_label().get_text() if prop.get_label() else ""
+        idx += 1
+
+panel.connect("register-properties", on_reg)
+ctx = bus.create_input_context("keykey-unready-smoke")
+ctx.set_capabilities(IBus.Capabilite.FOCUS | IBus.Capabilite.PREEDIT_TEXT)
+bus.set_global_engine("keykey")
+ctx.set_engine("keykey")
+loop = GLib.MainLoop()
+
+def run_check():
+    ctx.focus_in()
+    GLib.timeout_add(300, lambda: (loop.quit(), False)[1])
+    return False
+
+GLib.timeout_add(250, run_check)
+GLib.timeout_add(5000, lambda: (loop.quit(), False)[1])
+loop.run()
+print("UNREADY_KEYS=" + repr(seen_keys) + " LABELS=" + repr(seen_labels))
+assert "KeyKey.Error.Init" in seen_keys, f"Unready IBus engine did not register KeyKey.Error.Init: {seen_keys}"
+assert "KeyKey.Action.Preferences" in seen_keys, f"Unready IBus engine missing Preferences entry: {seen_keys}"
+assert seen_labels.get("KeyKey.Error.Init", ""), f"KeyKey.Error.Init label is empty: {seen_labels}"
+PYERR
+    ibus exit </dev/null >/dev/null 2>&1 || true
+  ' -- "$err_ibus_dir" "$ROOT_DIR" 2>&1)" || { rm -rf "$err_ibus_dir"; fail "P0-3 unready IBus error-surfacing smoke failed: $err_ibus_out"; }
+  rm -rf "$err_ibus_dir"
 fi
 
 echo "SMOKE OK"

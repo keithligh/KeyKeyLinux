@@ -8,6 +8,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 typedef struct {
@@ -22,56 +23,11 @@ typedef struct {
 } SetupApp;
 
 static const char *setup_t(const SetupApp *app, const char *hk, const char *cn, const char *en) {
-    const char *lang = app && app->ui_lang[0] ? app->ui_lang : "zh-HK";
-    if (!strncasecmp(lang, "en", 2)) return en;
-    if (strstr(lang, "CN") || strstr(lang, "cn") || strstr(lang, "Hans")) return cn;
-    return hk;
+    return kk_linux_pick_ui_lang(app && app->ui_lang[0] ? app->ui_lang : "zh-HK", hk, cn, en);
 }
 
 static void load_setup_language(SetupApp *app) {
-    char locale[16];
-    char user_dir[4096];
-    char path[4200];
-    FILE *f;
-    kk_linux_detect_system_locale(locale, sizeof(locale));
-    snprintf(app->ui_lang, sizeof(app->ui_lang), "%s", !strcmp(locale, "zh_CN") ? "zh-CN" : "zh-HK");
-    {
-        const char *sys = getenv("LANGUAGE");
-        if (!sys || !sys[0]) sys = getenv("LC_ALL");
-        if (!sys || !sys[0]) sys = getenv("LC_MESSAGES");
-        if (!sys || !sys[0]) sys = getenv("LANG");
-        if (sys && !strncasecmp(sys, "en", 2)) {
-            snprintf(app->ui_lang, sizeof(app->ui_lang), "en");
-        }
-    }
-    kk_resolve_user_dir(user_dir, sizeof(user_dir));
-    snprintf(path, sizeof(path), "%s/com.keykeywin.KeyKey.plist", user_dir);
-    f = fopen(path, "r");
-    if (!f) return;
-    char line[512];
-    int saw_key = 0;
-    while (fgets(line, sizeof(line), f)) {
-        if (strstr(line, "<key>UiLanguage</key>")) {
-            saw_key = 1;
-            continue;
-        }
-        if (saw_key) {
-            char *start = strstr(line, "<string>");
-            char *end = strstr(line, "</string>");
-            if (start && end && end > start) {
-                start += 8;
-                *end = 0;
-                if (!strncasecmp(start, "en", 2)) snprintf(app->ui_lang, sizeof(app->ui_lang), "en");
-                else if (strstr(start, "CN") || strstr(start, "cn") || strstr(start, "Hans")) {
-                    snprintf(app->ui_lang, sizeof(app->ui_lang), "zh-CN");
-                } else {
-                    snprintf(app->ui_lang, sizeof(app->ui_lang), "zh-HK");
-                }
-            }
-            break;
-        }
-    }
-    fclose(f);
+    kk_linux_boot_ui_language(NULL, app->ui_lang, sizeof(app->ui_lang));
 }
 
 static const char *SETUP_CSS_LIGHT =
@@ -110,11 +66,13 @@ static int command_exists(const char *name) {
     return ok;
 }
 
-static char *run_capture(const char *cmd) {
+static char *run_argv_capture(char *const argv[]) {
     gchar *out = NULL;
     gchar *err = NULL;
     gint status = 0;
-    if (!g_spawn_command_line_sync(cmd, &out, &err, &status, NULL) || status != 0) {
+    if (!g_spawn_sync(NULL, (gchar **)argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL,
+                      &out, &err, &status, NULL) ||
+        !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
         g_free(out);
         g_free(err);
         return NULL;
@@ -123,16 +81,60 @@ static char *run_capture(const char *cmd) {
     return out;
 }
 
+static int run_argv_sync(char *const argv[]) {
+    gint status = 0;
+    if (!g_spawn_sync(NULL, (gchar **)argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL,
+                      NULL, NULL, &status, NULL)) {
+        return 0;
+    }
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 static int engine_visible(void) {
-    char *out = run_capture("ibus list-engine");
-    int ok = out && strstr(out, "keykey") != NULL;
+    char *const argv[] = {"ibus", "list-engine", NULL};
+    char *out = run_argv_capture(argv);
+    if (!out) return 0;
+    int found = 0;
+    const char *p = out;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        const char *line_end = nl ? nl : (p + strlen(p));
+        const char *s = p;
+        while (s < line_end && (*s == ' ' || *s == '\t')) s++;
+        const char *tok_end = s;
+        while (tok_end < line_end && *tok_end != ' ' && *tok_end != '\t' && *tok_end != ':') tok_end++;
+        if ((size_t)(tok_end - s) == 6 && !strncmp(s, "keykey", 6)) {
+            found = 1;
+            break;
+        }
+        p = nl ? (nl + 1) : line_end;
+    }
     g_free(out);
-    return ok;
+    return found;
+}
+
+static int variant_has_ibus_keykey(GVariant *sources) {
+    if (!sources) return 0;
+    GVariantIter iter;
+    const gchar *kind = NULL;
+    const gchar *id = NULL;
+    g_variant_iter_init(&iter, sources);
+    while (g_variant_iter_next(&iter, "(&s&s)", &kind, &id)) {
+        if (kind && id && !strcmp(kind, "ibus") && !strcmp(id, "keykey")) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static int source_enabled(void) {
-    char *out = run_capture("gsettings get org.gnome.desktop.input-sources sources");
-    int ok = out && strstr(out, "keykey") != NULL;
+    char *const argv[] = {"gsettings", "get", "org.gnome.desktop.input-sources", "sources", NULL};
+    char *out = run_argv_capture(argv);
+    if (!out) return 0;
+    g_strstrip(out);
+    GVariant *parsed = g_variant_parse(G_VARIANT_TYPE("a(ss)"), out, NULL, NULL, NULL);
+    int ok = variant_has_ibus_keykey(parsed);
+    if (parsed) g_variant_unref(parsed);
     g_free(out);
     return ok;
 }
@@ -143,10 +145,28 @@ static char *setup_flag_path(void) {
     return g_strdup_printf("%s/setup-complete", user_dir);
 }
 
-static void mark_setup_complete(void) {
+static void set_label_state(GtkWidget *label, const char *text, const char *css);
+
+static void clear_hint_state(GtkWidget *label, const char *text) {
+    GtkStyleContext *ctx = gtk_widget_get_style_context(label);
+    gtk_style_context_remove_class(ctx, "kk-ok");
+    gtk_style_context_remove_class(ctx, "kk-wait");
+    gtk_style_context_remove_class(ctx, "kk-bad");
+    gtk_label_set_text(GTK_LABEL(label), text);
+}
+
+static int mark_setup_complete(SetupApp *app) {
     char *path = setup_flag_path();
-    (void)kk_linux_write_atomic(path, "1\n", 2, 1);
+    int rc = kk_linux_write_atomic(path, "1\n", 2, 1);
     g_free(path);
+    if (rc != 0 && app && app->hint) {
+        set_label_state(app->hint, setup_t(app,
+            "無法寫入完成標記（setup-complete），請檢查 ~/.local/share/KeyKey 權限。",
+            "无法写入完成标记（setup-complete），请检查 ~/.local/share/KeyKey 权限。",
+            "Could not save setup-complete marker. Check write permissions in ~/.local/share/KeyKey."), "kk-bad");
+        return -1;
+    }
+    return 0;
 }
 
 static int setup_already_complete(void) {
@@ -186,7 +206,8 @@ static int add_input_source(SetupApp *app, char *err, size_t err_len) {
         return -1;
     }
     if (!engine_visible()) {
-        g_spawn_command_line_sync("ibus restart", NULL, NULL, NULL, NULL);
+        char *const restart_argv[] = {"ibus", "restart", NULL};
+        (void)run_argv_sync(restart_argv);
         g_usleep(400000);
     }
     if (!engine_visible()) {
@@ -197,52 +218,74 @@ static int add_input_source(SetupApp *app, char *err, size_t err_len) {
         return 0;
     }
 
-    char *current = run_capture("gsettings get org.gnome.desktop.input-sources sources");
+    char *const get_argv[] = {"gsettings", "get", "org.gnome.desktop.input-sources", "sources", NULL};
+    char *current = run_argv_capture(get_argv);
     if (!current) {
         snprintf(err, err_len, "%s", setup_t(app, "讀取輸入來源失敗。", "读取输入来源失败。", "Could not read the input sources."));
         return -1;
     }
     g_strstrip(current);
 
-    char next[2048];
-    if (strstr(current, "@a(ss) []") || !strcmp(current, "[]")) {
-        snprintf(next, sizeof(next), "[('xkb', 'us'), ('ibus', 'keykey')]");
-    } else {
-        size_t n = strlen(current);
-        if (n < 2 || current[n - 1] != ']') {
-            g_free(current);
-            snprintf(err, err_len, "%s", setup_t(app, "輸入來源格式未能辨識。請到設定 → 鍵盤 → 輸入來源加入 KeyKey。", "输入来源格式无法识别。请到设置 → 键盘 → 输入来源加入 KeyKey。", "The input-source list could not be read. Add KeyKey in Settings → Keyboard → Input Sources."));
-            return -1;
-        }
-        current[n - 1] = '\0';
-        snprintf(next, sizeof(next), "%s, ('ibus', 'keykey')]", current);
-    }
+    GVariant *parsed = g_variant_parse(G_VARIANT_TYPE("a(ss)"), current, NULL, NULL, NULL);
     g_free(current);
+    if (!parsed) {
+        snprintf(err, err_len, "%s", setup_t(app, "輸入來源格式未能辨識。請到設定 → 鍵盤 → 輸入來源加入 KeyKey。", "输入来源格式无法识别。请到设置 → 键盘 → 输入来源加入 KeyKey。", "The input-source list could not be read. Add KeyKey in Settings → Keyboard → Input Sources."));
+        return -1;
+    }
 
-    char *cmd = g_strdup_printf("gsettings set org.gnome.desktop.input-sources sources \"%s\"", next);
-    gint status = 0;
-    gboolean spawned = g_spawn_command_line_sync(cmd, NULL, NULL, &status, NULL);
-    g_free(cmd);
-    if (!spawned || status != 0 || !source_enabled()) {
+    GVariantBuilder builder;
+    g_variant_builder_init(&builder, G_VARIANT_TYPE("a(ss)"));
+    GVariantIter iter;
+    const gchar *kind = NULL;
+    const gchar *id = NULL;
+    gsize count = 0;
+    g_variant_iter_init(&iter, parsed);
+    while (g_variant_iter_next(&iter, "(&s&s)", &kind, &id)) {
+        g_variant_builder_add(&builder, "(ss)", kind, id);
+        count++;
+    }
+    if (count == 0) {
+        g_variant_builder_add(&builder, "(ss)", "xkb", "us");
+    }
+    g_variant_builder_add(&builder, "(ss)", "ibus", "keykey");
+    g_variant_unref(parsed);
+
+    GVariant *updated = g_variant_ref_sink(g_variant_builder_end(&builder));
+    gchar *serialized = g_variant_print(updated, FALSE);
+    g_variant_unref(updated);
+    if (!serialized) {
+        snprintf(err, err_len, "%s", setup_t(app, "無法產生輸入來源清單。", "无法生成输入来源列表。", "Could not serialize the updated input-source list."));
+        return -1;
+    }
+
+    char *const set_argv[] = {"gsettings", "set", "org.gnome.desktop.input-sources", "sources", serialized, NULL};
+    int ok = run_argv_sync(set_argv);
+    g_free(serialized);
+    if (!ok || !source_enabled()) {
         snprintf(err, err_len, "%s", setup_t(app, "未能自動加入。請開啟設定 → 鍵盤 → 輸入來源 → + → KeyKey。", "未能自动加入。请打开设置 → 键盘 → 输入来源 → + → KeyKey。", "Could not add KeyKey automatically. Open Settings → Keyboard → Input Sources → + → KeyKey."));
         return -1;
     }
     return 0;
 }
 
-static void on_try(GtkButton *button, gpointer data) {
-    (void)button;
-    SetupApp *app = (SetupApp *)data;
+static int launch_typing_pad(SetupApp *app) {
+    gchar *pad_argv[] = {"keykey-pad", NULL};
     GError *error = NULL;
-    if (!g_spawn_command_line_async("keykey-pad", &error)) {
-        gtk_label_set_text(GTK_LABEL(app->hint), error ? error->message : setup_t(app, "未能開啟打字練習。", "未能打开打字练习。", "Could not open the typing pad."));
+    if (!g_spawn_async(NULL, pad_argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, &error)) {
+        set_label_state(app->hint, error ? error->message : setup_t(app, "未能開啟打字練習。", "未能打开打字练习。", "Could not open the typing pad."), "kk-bad");
         if (error) {
             g_error_free(error);
         }
-        return;
+        return -1;
     }
     set_label_state(app->try_status, setup_t(app, "打字練習已開啟。試下 mgoi，再按空白鍵，應該出現「唔該」。", "打字练习已打开。试试 mgoi，再按空格键，应该出现“唔該”。", "The typing pad is open. Type mgoi, then Space, and you should see 唔該."), "kk-ok");
-    mark_setup_complete();
+    return 0;
+}
+
+static void on_try(GtkButton *button, gpointer data) {
+    (void)button;
+    SetupApp *app = (SetupApp *)data;
+    (void)launch_typing_pad(app);
 }
 
 static void on_add_source(GtkButton *button, gpointer data) {
@@ -250,10 +293,10 @@ static void on_add_source(GtkButton *button, gpointer data) {
     SetupApp *app = (SetupApp *)data;
     char err[256] = {0};
     if (add_input_source(app, err, sizeof(err)) == 0) {
-        gtk_label_set_text(GTK_LABEL(app->hint), setup_t(app, "已加入。而家可以撳 Super+Space，切換到 KeyKey，然後喺任何視窗打字。", "已加入。现在可以按 Super+Space，切换到 KeyKey，然后在任何窗口打字。", "Added. Press Super+Space to switch to KeyKey, then type in any window."));
-        mark_setup_complete();
+        clear_hint_state(app->hint, setup_t(app, "已加入。而家可以撳 Super+Space，切換到 KeyKey，然後喺任何視窗打字。", "已加入。现在可以按 Super+Space，切换到 KeyKey，然后在任何窗口打字。", "Added. Press Super+Space to switch to KeyKey, then type in any window."));
+        (void)mark_setup_complete(app);
     } else {
-        gtk_label_set_text(GTK_LABEL(app->hint), err);
+        set_label_state(app->hint, err, "kk-bad");
     }
     refresh_status(app);
 }
@@ -261,27 +304,44 @@ static void on_add_source(GtkButton *button, gpointer data) {
 static void on_recheck(GtkButton *button, gpointer data) {
     (void)button;
     SetupApp *app = (SetupApp *)data;
-    g_spawn_command_line_sync("ibus write-cache", NULL, NULL, NULL, NULL);
+    char *const cache_argv[] = {"ibus", "write-cache", NULL};
+    if (!run_argv_sync(cache_argv)) {
+        g_warning("KeyKey setup: ibus write-cache exited with non-zero status");
+    }
     refresh_status(app);
     if (engine_visible()) {
-        gtk_label_set_text(GTK_LABEL(app->hint), setup_t(app, "已重新檢查。KeyKey 已就緒。你可以試打，或者加入輸入來源。", "已重新检查。KeyKey 已就绪。你可以试打，或者加入输入来源。", "Checked again. KeyKey is ready. You can try typing or add the input source."));
+        clear_hint_state(app->hint, setup_t(app, "已重新檢查。KeyKey 已就緒。你可以試打，或者加入輸入來源。", "已重新检查。KeyKey 已就绪。你可以试打，或者加入输入来源。", "Checked again. KeyKey is ready. You can try typing or add the input source."));
     } else {
-        gtk_label_set_text(GTK_LABEL(app->hint), setup_t(app, "仍然未見到 KeyKey。請登出再登入，然後再開啟「開始使用 KeyKey」。", "仍然没有找到 KeyKey。请注销再登录，然后重新打开“开始使用 KeyKey”。", "KeyKey is still not visible. Log out and back in, then open Start KeyKey again."));
+        set_label_state(app->hint, setup_t(app, "仍然未見到 KeyKey。請登出再登入，然後再開啟「開始使用 KeyKey」。", "仍然没有找到 KeyKey。请注销再登录，然后重新打开“开始使用 KeyKey”。", "KeyKey is still not visible. Log out and back in, then open Start KeyKey again."), "kk-bad");
     }
 }
 
 static void on_start(GtkButton *button, gpointer data) {
+    (void)button;
     SetupApp *app = (SetupApp *)data;
     char err[256] = {0};
-    add_input_source(app, err, sizeof(err));
+    int rc = add_input_source(app, err, sizeof(err));
     refresh_status(app);
-    on_try(button, data);
+    if (rc != 0) {
+        set_label_state(app->hint, err[0] ? err : setup_t(app,
+            "未能自動加入輸入來源，請查看上方狀態或先按「只試打」。",
+            "未能自动加入输入来源，请查看上方状态或先点“只试打”。",
+            "Could not add the input source automatically. Check the status above or click Try Typing."), "kk-bad");
+        return;
+    }
+    if (mark_setup_complete(app) == 0) {
+        clear_hint_state(app->hint, setup_t(app,
+            "已加入輸入來源並開啟打字練習。之後可按 Super+Space 切換到 KeyKey。",
+            "已加入输入来源并打开打字练习。之后可按 Super+Space 切换到 KeyKey。",
+            "Added to input sources and opened the typing pad. Press Super+Space to switch to KeyKey."));
+    }
+    (void)launch_typing_pad(app);
 }
 
 static void on_later(GtkButton *button, gpointer data) {
     (void)button;
-    (void)data;
-    mark_setup_complete();
+    SetupApp *app = (SetupApp *)data;
+    (void)mark_setup_complete(app);
     gtk_main_quit();
 }
 

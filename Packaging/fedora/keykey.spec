@@ -70,10 +70,6 @@ install -m 0644 "%{_kk_root}/build/locale/zh_TW/LC_MESSAGES/keykey.mo" %{buildro
 install -m 0644 "%{_kk_root}/build/locale/zh_CN/LC_MESSAGES/keykey.mo" %{buildroot}%{_datadir}/locale/zh_CN/LC_MESSAGES/keykey.mo
 sed "s|@LIBEXECDIR@|%{_libexecdir}|g" "%{_kk_root}/Linux/data/keykey.xml.in" > %{buildroot}%{_datadir}/ibus/component/keykey.xml
 
-sed -i 's/^Icon=.*/Icon=keykey/' \
-  %{buildroot}%{_datadir}/applications/keykey-pad.desktop \
-  %{buildroot}%{_datadir}/applications/keykey-preferences.desktop
-
 %post
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database -q %{_datadir}/applications || :
