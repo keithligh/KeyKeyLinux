@@ -44,7 +44,7 @@ static Rgba gtk_theme_accent(Rgba fallback) {
 }
 
 typedef struct {
-    Rgba bg, border, fg, secondary, header_bg, header_fg, hi, hi_fg, live, pill, pill_fg, accent;
+    Rgba bg, border, fg, secondary, ann, header_bg, header_fg, hi, hi_fg, live, pill, pill_fg, accent;
 } Palette;
 
 typedef struct {
@@ -492,14 +492,55 @@ static int parse_candidate_color(const char *raw, Rgba *out) {
     return 1;
 }
 
+static double rgba_luma(Rgba c) {
+    return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+}
+
+static double srgb_to_linear(double v) {
+    if (v <= 0.0) return 0.0;
+    if (v >= 1.0) return 1.0;
+    return v <= 0.04045 ? (v / 12.92) : pow((v + 0.055) / 1.055, 2.4);
+}
+
+static double rgba_rel_lum(Rgba c) {
+    return 0.2126 * srgb_to_linear(c.r) + 0.7152 * srgb_to_linear(c.g) + 0.0722 * srgb_to_linear(c.b);
+}
+
+static double rgba_contrast_ratio(Rgba a, Rgba b) {
+    double la = rgba_rel_lum(a);
+    double lb = rgba_rel_lum(b);
+    double hi = la > lb ? la : lb;
+    double lo = la > lb ? lb : la;
+    return (hi + 0.05) / (lo + 0.05);
+}
+
+static Rgba rgba_blend(Rgba base, Rgba overlay, double t, double out_a) {
+    if (t < 0.0) t = 0.0;
+    if (t > 1.0) t = 1.0;
+    return (Rgba){
+        base.r * (1.0 - t) + overlay.r * t,
+        base.g * (1.0 - t) + overlay.g * t,
+        base.b * (1.0 - t) + overlay.b * t,
+        out_a
+    };
+}
+
+static Rgba contrast_fg_for(Rgba bg) {
+    Rgba dark = (Rgba){0.08, 0.08, 0.10, 1};
+    Rgba white = (Rgba){1, 1, 1, 1};
+    return (rgba_contrast_ratio(bg, dark) > rgba_contrast_ratio(bg, white)) ? dark : white;
+}
+
 static Palette resolve_palette(const KkAppearance *a) {
     Palette p;
     int dark = is_dark_theme(a);
-    if (!strcasecmp(a->theme_mode, "Classic")) {
+    int is_classic = !strcasecmp(a->theme_mode, "Classic");
+    if (is_classic) {
         p.bg = (Rgba){0.17, 0.11, 0.28, 0.96};
         p.border = (Rgba){0.48, 0.34, 0.72, 0.90};
         p.fg = (Rgba){1, 1, 1, 1};
         p.secondary = (Rgba){0.82, 0.76, 0.94, 1};
+        p.ann = (Rgba){0.90, 0.85, 0.99, 1};
         p.header_bg = (Rgba){0.25, 0.16, 0.40, 1};
         p.header_fg = (Rgba){1.0, 0.88, 0.42, 1};
         p.hi = (Rgba){0.56, 0.24, 0.82, 1};
@@ -514,11 +555,12 @@ static Palette resolve_palette(const KkAppearance *a) {
         p.border = (Rgba){0.32, 0.32, 0.32, 0.85};
         p.fg = (Rgba){0.95, 0.95, 0.95, 1};
         p.secondary = (Rgba){0.65, 0.65, 0.65, 1};
+        p.ann = (Rgba){0.82, 0.84, 0.88, 1};
         p.header_bg = (Rgba){0.19, 0.19, 0.22, 1};
         p.header_fg = (Rgba){0.52, 0.78, 1.0, 1};
         p.hi = accent;
         p.hi_fg = (Rgba){1, 1, 1, 1};
-        p.live = (Rgba){0.26, 0.26, 0.26, 0.90};
+        p.live = p.bg;
         p.pill = (Rgba){0.24, 0.24, 0.24, 1};
         p.pill_fg = (Rgba){0.94, 0.94, 0.94, 1};
         p.accent = accent;
@@ -528,20 +570,56 @@ static Palette resolve_palette(const KkAppearance *a) {
         p.border = (Rgba){0.78, 0.78, 0.78, 0.90};
         p.fg = (Rgba){0.10, 0.10, 0.10, 1};
         p.secondary = (Rgba){0.45, 0.45, 0.45, 1};
+        p.ann = (Rgba){0.26, 0.28, 0.34, 1};
         p.header_bg = (Rgba){0.93, 0.94, 0.97, 1};
         p.header_fg = (Rgba){0.14, 0.36, 0.72, 1};
         p.hi = accent;
         p.hi_fg = (Rgba){1, 1, 1, 1};
-        p.live = (Rgba){0.86, 0.90, 0.98, 0.90};
+        p.live = p.bg;
         p.pill = (Rgba){0.92, 0.92, 0.92, 1};
         p.pill_fg = (Rgba){0.14, 0.14, 0.14, 1};
         p.accent = accent;
     }
-    parse_candidate_color(a->background_color, &p.bg);
-    parse_candidate_color(a->text_color, &p.fg);
-    parse_candidate_color(a->text_color, &p.pill_fg);
-    parse_candidate_color(a->highlight_color, &p.hi);
-    parse_candidate_color(a->highlight_color, &p.accent);
+    int has_custom_bg = parse_candidate_color(a->background_color, &p.bg);
+    int has_custom_fg = parse_candidate_color(a->text_color, &p.fg);
+    if (has_custom_fg && rgba_contrast_ratio(p.pill, p.fg) >= 4.5) p.pill_fg = p.fg;
+    int has_custom_hi = parse_candidate_color(a->highlight_color, &p.hi);
+    if (has_custom_hi) p.accent = p.hi;
+
+    p.hi_fg = contrast_fg_for(p.hi);
+    if (is_classic && !has_custom_hi && !has_custom_bg) {
+        p.live = (Rgba){0.34, 0.22, 0.52, 0.85};
+    } else {
+        int bg_dark = (rgba_luma(p.bg) < 0.35);
+        double t = bg_dark ? 0.34 : 0.22;
+        p.live = rgba_blend(p.bg, p.hi, t, 0.92);
+        double diff = fabs(p.live.r - p.bg.r) + fabs(p.live.g - p.bg.g) + fabs(p.live.b - p.bg.b);
+        if (diff < 0.08) {
+            Rgba nudge = bg_dark ? (Rgba){1, 1, 1, 1} : (Rgba){0, 0, 0, 1};
+            p.live = rgba_blend(p.bg, nudge, 0.14, 0.92);
+        } else if (rgba_contrast_ratio(p.live, p.fg) < 4.5 && rgba_contrast_ratio(p.bg, p.fg) >= 4.5) {
+            p.live = rgba_blend(p.bg, p.hi, 0.18, 0.92);
+            if (rgba_contrast_ratio(p.live, p.fg) < 4.5) {
+                p.live = rgba_blend(p.bg, p.hi, 0.12, 0.92);
+            }
+        }
+    }
+    if (has_custom_bg || has_custom_fg) {
+        if (has_custom_fg) {
+            p.ann = rgba_blend(p.bg, p.fg, 0.82, 1.0);
+        }
+        if (rgba_contrast_ratio(p.ann, p.bg) < 4.5) {
+            Rgba dark_ann = (Rgba){0.18, 0.20, 0.26, 1};
+            Rgba light_ann = (Rgba){0.86, 0.88, 0.92, 1};
+            if (has_custom_fg && rgba_contrast_ratio(p.fg, p.bg) >= 4.5) {
+                p.ann = p.fg;
+            } else {
+                p.ann = (rgba_contrast_ratio(dark_ann, p.bg) >= rgba_contrast_ratio(light_ann, p.bg))
+                    ? dark_ann
+                    : light_ann;
+            }
+        }
+    }
     return p;
 }
 
@@ -562,6 +640,9 @@ void kk_ui_palette_rgb(const KkAppearance *appearance, const char *role, unsigne
     color = p.hi;
     if (role && !strcmp(role, "background")) color = p.bg;
     else if (role && !strcmp(role, "text")) color = p.fg;
+    else if (role && !strcmp(role, "live")) color = p.live;
+    else if (role && !strcmp(role, "annotation")) color = p.ann;
+    else if (role && !strcmp(role, "highlight_fg")) color = p.hi_fg;
     if (r) *r = (unsigned)(color.r * 255.0 + 0.5);
     if (g) *g = (unsigned)(color.g * 255.0 + 0.5);
     if (b) *b = (unsigned)(color.b * 255.0 + 0.5);
@@ -597,11 +678,16 @@ static int candidate_header_font(int font) {
     return header;
 }
 
-static int candidate_annotation_font(int font) {
-    int ann = (int)lround((double)font * 0.72);
-    if (ann < 10) ann = 10;
-    if (ann > 22) ann = 22;
+int kk_ui_candidate_annotation_font(int font) {
+    int clamped = clamp_candidate_font(font);
+    int ann = (int)lround((double)clamped * 0.80);
+    if (ann < 11) ann = 11;
+    if (ann > 26) ann = 26;
     return ann;
+}
+
+static void format_candidate_annotation_font_desc(int font, char *out, size_t out_len) {
+    snprintf(out, out_len, "Sans Medium %d", kk_ui_candidate_annotation_font(font));
 }
 
 void kk_ui_format_candidate_annotation(const char *raw, int horizontal, char *out, size_t out_len) {
@@ -1604,7 +1690,7 @@ static void layout_candidates(KkUiHost *ui, int *out_w, int *out_h) {
     snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
     snprintf(key_desc, sizeof(key_desc), "Monospace Semibold %d", candidate_key_font(font));
     snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", candidate_header_font(font));
-    snprintf(ann_desc, sizeof(ann_desc), "Sans %d", candidate_annotation_font(font));
+    format_candidate_annotation_font_desc(font, ann_desc, sizeof(ann_desc));
     int pad = 8;
     int line_h = font + 10;
     {
@@ -1690,7 +1776,7 @@ static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     snprintf(font_desc, sizeof(font_desc), "Sans %d", font);
     snprintf(key_desc, sizeof(key_desc), "Monospace Semibold %d", candidate_key_font(font));
     snprintf(header_desc, sizeof(header_desc), "Sans Medium %d", candidate_header_font(font));
-    snprintf(ann_desc, sizeof(ann_desc), "Sans %d", candidate_annotation_font(font));
+    format_candidate_annotation_font_desc(font, ann_desc, sizeof(ann_desc));
     if (ui->cand_header[0]) {
         int hh = 0, hw = 0;
         measure_text(ui->cand_header, header_desc, &hw, &hh);
@@ -1716,10 +1802,23 @@ static gboolean on_cand_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
         measure_text(ui->cand_text[i], font_desc, &cw, &ch);
         Rgba text = (highlighted && ui->cand_locked) ? pal.hi_fg : pal.fg;
         Rgba keyc = (highlighted && ui->cand_locked) ? pal.hi_fg : pal.secondary;
-        Rgba annc = (highlighted && ui->cand_locked) ? pal.hi_fg : pal.secondary;
+        Rgba annc = (highlighted && ui->cand_locked) ? pal.hi_fg : pal.ann;
         if (highlighted && ui->cand_locked) {
             keyc.a = 0.85;
-            annc.a = 0.78;
+            annc.a = 0.92;
+        } else if (highlighted) {
+            Rgba live_eff = rgba_blend(pal.bg, pal.live, pal.live.a, 1.0);
+            if (rgba_contrast_ratio(live_eff, text) < 4.5) {
+                text = contrast_fg_for(live_eff);
+            }
+            if (rgba_contrast_ratio(live_eff, annc) < 4.5) {
+                annc = (rgba_contrast_ratio(live_eff, text) >= 4.5) ? text : contrast_fg_for(live_eff);
+                annc.a = 0.92;
+            }
+            if (rgba_contrast_ratio(live_eff, keyc) < 3.5) {
+                keyc = text;
+                keyc.a = 0.85;
+            }
         }
         if (!(highlighted && ui->cand_locked) && !strcmp(key, "·")) {
             keyc.a = 0.6;

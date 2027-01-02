@@ -24,7 +24,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/keithligh/KeyKeyLinux/releases/latest"><img src="docs/assets/badge-release.svg" alt="最新版本 v1.2.1" height="24" /></a>
+    <a href="https://github.com/keithligh/KeyKeyLinux/releases/latest"><img src="docs/assets/badge-release.svg" alt="最新版本 v1.2.2" height="24" /></a>
     <a href="https://github.com/keithligh/KeyKeyLinux"><img src="docs/assets/badge-star-zh.svg" alt="GitHub: 按 Star 支持專案" height="24" /></a>
     <a href="#下載及安裝"><img src="docs/assets/badge-platform.svg" alt="Linux (.deb 與 .rpm): Ubuntu 24.04+ 與 Fedora Workstation 41+" height="24" /></a>
     <a href="#內建輸入法與常用快捷鍵"><img src="docs/assets/badge-hk.svg" alt="內建輸入法：粵、混、速、倉、筆、拼、注、.cin" height="24" /></a>
@@ -59,7 +59,7 @@
 
 ## 熱門功能一覽（現已內建）
 
-大家最常查詢的實用功能全部已經透過 Windows、macOS 與 Linux 共用的純 Rust 核心（`EngineRust/`）**原裝內建於 `KeyKeyLinux`（`v1.2.1`）**，100% 完全離線，毋須額外外掛：
+大家最常查詢的實用功能全部已經透過 Windows、macOS 與 Linux 共用的純 Rust 核心（`EngineRust/`）**原裝內建於 `KeyKeyLinux`（`v1.2.2`）**，100% 完全離線，毋須額外外掛：
 
 1. **全套 12 種繁體中文輸入法 ＋ 自訂 `.cin` 碼表：** 除**智慧粵語**、**混合輸入**、**鬆馳耶魯**與**新耶魯**外，原生完整支援**速成三代**、**速成五代（香港）**、**倉頡三代**、**倉頡五代（香港）**、**五筆畫**、**正統漢語拼音（香港繁體）**、**好打注音**、**傳統注音**與一鍵匯入自訂 `.cin` 碼表，讓慣用各類繁體輸入法的用家在 Linux（`IBus + GTK 3`，同時支援 **X11 與 Wayland**）一樣順手使用。
 2. **入英出中／粵（打英文直出粵語與繁體中文）：** 於 Linux GTK 偏好設定（`keykey-preferences`）打開 **「偏好設定 → 一般」** 或 **「偏好設定 → 倉頡/速成」**，勾選 **「打英文單字直出粵語／繁體翻譯候選（如 but → 但係、forget → 唔記得、lift → 𨋢）」** 即可全域啟用；同時支援**速成、倉頡、智慧粵語、漢語拼音及五筆畫**（混合輸入則預設常駐開啟）。輸入 `apple → 蘋果`、`forget → 唔記得`、`but → 但係`、`lift → 𨋢` 即於候選窗顯示附帶 `· 英譯` 標籤的譯詞；內建超過 **2,000 筆離線詞條**，並可於同頁點按 **「匯入詞表...」** 匯入自訂英譯詞表（`~/.local/share/KeyKey/CustomEnglishTranslation.txt`，支援 UTF-8、UTF-16 與 Big5）。
@@ -115,11 +115,11 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
 
 | 系統／安裝檔案 | 說明 | 檔案大小 |
 | :--- | :--- | ---: |
-| **[`keykey_1.2.1_amd64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.2.1/keykey_1.2.1_amd64.deb)** | **Ubuntu 推薦：** 64 位元 Intel / AMD 桌面及手提電腦原生 Ubuntu `.deb` 安裝包 | `~21.9 MiB` |
-| **[`keykey_1.2.1_arm64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.2.1/keykey_1.2.1_arm64.deb)** | **Ubuntu ARM64：** 適用於 ARM 筆電／工作站、Raspberry Pi 5 及 Apple Silicon Ubuntu 虛擬機 | `~22.4 MiB` |
-| **[`keykey-1.2.1-1.x86_64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.2.1/keykey-1.2.1-1.x86_64.rpm)** | **Fedora Workstation（GNOME + IBus）：** 64 位元 Intel / AMD 原生 `.rpm` 安裝包 | `~14.7 MiB` |
-| **[`keykey-1.2.1-1.aarch64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.2.1/keykey-1.2.1-1.aarch64.rpm)** | **Fedora Workstation ARM64（GNOME + IBus）：** 原生 `aarch64` `.rpm` 安裝包 | `~14.5 MiB` |
-| [所有版本（`v1.2.1`）](https://github.com/keithligh/KeyKeyLinux/releases/latest) | 版本更新紀錄與 [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.2.1/SHA256SUMS.txt)（`.deb` + `.rpm` SHA-256 校驗值） | - |
+| **[`keykey_1.2.2_amd64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.2.2/keykey_1.2.2_amd64.deb)** | **Ubuntu 推薦：** 64 位元 Intel / AMD 桌面及手提電腦原生 Ubuntu `.deb` 安裝包 | `~21.9 MiB` |
+| **[`keykey_1.2.2_arm64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.2.2/keykey_1.2.2_arm64.deb)** | **Ubuntu ARM64：** 適用於 ARM 筆電／工作站、Raspberry Pi 5 及 Apple Silicon Ubuntu 虛擬機 | `~22.4 MiB` |
+| **[`keykey-1.2.2-1.x86_64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.2.2/keykey-1.2.2-1.x86_64.rpm)** | **Fedora Workstation（GNOME + IBus）：** 64 位元 Intel / AMD 原生 `.rpm` 安裝包 | `~14.7 MiB` |
+| **[`keykey-1.2.2-1.aarch64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.2.2/keykey-1.2.2-1.aarch64.rpm)** | **Fedora Workstation ARM64（GNOME + IBus）：** 原生 `aarch64` `.rpm` 安裝包 | `~14.5 MiB` |
+| [所有版本（`v1.2.2`）](https://github.com/keithligh/KeyKeyLinux/releases/latest) | 版本更新紀錄與 [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.2.2/SHA256SUMS.txt)（`.deb` + `.rpm` SHA-256 校驗值） | - |
 
 > [!NOTE]
 > **Fedora 支援範圍說明：** `.rpm` 安裝包專為標準 **Fedora Workstation（GNOME + IBus）** 而設，與 Ubuntu LTS 共用同一套 GNOME + IBus + GTK 3 體驗；非 GNOME 桌面分支（如 KDE Plasma / Fcitx5、Sway 或不可變 `rpm-ostree` 系統）目前不在正式支援範圍內。Ubuntu LTS（`.deb`）維持主要一級測試平台。
@@ -127,10 +127,10 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
 ### 3 步完成 Ubuntu / Fedora 桌面安裝
 
 1. **下載並雙擊安裝包：**
-   - **Ubuntu：** 前往 [GitHub Releases](https://github.com/keithligh/KeyKeyLinux/releases/latest) 下載 `keykey_1.2.1_amd64.deb`（或 `keykey_1.2.1_arm64.deb`），在檔案管理員中雙擊並透過 Ubuntu 軟件中心按「**安裝**」。
-   - **Fedora Workstation（GNOME）：** 下載 `keykey-1.2.1-1.x86_64.rpm`（或 `keykey-1.2.1-1.aarch64.rpm`），雙擊以 GNOME Software 安裝，或在終端機執行 `sudo dnf install ./keykey-1.2.1-1.x86_64.rpm`。
-2. **跟隨「開始使用 KeyKey（`keykey-setup`）」精靈：** 安裝完成後可於應用程式列表開啟 **開始使用 KeyKey**（Ubuntu 桌面安裝後亦會自動啟動）。先點按 **只試打** 輸入 `mgoi` 再按空白鍵，立即體驗打出 **唔該**；再按 **開始使用** 將 KeyKey 加入 GNOME / Ubuntu 輸入來源。
-3. **隨時按 `Super + Space` 切換至 KeyKey：** 在任何應用程式視窗均可直接打字。若 KeyKey 暫時未出現於頂部列輸入來源清單，登出再登入一次，然後重開 **開始使用 KeyKey** 按 **再檢查一次** 即可。
+   - **Ubuntu：** 前往 [GitHub Releases](https://github.com/keithligh/KeyKeyLinux/releases/latest) 下載 `keykey_1.2.2_amd64.deb`（或 `keykey_1.2.2_arm64.deb`），在檔案管理員中雙擊並透過 Ubuntu 軟件中心按「**安裝**」。
+   - **Fedora Workstation（GNOME）：** 下載 `keykey-1.2.2-1.x86_64.rpm`（或 `keykey-1.2.2-1.aarch64.rpm`），雙擊以 GNOME Software 安裝，或在終端機執行 `sudo dnf install ./keykey-1.2.2-1.x86_64.rpm`。
+2. **開啟「KeyKey 偏好設定」並完成首次設定精靈：** 安裝完成後，應用程式列表只會顯示單一清爽的 **KeyKey 偏好設定** 圖示（首次安裝亦會自動啟動設定精靈；亦可右鍵點按圖示選擇 **設定精靈** / **打字練習**，或在偏好設定底部直接點按 **「設定精靈...」** 與 **「試打區」**）。先點按 **只試打** 輸入 `mgoi` 再按 `1`（或 `Enter`），立即體驗打出 **唔該**；再按 **開始使用** 將 KeyKey 加入 GNOME / Ubuntu 輸入來源。
+3. **隨時按 `Super + Space` 切換至 KeyKey：** 在任何應用程式視窗均可直接打字。若 KeyKey 暫時未出現於頂部列輸入來源清單，登出再登入一次，然後開啟 **KeyKey 偏好設定** 點按底部的 **設定精靈...** 再按 **再檢查一次** 即可。
 
 ### 更新與乾淨解除安裝
 
@@ -145,12 +145,12 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
 - **Ubuntu — 驗證 SHA-256 並以 `apt` 安裝（`amd64`）：**
   ```bash
   sha256sum -c SHA256SUMS.txt --ignore-missing
-  sudo apt install ./keykey_1.2.1_amd64.deb
+  sudo apt install ./keykey_1.2.2_amd64.deb
   ```
 - **Fedora Workstation — 驗證 SHA-256 並以 `dnf` 安裝（`x86_64`）：**
   ```bash
   sha256sum -c SHA256SUMS.txt --ignore-missing
-  sudo dnf install ./keykey-1.2.1-1.x86_64.rpm
+  sudo dnf install ./keykey-1.2.2-1.x86_64.rpm
   ```
 - **移除（Ubuntu / Fedora）或透過原始碼解除安裝腳本：**
   ```bash
@@ -285,7 +285,7 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
 
 ## 為何選擇 KeyKey for Ubuntu
 
-| 比較項目 | 傳統 Linux 查表式輸入法 | KeyKey for Ubuntu（`v1.2.1`，2027） |
+| 比較項目 | 傳統 Linux 查表式輸入法 | KeyKey for Ubuntu（`v1.2.2`，2027） |
 | :--- | :--- | :--- |
 | **系統架構** | 零散腳本、外部函式庫或僅支援單一桌面協定 | **原生 `.deb`（Ubuntu `amd64`/`arm64`）+ `.rpm`（Fedora Workstation `x86_64`/`aarch64`）**，內建 **IBus + GTK 3 + Cairo**（同時支援 **X11 與 Wayland**）+ 零外部套件純 Rust 核心 |
 | **詞庫記憶體** | 每次按鍵查詢 SQLite 或高記憶體啟動 | **`KKLM2026`（`KeyKeyLexicon.klm`，`45.34 MiB`）** 零拷貝 POSIX `mmap(PROT_READ, MAP_SHARED)` 與 FNV-1a 校驗，低於 1 毫秒冷啟動 |
@@ -365,7 +365,7 @@ cargo test --manifest-path EngineRust/Cargo.toml --lib
 ./Tools/smoke-linux.sh
 
 # 5. 本機安裝測試
-sudo apt install ./dist/keykey_1.2.1_$(dpkg --print-architecture).deb
+sudo apt install ./dist/keykey_1.2.2_$(dpkg --print-architecture).deb
 ```
 
 <details>
@@ -381,7 +381,7 @@ sudo dnf install -y \
 cargo test --manifest-path EngineRust/Cargo.toml --lib
 ./Tools/build-linux.sh
 ./Packaging/fedora/build-rpm.sh
-sudo dnf install ./dist/keykey-1.2.1-1.$(uname -m).rpm
+sudo dnf install ./dist/keykey-1.2.2-1.$(uname -m).rpm
 ```
 
 </details>

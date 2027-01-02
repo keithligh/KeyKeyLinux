@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           keykey
-Version:        %{?_kk_version}%{!?_kk_version:1.2.1}
+Version:        %{?_kk_version}%{!?_kk_version:1.2.2}
 Release:        1
 Summary:        KeyKey Cantonese-first Traditional Chinese IME (Fedora Workstation GNOME / IBus)
 License:        MIT AND CC0-1.0 AND CC-BY-4.0 AND Apache-2.0 AND Unicode-3.0
@@ -118,6 +118,11 @@ fi
 %{_datadir}/ibus/component/keykey.xml
 
 %changelog
+* Sat Jan 02 2027 Keith Li <https://keithli.com> - 1.2.2-1
+- Fix KeyKeyWin#46 (Suggested-by: @elias-thorn): sync live candidate row 0 highlight from theme accent and custom highlight color with luminance-safe highlight foreground across candidate panel, live preview, IBus preedit, and Typing Pad; boost candidate Jyutping/pronunciation annotation legibility (0.80x 11..26 pt Sans Medium + higher-contrast palette)
+- Fix KeyKeyLinux#2 (Suggested-by: @elias-thorn): consolidate 3 visible GNOME app-grid launchers into 1 visible KeyKey Preferences launcher with NoDisplay=true on keykey-pad/keykey-setup, Freedesktop right-click Setup Wizard and Typing Pad quick actions, and in-app Preferences launchers
+- Align KeyKeyWin v1.2.2 GTK Preferences guards: preserve focused button/combo/tree Enter activation instead of closing Preferences, and preserve custom/partial Cangjie wildcard characters across unrelated edits
+
 * Sat Jan 02 2027 Keith Li <https://keithli.com> - 1.2.1-1
 - Sync upstream KeyKeyWin v1.2.1 (covering v1.1.5, v1.2.0 2027 New Year Release, and v1.2.1): recooked KeyKeyLexicon.klm with 20,296 spoken HK Cantonese sentence bigrams and 18,281-word offline English-to-HK-Cantonese lexicon, opt-level=s release profile, Cantonese-first Space=NextPage default, and 3 SmartCantonese flags default ON (seed-missing-only)
 - Reorder canonical 12 built-in input methods (#1 SmartCantonese -> #2 BlendedMixed -> #3 NewYale single-char table -> #4 RelaxHK) and consolidate GTK 3 Preferences into an 8-tab user-centered layout

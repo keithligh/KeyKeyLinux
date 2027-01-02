@@ -1,8 +1,8 @@
 {
   "service": "keykey",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "package": "deb",
   "arch": "amd64",
-  "filename": "keykey_1.2.1_amd64.deb",
-  "install_journey": "double-click deb, then Start KeyKey"
+  "filename": "keykey_1.2.2_amd64.deb",
+  "install_journey": "double-click deb, then open KeyKey Preferences -> Setup Wizard"
 }

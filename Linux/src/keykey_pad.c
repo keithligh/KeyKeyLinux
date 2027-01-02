@@ -67,10 +67,13 @@ static void show_preedit(PadApp *app, const KkSnapshot *snap) {
     GtkTextTag *thick = gtk_text_tag_table_lookup(tags, "kk-preedit-hl");
     GtkTextTag *reading = gtk_text_tag_table_lookup(tags, "kk-preedit-reading");
     unsigned hr = 0, hg = 0, hb = 0;
+    unsigned fr = 255, fg = 255, fb = 255;
     kk_ui_highlight_rgb(&appearance, &hr, &hg, &hb);
-    char bg[16];
+    kk_ui_palette_rgb(&appearance, "highlight_fg", &fr, &fg, &fb);
+    char bg[16], fg_hex[16];
     snprintf(bg, sizeof(bg), "#%02X%02X%02X", hr, hg, hb);
-    if (thick) g_object_set(thick, "background", bg, "foreground", "#ffffff", NULL);
+    snprintf(fg_hex, sizeof(fg_hex), "#%02X%02X%02X", fr, fg, fb);
+    if (thick) g_object_set(thick, "background", bg, "foreground", fg_hex, NULL);
     gtk_text_buffer_insert_with_tags(buf, &end, snap->composing_text, -1, single, NULL);
     guint len = (guint)g_utf8_strlen(snap->composing_text, -1);
     app->preedit_chars = (int)len;

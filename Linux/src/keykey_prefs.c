@@ -18,7 +18,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define KEYKEY_APP_VERSION "1.2.1"
+#define KEYKEY_APP_VERSION "1.2.2"
 #define PREFS_TAB_COUNT 8
 
 enum {
@@ -223,6 +223,8 @@ typedef struct {
     GtkWidget *sandbox;
     GtkWidget *sandbox_toggle;
     GtkWidget *sandbox_drawer;
+    GtkWidget *setup_wizard_btn;
+    GtkWidget *open_pad_btn;
     int sandbox_open;
     char sandbox_keep[256];
     GtkWidget *sandbox_apply_bar;
@@ -304,6 +306,7 @@ typedef struct {
     int space_first;
     int shift_upper;
     int cj_wild;
+    int cj_wild_touched;
     char one[32];
     char more[32];
     int uiojkl;
@@ -422,8 +425,10 @@ static int write_generic_draft(PrefsApp *app, const GenericDraft *d, char *faile
         kk_linux_plist_set_bool(gp, "ShouldCommitAtMaximumRadicalLength", d->commit_at_max);
     }
     if (kind == TABLE_KIND_CANGJIE) {
-        kk_linux_plist_set(gp, "MatchOneChar", d->cj_wild ? "?" : "");
-        kk_linux_plist_set(gp, "MatchZeroOrMoreChar", d->cj_wild ? "*" : "");
+        if (d->cj_wild_touched) {
+            kk_linux_plist_set(gp, "MatchOneChar", d->cj_wild ? "?" : "");
+            kk_linux_plist_set(gp, "MatchZeroOrMoreChar", d->cj_wild ? "*" : "");
+        }
     } else if (kind == TABLE_KIND_CUSTOM) {
         char num[16];
         snprintf(num, sizeof(num), "%d", d->max_len > 0 ? d->max_len : 20);
@@ -1353,7 +1358,11 @@ static void restore_live_prefs(PrefsApp *app, const LivePrefs *live) {
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sandbox_toggle), app->sandbox_open);
     }
     if (app->sandbox_drawer) {
-        gtk_widget_set_visible(app->sandbox_drawer, app->sandbox_open);
+        if (app->sandbox_open) {
+            show_no_show_all_pane(app->sandbox_drawer);
+        } else {
+            gtk_widget_hide(app->sandbox_drawer);
+        }
     }
     if (app->sandbox) {
         gtk_entry_set_text(GTK_ENTRY(app->sandbox), live->sandbox);
@@ -1426,6 +1435,14 @@ static gboolean rebuild_ui_language(gpointer data) {
                              app->sandbox_open
                              ? prefs_t(app, "試打區 ▴", "试打区 ▴", "Sandbox ▴")
                              : prefs_t(app, "試打區 ▾", "试打区 ▾", "Sandbox ▾"));
+    }
+    if (app->setup_wizard_btn) {
+        gtk_button_set_label(GTK_BUTTON(app->setup_wizard_btn),
+                             prefs_t(app, "設定精靈...", "设置向导...", "Setup Wizard..."));
+    }
+    if (app->open_pad_btn) {
+        gtk_button_set_label(GTK_BUTTON(app->open_pad_btn),
+                             prefs_t(app, "獨立試打視窗...", "独立试打窗口...", "Typing Pad..."));
     }
     if (app->sandbox) {
         gtk_entry_set_placeholder_text(GTK_ENTRY(app->sandbox),
@@ -1625,6 +1642,40 @@ static void apply_color_button(PrefsApp *app, GtkWidget *btn, const char *value)
         rgba.alpha = 1.0;
     }
     gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(btn), &rgba);
+}
+
+static void refresh_default_color_swatches(PrefsApp *app) {
+    if (!app) return;
+    if (app->hi_btn && app->hi_color && !gtk_entry_get_text(GTK_ENTRY(app->hi_color))[0]) {
+        apply_color_button(app, app->hi_btn, "");
+    }
+    if (app->bg_btn && app->bg_color && !gtk_entry_get_text(GTK_ENTRY(app->bg_color))[0]) {
+        apply_color_button(app, app->bg_btn, "");
+    }
+    if (app->fg_btn && app->fg_color && !gtk_entry_get_text(GTK_ENTRY(app->fg_color))[0]) {
+        apply_color_button(app, app->fg_btn, "");
+    }
+}
+
+static void on_theme_changed(GtkWidget *w, gpointer data) {
+    (void)w;
+    PrefsApp *app = (PrefsApp *)data;
+    if (!app || app->suppress) return;
+    refresh_default_color_swatches(app);
+    refresh_preview(app);
+    mark_dirty(app);
+}
+
+static void on_cj_wild_toggled(GtkToggleButton *btn, gpointer data) {
+    (void)btn;
+    PrefsApp *app = (PrefsApp *)data;
+    if (!app || app->suppress) return;
+    if (app->generic_sel < 0 || app->generic_sel >= app->generic_count) return;
+    const char *id = app->generic_ids[app->generic_sel];
+    if (table_module_kind(id) != TABLE_KIND_CANGJIE) return;
+    commit_generic_pane(app);
+    GenericDraft *d = generic_draft_for(id, 1);
+    if (d) d->cj_wild_touched = 1;
 }
 
 static void on_color_entry_changed(GtkEditable *editable, gpointer data) {
@@ -2316,6 +2367,9 @@ static void load_all(PrefsApp *app) {
     refresh_canto_tone_hint(app);
     refresh_trans_bar_sensitivity(app);
     refresh_blended_summary(app);
+    for (int i = 0; i < g_generic_draft_count; i++) {
+        g_generic_drafts[i].cj_wild_touched = 0;
+    }
     app->dirty = 0;
     app->suppress = 0;
     if (app->apply_btn) {
@@ -2592,6 +2646,9 @@ static int save_all(PrefsApp *app) {
         if (app->fg_color) load_color(app, app->fg_preset, app->fg_color, fg_norm);
         app->suppress = saved;
         refresh_preview(app);
+    }
+    for (int i = 0; i < g_generic_draft_count; i++) {
+        g_generic_drafts[i].cj_wild_touched = 0;
     }
     app->dirty = 0;
     if (app->apply_btn) {
@@ -2909,7 +2966,8 @@ static void load_generic_pane(PrefsApp *app) {
         char *more = kk_linux_plist_get_keep_empty(gp, "MatchZeroOrMoreChar", "*");
         gtk_entry_set_text(GTK_ENTRY(app->gen_more), more);
         if (app->gen_cj_wild) {
-            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_cj_wild), more[0] != 0);
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_cj_wild),
+                                         (one[0] != 0 || more[0] != 0));
         }
         free(one);
         free(more);
@@ -4912,6 +4970,7 @@ static GtkWidget *build_tables(PrefsApp *app) {
     app->gen_space = check(prefs_t(app, "以空白鍵選出第一個候選字", "以空格键选出第一个候选字", "Use Space as First Candidate Selection Key"), app);
     app->gen_shift = check(prefs_t(app, "按 Shift + 字母輸出大寫英文", "按 Shift + 字母输出大写英文", "Shift + Letter outputs uppercase English"), app);
     app->gen_cj_wild = check(prefs_t(app, "啟用萬用字元查詢 (? 與 *)", "启用通配符查询 (? 与 *)", "Enable Wildcard Matching (? and *)"), app);
+    g_signal_connect(app->gen_cj_wild, "toggled", G_CALLBACK(on_cj_wild_toggled), app);
     gtk_box_pack_start(GTK_BOX(typing), app->gen_compose_live, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(typing), app->gen_compose_space, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(typing), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 2);
@@ -4976,6 +5035,7 @@ static GtkWidget *build_appearance(PrefsApp *app) {
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Light", prefs_t(app, "淺色主題 (Light)", "浅色主题 (Light)", "Light"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Dark", prefs_t(app, "深色主題 (Dark)", "深色主题 (Dark)", "Dark"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->theme), "Classic", prefs_t(app, "經典 KeyKey 紫黑主題", "经典 KeyKey 紫黑主题", "Classic KeyKey Purple Dark"));
+    g_signal_connect(app->theme, "changed", G_CALLBACK(on_theme_changed), app);
     app->font_size = gtk_spin_button_new_with_range(11, 32, 1);
     mac_stepper(app->font_size);
     g_signal_connect(app->font_size, "value-changed", G_CALLBACK(on_preview_changed), app);
@@ -6539,6 +6599,7 @@ static void apply_factory_defaults_in_memory(PrefsApp *app) {
         d->space_first = 0;
         d->shift_upper = 0;
         d->cj_wild = (kind == TABLE_KIND_CANGJIE) ? 1 : 0;
+        d->cj_wild_touched = (kind == TABLE_KIND_CANGJIE) ? 1 : 0;
         snprintf(d->one, sizeof(d->one), "?");
         snprintf(d->more, sizeof(d->more), "*");
         d->uiojkl = 0;
@@ -6617,6 +6678,49 @@ static void on_restore_defaults(GtkButton *b, gpointer data) {
     if (resp == GTK_RESPONSE_ACCEPT) {
         apply_factory_defaults_in_memory(app);
     }
+}
+
+static int spawn_keykey_tool(PrefsApp *app, const char *prog) {
+    if (!prog || !prog[0]) return 0;
+    char self_path[4096];
+    char sibling[4200];
+    sibling[0] = 0;
+    ssize_t n = readlink("/proc/self/exe", self_path, sizeof(self_path) - 1);
+    if (n > 0) {
+        self_path[n] = 0;
+        char *slash = strrchr(self_path, '/');
+        if (slash) {
+            *slash = 0;
+            snprintf(sibling, sizeof(sibling), "%s/%s", self_path, prog);
+        }
+    }
+    int use_sibling = sibling[0] && access(sibling, X_OK) == 0;
+    const char *argv_buf[2] = { use_sibling ? sibling : prog, NULL };
+    GSpawnFlags flags = use_sibling ? G_SPAWN_DEFAULT : G_SPAWN_SEARCH_PATH;
+    GError *err = NULL;
+    if (!g_spawn_async(NULL, (gchar **)argv_buf, NULL, flags, NULL, NULL, NULL, &err)) {
+        char msg[512];
+        snprintf(msg, sizeof(msg),
+                 prefs_t(app,
+                         "無法啟動 %s：%s",
+                         "无法启动 %s：%s",
+                         "Failed to launch %s: %s"),
+                 prog, (err && err->message) ? err->message : "unknown error");
+        set_prefs_error(app, msg);
+        if (err) g_error_free(err);
+        return 0;
+    }
+    return 1;
+}
+
+static void on_open_setup_wizard(GtkButton *b, gpointer data) {
+    (void)b;
+    spawn_keykey_tool((PrefsApp *)data, "keykey-setup");
+}
+
+static void on_open_typing_pad(GtkButton *b, gpointer data) {
+    (void)b;
+    spawn_keykey_tool((PrefsApp *)data, "keykey-pad");
 }
 
 static gboolean on_prefs_delete_event(GtkWidget *widget, GdkEvent *event, gpointer data) {
@@ -6842,9 +6946,19 @@ static void on_prefs_system_theme_changed(void *user) {
         refresh_update_status_text(app);
     }
     if (app->preview_area) {
+        refresh_default_color_swatches(app);
         refresh_preview(app);
     }
 }
+
+static int prefs_enter_focus_exempt(const PrefsApp *app, GtkWidget *focus) {
+    if (!focus) return 0;
+    if (app && focus == app->ok_btn) return 0;
+    return GTK_IS_ENTRY(focus) || GTK_IS_TEXT_VIEW(focus) || GTK_IS_SPIN_BUTTON(focus) ||
+           GTK_IS_BUTTON(focus) || GTK_IS_COMBO_BOX(focus) || GTK_IS_TREE_VIEW(focus);
+}
+
+static gboolean on_prefs_key(GtkWidget *widget, GdkEventKey *event, gpointer data);
 
 typedef struct {
     int stage;
@@ -7452,6 +7566,312 @@ static int run_prefs_sync_selftest(PrefsApp *app) {
                 return 1;
             }
             snprintf(app->ui_lang_code, sizeof(app->ui_lang_code), "%s", saved_lang);
+
+            /* v1.2.2 KeyKeyWin#46: pal.live sync, luminance-safe highlight_fg, and candidate annotation legibility. */
+            {
+                KkAppearance pa;
+                unsigned bgr = 0, bgg = 0, bgb = 0;
+                unsigned hr = 0, hg = 0, hb = 0;
+                unsigned lr = 0, lg = 0, lb = 0;
+                unsigned lr2 = 0, lg2 = 0, lb2 = 0;
+                unsigned fr = 0, fg = 0, fb = 0;
+                unsigned ar = 0, ag = 0, ab = 0;
+
+                /* 1. Dark theme default: pal.live must track theme accent instead of hardcoded grey (66,66,66). */
+                memset(&pa, 0, sizeof(pa));
+                snprintf(pa.theme_mode, sizeof(pa.theme_mode), "Dark");
+                kk_ui_palette_rgb(&pa, "background", &bgr, &bgg, &bgb);
+                kk_ui_palette_rgb(&pa, "highlight", &hr, &hg, &hb);
+                kk_ui_palette_rgb(&pa, "live", &lr, &lg, &lb);
+                if (hb > hr + 20 && !(lb > lr + 10 && lb > bgb + 10)) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 Dark default pal.live not synced to blue accent (%u,%u,%u)\n", lr, lg, lb);
+                    return 1;
+                }
+                /* Explicit Blue vs Red on Dark theme must produce distinct hue-matched live tints. */
+                snprintf(pa.highlight_color, sizeof(pa.highlight_color), "Blue");
+                kk_ui_palette_rgb(&pa, "live", &lr, &lg, &lb);
+                snprintf(pa.highlight_color, sizeof(pa.highlight_color), "Red");
+                kk_ui_palette_rgb(&pa, "live", &lr2, &lg2, &lb2);
+                if (!(lb > lr + 20) || !(lr2 > lb2 + 20)) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 Dark Blue/Red pal.live mismatch blue=(%u,%u,%u) red=(%u,%u,%u)\n",
+                            lr, lg, lb, lr2, lg2, lb2);
+                    return 1;
+                }
+                /* Light theme + Red highlight must tint live row reddish. */
+                memset(&pa, 0, sizeof(pa));
+                snprintf(pa.theme_mode, sizeof(pa.theme_mode), "Light");
+                snprintf(pa.highlight_color, sizeof(pa.highlight_color), "Red");
+                kk_ui_palette_rgb(&pa, "live", &lr, &lg, &lb);
+                if (!(lr > lb + 15)) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 Light Red pal.live not tinted red (%u,%u,%u)\n", lr, lg, lb);
+                    return 1;
+                }
+                /* Classic default preserves tuned purple live tint; custom Green overrides it. */
+                memset(&pa, 0, sizeof(pa));
+                snprintf(pa.theme_mode, sizeof(pa.theme_mode), "Classic");
+                kk_ui_palette_rgb(&pa, "live", &lr, &lg, &lb);
+                if (lr != 87 || lg != 56 || lb != 133) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 Classic default pal.live drifted (%u,%u,%u)\n", lr, lg, lb);
+                    return 1;
+                }
+                snprintf(pa.highlight_color, sizeof(pa.highlight_color), "Green");
+                kk_ui_palette_rgb(&pa, "live", &lr2, &lg2, &lb2);
+                if (lg2 <= lg + 15) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 Classic + Green did not update pal.live (%u,%u,%u)\n", lr2, lg2, lb2);
+                    return 1;
+                }
+                /* Black highlight on Dark bg must still stay visibly separated from bg via visibility floor. */
+                memset(&pa, 0, sizeof(pa));
+                snprintf(pa.theme_mode, sizeof(pa.theme_mode), "Dark");
+                snprintf(pa.highlight_color, sizeof(pa.highlight_color), "Black");
+                kk_ui_palette_rgb(&pa, "background", &bgr, &bgg, &bgb);
+                kk_ui_palette_rgb(&pa, "live", &lr, &lg, &lb);
+                int l1_diff = abs((int)lr - (int)bgr) + abs((int)lg - (int)bgg) + abs((int)lb - (int)bgb);
+                if (l1_diff < 20) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 Black-on-Dark live visibility floor failed (diff=%d)\n", l1_diff);
+                    return 1;
+                }
+
+                /* 2. Luminance-safe highlight_fg: dark/mid presets -> white, bright presets -> dark. */
+                const char *dark_hi[] = {"Blue", "Purple", "Red"};
+                for (size_t k = 0; k < sizeof(dark_hi) / sizeof(dark_hi[0]); k++) {
+                    memset(&pa, 0, sizeof(pa));
+                    snprintf(pa.theme_mode, sizeof(pa.theme_mode), "Dark");
+                    snprintf(pa.highlight_color, sizeof(pa.highlight_color), "%s", dark_hi[k]);
+                    kk_ui_palette_rgb(&pa, "highlight_fg", &fr, &fg, &fb);
+                    if (fr != 255 || fg != 255 || fb != 255) {
+                        fprintf(stderr, "prefs-sync-selftest: v1.2.2 highlight_fg for %s expected white, got (%u,%u,%u)\n",
+                                dark_hi[k], fr, fg, fb);
+                        return 1;
+                    }
+                }
+                const char *bright_hi[] = {"Yellow", "#FFFF00", "LightGray", "White", "#009600"};
+                for (size_t k = 0; k < sizeof(bright_hi) / sizeof(bright_hi[0]); k++) {
+                    memset(&pa, 0, sizeof(pa));
+                    snprintf(pa.theme_mode, sizeof(pa.theme_mode), "Dark");
+                    snprintf(pa.highlight_color, sizeof(pa.highlight_color), "%s", bright_hi[k]);
+                    kk_ui_palette_rgb(&pa, "highlight_fg", &fr, &fg, &fb);
+                    if (fr > 40 || fg > 40 || fb > 40) {
+                        fprintf(stderr, "prefs-sync-selftest: v1.2.2 highlight_fg for %s expected dark, got (%u,%u,%u)\n",
+                                bright_hi[k], fr, fg, fb);
+                        return 1;
+                    }
+                }
+                /* Saturated green bg (#009600) + mid-grey highlight (#888888) in Light mode must keep live-row contrast >= 4.5. */
+                {
+                    memset(&pa, 0, sizeof(pa));
+                    snprintf(pa.theme_mode, sizeof(pa.theme_mode), "Light");
+                    snprintf(pa.background_color, sizeof(pa.background_color), "#009600");
+                    snprintf(pa.highlight_color, sizeof(pa.highlight_color), "#888888");
+                    kk_ui_palette_rgb(&pa, "live", &lr, &lg, &lb);
+                    /* Verify highlight_fg on the composited saturated green tone selects high-contrast dark ink. */
+                    KkAppearance probe;
+                    memset(&probe, 0, sizeof(probe));
+                    snprintf(probe.theme_mode, sizeof(probe.theme_mode), "Light");
+                    snprintf(probe.highlight_color, sizeof(probe.highlight_color), "#%02X%02X%02X", lr, lg, lb);
+                    kk_ui_palette_rgb(&probe, "highlight_fg", &fr, &fg, &fb);
+                    if (fr > 40 || fg > 40 || fb > 40) {
+                        fprintf(stderr, "prefs-sync-selftest: v1.2.2 saturated green live row (%u,%u,%u) expected dark contrast fg, got (%u,%u,%u)\n",
+                                lr, lg, lb, fr, fg, fb);
+                        return 1;
+                    }
+                }
+
+                /* 3. Candidate annotation font scale (0.80x, clamped 11..26) & high-contrast annotation palette. */
+                if (kk_ui_candidate_annotation_font(11) != 11 ||
+                    kk_ui_candidate_annotation_font(14) != 11 ||
+                    kk_ui_candidate_annotation_font(16) != 13 ||
+                    kk_ui_candidate_annotation_font(20) != 16 ||
+                    kk_ui_candidate_annotation_font(24) != 19 ||
+                    kk_ui_candidate_annotation_font(32) != 26 ||
+                    kk_ui_candidate_annotation_font(40) != 26) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 kk_ui_candidate_annotation_font scaling mismatch\n");
+                    return 1;
+                }
+                memset(&pa, 0, sizeof(pa));
+                snprintf(pa.theme_mode, sizeof(pa.theme_mode), "Dark");
+                kk_ui_palette_rgb(&pa, "annotation", &ar, &ag, &ab);
+                if (ar < 200 || ag < 205 || ab < 215) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 Dark annotation contrast too low (%u,%u,%u)\n", ar, ag, ab);
+                    return 1;
+                }
+                snprintf(pa.background_color, sizeof(pa.background_color), "White");
+                kk_ui_palette_rgb(&pa, "annotation", &ar, &ag, &ab);
+                if (ar > 75 || ag > 75 || ab > 85) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 Dark+White-bg annotation did not flip dark (%u,%u,%u)\n", ar, ag, ab);
+                    return 1;
+                }
+                memset(&pa, 0, sizeof(pa));
+                snprintf(pa.theme_mode, sizeof(pa.theme_mode), "Light");
+                kk_ui_palette_rgb(&pa, "annotation", &ar, &ag, &ab);
+                if (ar > 75 || ag > 80 || ab > 95) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 Light annotation contrast too weak (%u,%u,%u)\n", ar, ag, ab);
+                    return 1;
+                }
+            }
+
+            /* 4. KeyKeyLinux#2: in-app Setup Wizard & Typing Pad launchers + no_show_all sandbox drawer + spawn error. */
+            if (!app->setup_wizard_btn || !app->open_pad_btn) {
+                fprintf(stderr, "prefs-sync-selftest: v1.2.2 missing setup_wizard_btn or open_pad_btn\n");
+                return 1;
+            }
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sandbox_toggle), TRUE);
+            if (!gtk_widget_get_visible(app->sandbox_drawer) || !gtk_widget_get_visible(app->open_pad_btn)) {
+                fprintf(stderr, "prefs-sync-selftest: v1.2.2 opening sandbox drawer left open_pad_btn hidden\n");
+                return 1;
+            }
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->sandbox_toggle), FALSE);
+            if (gtk_widget_get_visible(app->sandbox_drawer)) {
+                fprintf(stderr, "prefs-sync-selftest: v1.2.2 closing sandbox drawer failed\n");
+                return 1;
+            }
+            if (spawn_keykey_tool(app, "keykey-nonexistent-tool-v122") != 0) {
+                fprintf(stderr, "prefs-sync-selftest: v1.2.2 spawn_keykey_tool unexpectedly succeeded for nonexistent binary\n");
+                return 1;
+            }
+            if (!app->error || !gtk_label_get_text(GTK_LABEL(app->error))[0]) {
+                fprintf(stderr, "prefs-sync-selftest: v1.2.2 spawn_keykey_tool did not surface failure in error banner\n");
+                return 1;
+            }
+            set_prefs_error(app, "");
+
+            /* 5. KeyKeyWin v1.2.2 parity: Return/Enter focus exemption for interactive widgets (excluding ok_btn). */
+            if (!prefs_enter_focus_exempt(app, app->hi_btn) ||
+                !prefs_enter_focus_exempt(app, app->setup_wizard_btn) ||
+                !prefs_enter_focus_exempt(app, app->theme) ||
+                !prefs_enter_focus_exempt(app, app->generic_list) ||
+                !prefs_enter_focus_exempt(app, app->sandbox) ||
+                prefs_enter_focus_exempt(app, app->ok_btn) ||
+                prefs_enter_focus_exempt(app, NULL)) {
+                fprintf(stderr, "prefs-sync-selftest: v1.2.2 prefs_enter_focus_exempt classification mismatch\n");
+                return 1;
+            }
+            {
+                gtk_widget_show_all(app->window);
+                gtk_notebook_set_current_page(GTK_NOTEBOOK(app->notebook), PREFS_TAB_APPEARANCE);
+                gtk_widget_grab_focus(app->hi_btn);
+                GdkEventKey kev;
+                memset(&kev, 0, sizeof(kev));
+                kev.type = GDK_KEY_PRESS;
+                kev.keyval = GDK_KEY_Return;
+                if (on_prefs_key(app->window, &kev, app) != FALSE) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 Return on focused hi_btn was swallowed instead of activating button\n");
+                    return 1;
+                }
+                gtk_widget_hide(app->window);
+            }
+
+            /* 6. KeyKeyWin v1.2.2 parity: Cangjie custom/partial wildcards preserved unless explicitly toggled or reset. */
+            {
+                int cj_idx = -1;
+                for (int gi = 0; gi < app->generic_count; gi++) {
+                    if (!strcmp(app->generic_ids[gi], "Generic-cj-cin")) { cj_idx = gi; break; }
+                }
+                if (cj_idx < 0) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 Generic-cj-cin missing from generic list\n");
+                    return 1;
+                }
+                /* 6a. Custom "%" / "#" survives unrelated Cangjie edit. */
+                KkPlist *cjp = kk_linux_plist_open(&app->sess, "Generic-cj-cin");
+                if (!cjp) { fprintf(stderr, "prefs-sync-selftest: cannot open Generic-cj-cin\n"); return 1; }
+                kk_linux_plist_set(cjp, "MatchOneChar", "%");
+                kk_linux_plist_set(cjp, "MatchZeroOrMoreChar", "#");
+                kk_linux_plist_write(cjp);
+                kk_linux_plist_close(cjp);
+                clear_cin_drafts();
+                app->generic_sel = cj_idx;
+                load_generic_pane(app);
+                if (!gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->gen_cj_wild))) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 custom wildcards did not activate gen_cj_wild\n");
+                    return 1;
+                }
+                gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_dyn),
+                                             !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->gen_dyn)));
+                if (!save_all(app)) { fprintf(stderr, "prefs-sync-selftest: v1.2.2 save_all failed on custom wildcard test\n"); return 1; }
+                cjp = kk_linux_plist_open(&app->sess, "Generic-cj-cin");
+                char *w1 = kk_linux_plist_get_keep_empty(cjp, "MatchOneChar", "");
+                char *w2 = kk_linux_plist_get_keep_empty(cjp, "MatchZeroOrMoreChar", "");
+                kk_linux_plist_close(cjp);
+                if (strcmp(w1, "%") != 0 || strcmp(w2, "#") != 0) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 unrelated save clobbered custom wildcards ('%s','%s')\n", w1, w2);
+                    free(w1); free(w2);
+                    return 1;
+                }
+                free(w1); free(w2);
+
+                /* 6b. Partial "?" / "" loads gen_cj_wild active and survives unrelated edit. */
+                cjp = kk_linux_plist_open(&app->sess, "Generic-cj-cin");
+                kk_linux_plist_set(cjp, "MatchOneChar", "?");
+                kk_linux_plist_set(cjp, "MatchZeroOrMoreChar", "");
+                kk_linux_plist_write(cjp);
+                kk_linux_plist_close(cjp);
+                clear_cin_drafts();
+                app->generic_sel = cj_idx;
+                load_generic_pane(app);
+                if (!gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->gen_cj_wild))) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 partial MatchOneChar-only wildcard did not activate gen_cj_wild\n");
+                    return 1;
+                }
+                gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_dyn),
+                                             !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->gen_dyn)));
+                if (!save_all(app)) { fprintf(stderr, "prefs-sync-selftest: v1.2.2 save_all failed on partial wildcard test\n"); return 1; }
+                cjp = kk_linux_plist_open(&app->sess, "Generic-cj-cin");
+                w1 = kk_linux_plist_get_keep_empty(cjp, "MatchOneChar", "");
+                w2 = kk_linux_plist_get_keep_empty(cjp, "MatchZeroOrMoreChar", "");
+                kk_linux_plist_close(cjp);
+                if (strcmp(w1, "?") != 0 || strcmp(w2, "") != 0) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 unrelated save clobbered partial wildcard ('%s','%s')\n", w1, w2);
+                    free(w1); free(w2);
+                    return 1;
+                }
+                free(w1); free(w2);
+
+                /* 6c. Explicit toggle OFF -> ""/"", then ON -> "?"/"*". */
+                gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_cj_wild), FALSE);
+                if (!save_all(app)) { fprintf(stderr, "prefs-sync-selftest: v1.2.2 save_all failed on explicit wild OFF\n"); return 1; }
+                cjp = kk_linux_plist_open(&app->sess, "Generic-cj-cin");
+                w1 = kk_linux_plist_get_keep_empty(cjp, "MatchOneChar", "x");
+                w2 = kk_linux_plist_get_keep_empty(cjp, "MatchZeroOrMoreChar", "x");
+                kk_linux_plist_close(cjp);
+                if (w1[0] != 0 || w2[0] != 0) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 explicit wild OFF did not clear ('%s','%s')\n", w1, w2);
+                    free(w1); free(w2);
+                    return 1;
+                }
+                free(w1); free(w2);
+                gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->gen_cj_wild), TRUE);
+                if (!save_all(app)) { fprintf(stderr, "prefs-sync-selftest: v1.2.2 save_all failed on explicit wild ON\n"); return 1; }
+                cjp = kk_linux_plist_open(&app->sess, "Generic-cj-cin");
+                w1 = kk_linux_plist_get_keep_empty(cjp, "MatchOneChar", "");
+                w2 = kk_linux_plist_get_keep_empty(cjp, "MatchZeroOrMoreChar", "");
+                kk_linux_plist_close(cjp);
+                if (strcmp(w1, "?") != 0 || strcmp(w2, "*") != 0) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 explicit wild ON did not write ?/* ('%s','%s')\n", w1, w2);
+                    free(w1); free(w2);
+                    return 1;
+                }
+                free(w1); free(w2);
+
+                /* 6d. Factory reset overwrites custom wildcards back to "?" / "*". */
+                cjp = kk_linux_plist_open(&app->sess, "Generic-cj-cin");
+                kk_linux_plist_set(cjp, "MatchOneChar", "%");
+                kk_linux_plist_set(cjp, "MatchZeroOrMoreChar", "#");
+                kk_linux_plist_write(cjp);
+                kk_linux_plist_close(cjp);
+                apply_factory_defaults_in_memory(app);
+                if (!save_all(app)) { fprintf(stderr, "prefs-sync-selftest: v1.2.2 save_all failed after factory reset\n"); return 1; }
+                cjp = kk_linux_plist_open(&app->sess, "Generic-cj-cin");
+                w1 = kk_linux_plist_get_keep_empty(cjp, "MatchOneChar", "");
+                w2 = kk_linux_plist_get_keep_empty(cjp, "MatchZeroOrMoreChar", "");
+                kk_linux_plist_close(cjp);
+                if (strcmp(w1, "?") != 0 || strcmp(w2, "*") != 0) {
+                    fprintf(stderr, "prefs-sync-selftest: v1.2.2 factory reset did not restore ?/* ('%s','%s')\n", w1, w2);
+                    free(w1); free(w2);
+                    return 1;
+                }
+                free(w1); free(w2);
+                load_all(app);
+            }
         }
     }
     remember_plist_mtime(app);
@@ -7498,7 +7918,7 @@ static gboolean on_prefs_key(GtkWidget *widget, GdkEventKey *event, gpointer dat
     }
     if (event->keyval == GDK_KEY_Return || event->keyval == GDK_KEY_KP_Enter) {
         GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(widget));
-        if (focus && (GTK_IS_ENTRY(focus) || GTK_IS_TEXT_VIEW(focus) || GTK_IS_SPIN_BUTTON(focus))) {
+        if (prefs_enter_focus_exempt(app, focus)) {
             return FALSE;
         }
         on_ok(NULL, app);
@@ -8054,14 +8474,19 @@ int main(int argc, char **argv) {
     gtk_box_pack_start(GTK_BOX(app.sandbox_apply_bar), app.sandbox_apply_icon, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app.sandbox_apply_bar), app.sandbox_apply_note, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(app.sandbox_apply_bar), app.sandbox_apply_btn, FALSE, FALSE, 0);
+    GtkWidget *sandbox_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     app.sandbox = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app.sandbox),
                                    prefs_t(&app, "在此處直接切換 KeyKey 測試輸入...", "在此处直接切换 KeyKey 测试输入...", "Type here with KeyKey to test..."));
     g_signal_connect(app.sandbox, "changed", G_CALLBACK(on_sandbox_changed), &app);
     g_signal_connect(app.sandbox, "preedit-changed", G_CALLBACK(on_sandbox_preedit), &app);
     gtk_widget_set_size_request(app.sandbox, -1, 32);
+    app.open_pad_btn = gtk_button_new_with_label(prefs_t(&app, "獨立試打視窗...", "独立试打窗口...", "Typing Pad..."));
+    g_signal_connect(app.open_pad_btn, "clicked", G_CALLBACK(on_open_typing_pad), &app);
+    gtk_box_pack_start(GTK_BOX(sandbox_row), app.sandbox, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(sandbox_row), app.open_pad_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app.sandbox_drawer), app.sandbox_apply_bar, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(app.sandbox_drawer), app.sandbox, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app.sandbox_drawer), sandbox_row, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(root), app.sandbox_drawer, FALSE, FALSE, 0);
 
     gtk_box_pack_start(GTK_BOX(root), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 0);
@@ -8076,6 +8501,8 @@ int main(int argc, char **argv) {
     g_signal_connect(app.restore_defaults_btn, "clicked", G_CALLBACK(on_restore_defaults), &app);
     app.sandbox_toggle = gtk_toggle_button_new_with_label(prefs_t(&app, "試打區 ▾", "试打区 ▾", "Sandbox ▾"));
     g_signal_connect(app.sandbox_toggle, "toggled", G_CALLBACK(on_sandbox_drawer_toggle), &app);
+    app.setup_wizard_btn = gtk_button_new_with_label(prefs_t(&app, "設定精靈...", "设置向导...", "Setup Wizard..."));
+    g_signal_connect(app.setup_wizard_btn, "clicked", G_CALLBACK(on_open_setup_wizard), &app);
     app.applied_label = gtk_label_new("");
     gtk_widget_set_name(app.applied_label, "kk-applied-ok");
     gtk_widget_set_no_show_all(app.applied_label, TRUE);
@@ -8091,6 +8518,7 @@ int main(int argc, char **argv) {
     g_signal_connect(apply, "clicked", G_CALLBACK(on_apply), &app);
     gtk_box_pack_start(GTK_BOX(buttons), app.restore_defaults_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(buttons), app.sandbox_toggle, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(buttons), app.setup_wizard_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(buttons), app.applied_label, FALSE, FALSE, 6);
     gtk_box_pack_end(GTK_BOX(buttons), ok, FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(buttons), apply, FALSE, FALSE, 0);

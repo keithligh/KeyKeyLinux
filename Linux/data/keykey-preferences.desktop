@@ -12,6 +12,24 @@ Exec=keykey-preferences %f
 Icon=keykey
 Terminal=false
 Categories=Settings;DesktopSettings;
-Keywords=IME;Cantonese;Chinese;KeyKey;
+Keywords=IME;Cantonese;Chinese;KeyKey;Setup;Typing;Practice;
+Keywords[zh_HK]=輸入法;粵語;廣東話;中文;KeyKey;設定;設定精靈;試打;打字練習;
+Keywords[zh_TW]=輸入法;粵語;廣東話;中文;KeyKey;設定;設定精靈;試打;打字練習;
+Keywords[zh_CN]=输入法;粤语;广东话;中文;KeyKey;设置;设置向导;试打;打字练习;
 MimeType=text/x-cin;
 StartupNotify=true
+Actions=setup;pad;
+
+[Desktop Action setup]
+Name=Setup Wizard
+Name[zh_HK]=設定精靈
+Name[zh_TW]=設定精靈
+Name[zh_CN]=设置向导
+Exec=keykey-setup
+
+[Desktop Action pad]
+Name=Typing Pad
+Name[zh_HK]=打字練習
+Name[zh_TW]=打字練習
+Name[zh_CN]=打字练习
+Exec=keykey-pad

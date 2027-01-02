@@ -323,6 +323,30 @@ esac
 grep -q 'Name\[zh_CN\]=KeyKey 偏好设置' "$ROOT_DIR/Linux/data/keykey-preferences.desktop" || fail "Preferences desktop entry is missing Simplified Chinese"
 grep -q 'Name\[zh_CN\]=开始使用 KeyKey' "$ROOT_DIR/Linux/data/keykey-setup.desktop" || fail "Setup desktop entry is missing Simplified Chinese"
 grep -q 'Name\[zh_CN\]=KeyKey 打字练习' "$ROOT_DIR/Linux/data/keykey-pad.desktop" || fail "Typing pad desktop entry is missing Simplified Chinese"
+# v1.2.2 KeyKeyLinux#2: consolidate app-grid to 1 visible KeyKey Preferences launcher with quick actions.
+if grep -q '^NoDisplay=true$' "$ROOT_DIR/Linux/data/keykey-preferences.desktop"; then
+  fail "keykey-preferences.desktop must remain visible in the app grid (NoDisplay=true forbidden)"
+fi
+grep -q '^NoDisplay=true$' "$ROOT_DIR/Linux/data/keykey-pad.desktop" || fail "keykey-pad.desktop is missing NoDisplay=true"
+grep -q '^NoDisplay=true$' "$ROOT_DIR/Linux/data/keykey-setup.desktop" || fail "keykey-setup.desktop is missing NoDisplay=true"
+grep -q '^NoDisplay=true$' "$ROOT_DIR/Linux/data/keykey-setup-autostart.desktop" || fail "keykey-setup-autostart.desktop is missing NoDisplay=true"
+grep -q '^Actions=setup;pad;$' "$ROOT_DIR/Linux/data/keykey-preferences.desktop" || fail "keykey-preferences.desktop is missing Actions=setup;pad;"
+grep -q '^\[Desktop Action setup\]$' "$ROOT_DIR/Linux/data/keykey-preferences.desktop" || fail "keykey-preferences.desktop is missing [Desktop Action setup]"
+grep -q '^\[Desktop Action pad\]$' "$ROOT_DIR/Linux/data/keykey-preferences.desktop" || fail "keykey-preferences.desktop is missing [Desktop Action pad]"
+if command -v desktop-file-validate >/dev/null 2>&1; then
+  for df in \
+    "$ROOT_DIR/Linux/data/keykey-preferences.desktop" \
+    "$ROOT_DIR/Linux/data/keykey-pad.desktop" \
+    "$ROOT_DIR/Linux/data/keykey-setup.desktop" \
+    "$ROOT_DIR/Linux/data/keykey-setup-autostart.desktop"; do
+    desktop-file-validate "$df" || fail "desktop-file-validate failed for $df"
+  done
+fi
+# v1.2.2 KeyKeyWin#46: SSOT checks for annotation font export and luminance-safe highlight_fg consumers.
+grep -q 'kk_ui_candidate_annotation_font' "$ROOT_DIR/Linux/include/keykey_ui.h" || fail "keykey_ui.h missing kk_ui_candidate_annotation_font export"
+grep -q '"highlight_fg"' "$ROOT_DIR/Linux/src/keykey_ui.c" || fail "keykey_ui.c missing highlight_fg palette role"
+grep -q '"highlight_fg"' "$ROOT_DIR/Linux/src/ibus_engine.c" || fail "ibus_engine.c not querying highlight_fg for inline preedit"
+grep -q '"highlight_fg"' "$ROOT_DIR/Linux/src/keykey_pad.c" || fail "keykey_pad.c not querying highlight_fg for inline preedit"
 grep -q 'xml:lang="zh_CN"' "$ROOT_DIR/Linux/data/keykey-cin.xml" || fail ".cin MIME comment is missing Simplified Chinese"
 test -f "$ROOT_DIR/build/locale/zh_HK/LC_MESSAGES/keykey.mo" || fail "zh_HK IBus catalog missing"
 test -f "$ROOT_DIR/build/locale/zh_CN/LC_MESSAGES/keykey.mo" || fail "zh_CN IBus catalog missing"

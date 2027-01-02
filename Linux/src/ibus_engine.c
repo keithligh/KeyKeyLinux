@@ -86,8 +86,11 @@ static void apply_snapshot(KeyKeyEngine *engine, KkSnapshot *snap) {
         IBusText *preedit = ibus_text_new_from_string(snap->composing_text);
         ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0, len);
         unsigned hr = 0, hg = 0, hb = 0;
+        unsigned fr = 255, fg = 255, fb = 255;
         kk_ui_highlight_rgb(&appearance, &hr, &hg, &hb);
+        kk_ui_palette_rgb(&appearance, "highlight_fg", &fr, &fg, &fb);
         guint hi_rgb = (hr << 16) | (hg << 8) | hb;
+        guint hi_fg_rgb = (fr << 16) | (fg << 8) | fb;
         for (uint32_t i = 0; i < snap->highlight_count; i++) {
             guint start = kk_linux_utf16_to_chars(snap->composing_text, snap->highlight_starts[i]);
             guint end = kk_linux_utf16_to_chars(snap->composing_text, snap->highlight_starts[i] + snap->highlight_lengths[i]);
@@ -95,7 +98,7 @@ static void apply_snapshot(KeyKeyEngine *engine, KkSnapshot *snap) {
             if (start < end) {
                 ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_DOUBLE, start, end);
                 ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_BACKGROUND, hi_rgb, start, end);
-                ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_FOREGROUND, 0xffffff, start, end);
+                ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_FOREGROUND, hi_fg_rgb, start, end);
             }
         }
         if (snap->reading_length_utf16 > 0) {

@@ -13,4 +13,5 @@ Icon=keykey
 Terminal=false
 Categories=Settings;Utility;
 Keywords=IME;Cantonese;Chinese;KeyKey;Setup;
+NoDisplay=true
 StartupNotify=true

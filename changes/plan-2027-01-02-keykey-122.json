@@ -1,0 +1,25 @@
+{
+  "plan_id": "KKU-2027-01-02-V122",
+  "service": "keykey",
+  "created_date": "2027-01-02",
+  "package": {
+    "kind": "deb",
+    "arch": "amd64",
+    "filename": "keykey_1.2.2_amd64.deb"
+  },
+  "ux": {
+    "ssot": "KeyKey",
+    "preferences_tabs": 8,
+    "floating_bar": true,
+    "candidate_panel": true,
+    "symbol_panel": true,
+    "punctuation_keyboard": true,
+    "atomic_port": true
+  },
+  "verification": {
+    "smoke_required": true,
+    "human_release_approval_required": true
+  },
+  "results_summary": "Fixed KeyKeyWin#46 (synced pal.live from theme accent/highlight_color, adaptive highlight_fg across candidate panel/preview/IBus/Typing Pad, boosted candidate annotation font to 0.80x 11..26 pt Sans Medium with high-contrast palette), fixed KeyKeyLinux#2 (consolidated app grid to 1 visible KeyKey Preferences launcher with NoDisplay=true on helper .desktop files, Freedesktop quick actions, and in-app Setup Wizard + Typing Pad launchers), and aligned KeyKeyWin v1.2.2 GTK Preferences Return focus exemption and Cangjie custom/partial wildcard preservation; verified across Rust, Ubuntu 24.04 .deb, Fedora 41 .rpm, and live desktop GUI.",
+  "decision": "Awaiting explicit human approval before tagging, pushing, or publishing a GitHub Release."
+}
