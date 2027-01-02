@@ -61,7 +61,7 @@
 
 ## 5. Deferred Items
 
-- Existing open item in [DEFERRED.md](DEFERRED.md): `Tools/asga-deb-gate.sh` requires external unbundled `ASGA_ROOT`. No new deferrals introduced.
+- Existing open item in [DEFERRED.md](../DEFERRED.md): `Tools/asga-deb-gate.sh` requires external unbundled `ASGA_ROOT`. No new deferrals introduced.
 
 ---
 

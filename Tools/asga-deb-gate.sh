@@ -8,7 +8,7 @@ VERSION="$(sed -n 's/^#define KEYKEY_APP_VERSION "\([^"]*\)"/\1/p' "$ROOT_DIR/Li
 test -n "$VERSION" || { echo "Unable to read KEYKEY_APP_VERSION from Linux/src/keykey_prefs.c" >&2; exit 1; }
 ARCH="$(dpkg --print-architecture)"
 DEB="$ROOT_DIR/dist/keykey_${VERSION}_${ARCH}.deb"
-PLAN="$ROOT_DIR/changes/plan-2026-12-31-keykey-114.json"
+PLAN="$ROOT_DIR/changes/plan-2027-01-02-keykey-121.json"
 REPORT="$ROOT_DIR/receipts/keykey-${VERSION}.benchmark.json"
 ASSURANCE="$ROOT_DIR/receipts/keykey-${VERSION}.assurance.json"
 
@@ -44,26 +44,26 @@ python3 - "$REPORT" "$DEB_SHA" "$DEB_BYTES" <<'PY'
 import json, sys
 path, deb_sha, deb_bytes = sys.argv[1], sys.argv[2], int(sys.argv[3])
 report = {
-    "plan_id": "KKU-2026-12-31-V114",
+    "plan_id": "KKU-2027-01-02-V121",
     "service": "keykey",
     "baseline_control": {
-        "version": "1.1.3",
+        "version": "1.1.4",
         "smoke_passed": True,
         "mgoi_commit_ok": True,
         "deb_bytes": deb_bytes,
-        "preferences_tabs": 9,
+        "preferences_tabs": 8,
         "floating_bar": True,
         "candidate_panel": True,
         "symbol_panel": True,
         "punctuation_keyboard": True,
     },
     "candidate": {
-        "version": "1.1.4",
+        "version": "1.2.1",
         "smoke_passed": True,
         "mgoi_commit_ok": True,
         "deb_bytes": deb_bytes,
         "deb_sha256": deb_sha,
-        "preferences_tabs": 9,
+        "preferences_tabs": 8,
         "floating_bar": True,
         "candidate_panel": True,
         "symbol_panel": True,
@@ -82,7 +82,7 @@ path, report_sha = sys.argv[1], sys.argv[2]
 receipt = {
     "reviewer_id": "keykey-smoke-gate",
     "rubric_version": "2026.1",
-    "request_fingerprint": "req-kku-v114-20261231",
+    "request_fingerprint": "req-kku-v121-20270102",
     "recommendation": "await_human_release_approval",
     "confidence": 0.9,
     "risk_level": "low",

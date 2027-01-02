@@ -24,7 +24,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/keithligh/KeyKeyLinux/releases/latest"><img src="docs/assets/badge-release.svg" alt="最新版本 v1.1.4" height="24" /></a>
+    <a href="https://github.com/keithligh/KeyKeyLinux/releases/latest"><img src="docs/assets/badge-release.svg" alt="最新版本 v1.2.1" height="24" /></a>
     <a href="https://github.com/keithligh/KeyKeyLinux"><img src="docs/assets/badge-star-zh.svg" alt="GitHub: 按 Star 支持專案" height="24" /></a>
     <a href="#下載及安裝"><img src="docs/assets/badge-platform.svg" alt="Linux (.deb 與 .rpm): Ubuntu 24.04+ 與 Fedora Workstation 41+" height="24" /></a>
     <a href="#內建輸入法與常用快捷鍵"><img src="docs/assets/badge-hk.svg" alt="內建輸入法：粵、混、速、倉、筆、拼、注、.cin" height="24" /></a>
@@ -59,7 +59,7 @@
 
 ## 熱門功能一覽（現已內建）
 
-大家最常查詢的實用功能全部已經透過 Windows、macOS 與 Linux 共用的純 Rust 核心（`EngineRust/`）**原裝內建於 `KeyKeyLinux`（`v1.1.4`）**，100% 完全離線，毋須額外外掛：
+大家最常查詢的實用功能全部已經透過 Windows、macOS 與 Linux 共用的純 Rust 核心（`EngineRust/`）**原裝內建於 `KeyKeyLinux`（`v1.2.1`）**，100% 完全離線，毋須額外外掛：
 
 1. **全套 12 種繁體中文輸入法 ＋ 自訂 `.cin` 碼表：** 除**智慧粵語**、**混合輸入**、**鬆馳耶魯**與**新耶魯**外，原生完整支援**速成三代**、**速成五代（香港）**、**倉頡三代**、**倉頡五代（香港）**、**五筆畫**、**正統漢語拼音（香港繁體）**、**好打注音**、**傳統注音**與一鍵匯入自訂 `.cin` 碼表，讓慣用各類繁體輸入法的用家在 Linux（`IBus + GTK 3`，同時支援 **X11 與 Wayland**）一樣順手使用。
 2. **入英出中／粵（打英文直出粵語與繁體中文）：** 於 Linux GTK 偏好設定（`keykey-preferences`）打開 **「偏好設定 → 一般」** 或 **「偏好設定 → 倉頡/速成」**，勾選 **「打英文單字直出粵語／繁體翻譯候選（如 but → 但係、forget → 唔記得、lift → 𨋢）」** 即可全域啟用；同時支援**速成、倉頡、智慧粵語、漢語拼音及五筆畫**（混合輸入則預設常駐開啟）。輸入 `apple → 蘋果`、`forget → 唔記得`、`but → 但係`、`lift → 𨋢` 即於候選窗顯示附帶 `· 英譯` 標籤的譯詞；內建超過 **2,000 筆離線詞條**，並可於同頁點按 **「匯入詞表...」** 匯入自訂英譯詞表（`~/.local/share/KeyKey/CustomEnglishTranslation.txt`，支援 UTF-8、UTF-16 與 Big5）。
@@ -79,7 +79,7 @@
 
 同時，我們亦希望透過順手自然的粵語輸入法，**守護並傳承粵語「我手寫我口」的書寫藝術**。能夠隨心所欲地打出日常粵語（如 `唔該晒`、`喺邊度`、`屋企`、`傾偈`），是粵語使用者珍貴的語言文化與生活印記。KeyKey for Ubuntu 在齊備全套繁體中文輸入法（混合輸入、速成、倉頡、五筆畫、漢語拼音、注音與自訂 `.cin`）的基礎上，堅持以粵語輸入為先，讓粵語用家在 Ubuntu Linux 桌面同樣可以毫無阻礙地寫出自己的聲音。
 
-**由零開始的淨室（Clean-Room）原生重構，並非分支（Fork），為未來二十年而建。** KeyKey for Ubuntu 共用 `KeyKeyWin` 與 `KeyKeyMac` 零外部依賴的純 Rust 語言引擎（`EngineRust/`）與 `"KKLM2026"` 零拷貝共享記憶體詞庫，配搭原生 **IBus（`libibus-1.0`）**、**GTK 3 + Cairo/Pango** 非搶焦點浮動視窗、GNOME 頂部列 `IBusPropList` 輸入法選單、九個分頁原生 GTK 3 偏好設定（`keykey-preferences`）、引導設定精靈（`keykey-setup`），以及系統內建 `libsqlite3` WAL 個人詞庫與 POSIX 原子落盤機制（`fsync` + 原子 `rename` + 上層目錄 `fsync`）。除 Ubuntu LTS（`.deb`）外，亦提供原生 **Fedora Workstation（GNOME + IBus）`.rpm`** 安裝包。
+**由零開始的淨室（Clean-Room）原生重構，並非分支（Fork），為未來二十年而建。** KeyKey for Ubuntu 共用 `KeyKeyWin` 與 `KeyKeyMac` 零外部依賴的純 Rust 語言引擎（`EngineRust/`）與 `"KKLM2026"` 零拷貝共享記憶體詞庫，配搭原生 **IBus（`libibus-1.0`）**、**GTK 3 + Cairo/Pango** 非搶焦點浮動視窗、GNOME 頂部列 `IBusPropList` 輸入法選單、八個分頁原生 GTK 3 偏好設定（`keykey-preferences`）、引導設定精靈（`keykey-setup`），以及系統內建 `libsqlite3` WAL 個人詞庫與 POSIX 原子落盤機制（`fsync` + 原子 `rename` + 上層目錄 `fsync`）。除 Ubuntu LTS（`.deb`）外，亦提供原生 **Fedora Workstation（GNOME + IBus）`.rpm`** 安裝包。
 
 <p align="center">
   <a href="https://github.com/keithligh/KeyKeyLinux"><img src="docs/assets/star-banner-zh.svg" alt="請在 GitHub 右上角點按 Star 支持 KeyKey for Ubuntu" width="100%" /></a>
@@ -115,11 +115,11 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
 
 | 系統／安裝檔案 | 說明 | 檔案大小 |
 | :--- | :--- | ---: |
-| **[`keykey_1.1.4_amd64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey_1.1.4_amd64.deb)** | **Ubuntu 推薦：** 64 位元 Intel / AMD 桌面及手提電腦原生 Ubuntu `.deb` 安裝包 | `~21.9 MiB` |
-| **[`keykey_1.1.4_arm64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey_1.1.4_arm64.deb)** | **Ubuntu ARM64：** 適用於 ARM 筆電／工作站、Raspberry Pi 5 及 Apple Silicon Ubuntu 虛擬機 | `~22.4 MiB` |
-| **[`keykey-1.1.4-1.x86_64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey-1.1.4-1.x86_64.rpm)** | **Fedora Workstation（GNOME + IBus）：** 64 位元 Intel / AMD 原生 `.rpm` 安裝包 | `~14.7 MiB` |
-| **[`keykey-1.1.4-1.aarch64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/keykey-1.1.4-1.aarch64.rpm)** | **Fedora Workstation ARM64（GNOME + IBus）：** 原生 `aarch64` `.rpm` 安裝包 | `~14.5 MiB` |
-| [所有版本（`v1.1.4`）](https://github.com/keithligh/KeyKeyLinux/releases/latest) | 版本更新紀錄與 [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.1.4/SHA256SUMS.txt)（`.deb` + `.rpm` SHA-256 校驗值） | - |
+| **[`keykey_1.2.1_amd64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.2.1/keykey_1.2.1_amd64.deb)** | **Ubuntu 推薦：** 64 位元 Intel / AMD 桌面及手提電腦原生 Ubuntu `.deb` 安裝包 | `~21.9 MiB` |
+| **[`keykey_1.2.1_arm64.deb`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.2.1/keykey_1.2.1_arm64.deb)** | **Ubuntu ARM64：** 適用於 ARM 筆電／工作站、Raspberry Pi 5 及 Apple Silicon Ubuntu 虛擬機 | `~22.4 MiB` |
+| **[`keykey-1.2.1-1.x86_64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.2.1/keykey-1.2.1-1.x86_64.rpm)** | **Fedora Workstation（GNOME + IBus）：** 64 位元 Intel / AMD 原生 `.rpm` 安裝包 | `~14.7 MiB` |
+| **[`keykey-1.2.1-1.aarch64.rpm`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.2.1/keykey-1.2.1-1.aarch64.rpm)** | **Fedora Workstation ARM64（GNOME + IBus）：** 原生 `aarch64` `.rpm` 安裝包 | `~14.5 MiB` |
+| [所有版本（`v1.2.1`）](https://github.com/keithligh/KeyKeyLinux/releases/latest) | 版本更新紀錄與 [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyLinux/releases/download/v1.2.1/SHA256SUMS.txt)（`.deb` + `.rpm` SHA-256 校驗值） | - |
 
 > [!NOTE]
 > **Fedora 支援範圍說明：** `.rpm` 安裝包專為標準 **Fedora Workstation（GNOME + IBus）** 而設，與 Ubuntu LTS 共用同一套 GNOME + IBus + GTK 3 體驗；非 GNOME 桌面分支（如 KDE Plasma / Fcitx5、Sway 或不可變 `rpm-ostree` 系統）目前不在正式支援範圍內。Ubuntu LTS（`.deb`）維持主要一級測試平台。
@@ -127,8 +127,8 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
 ### 3 步完成 Ubuntu / Fedora 桌面安裝
 
 1. **下載並雙擊安裝包：**
-   - **Ubuntu：** 前往 [GitHub Releases](https://github.com/keithligh/KeyKeyLinux/releases/latest) 下載 `keykey_1.1.4_amd64.deb`（或 `keykey_1.1.4_arm64.deb`），在檔案管理員中雙擊並透過 Ubuntu 軟件中心按「**安裝**」。
-   - **Fedora Workstation（GNOME）：** 下載 `keykey-1.1.4-1.x86_64.rpm`（或 `keykey-1.1.4-1.aarch64.rpm`），雙擊以 GNOME Software 安裝，或在終端機執行 `sudo dnf install ./keykey-1.1.4-1.x86_64.rpm`。
+   - **Ubuntu：** 前往 [GitHub Releases](https://github.com/keithligh/KeyKeyLinux/releases/latest) 下載 `keykey_1.2.1_amd64.deb`（或 `keykey_1.2.1_arm64.deb`），在檔案管理員中雙擊並透過 Ubuntu 軟件中心按「**安裝**」。
+   - **Fedora Workstation（GNOME）：** 下載 `keykey-1.2.1-1.x86_64.rpm`（或 `keykey-1.2.1-1.aarch64.rpm`），雙擊以 GNOME Software 安裝，或在終端機執行 `sudo dnf install ./keykey-1.2.1-1.x86_64.rpm`。
 2. **跟隨「開始使用 KeyKey（`keykey-setup`）」精靈：** 安裝完成後可於應用程式列表開啟 **開始使用 KeyKey**（Ubuntu 桌面安裝後亦會自動啟動）。先點按 **只試打** 輸入 `mgoi` 再按空白鍵，立即體驗打出 **唔該**；再按 **開始使用** 將 KeyKey 加入 GNOME / Ubuntu 輸入來源。
 3. **隨時按 `Super + Space` 切換至 KeyKey：** 在任何應用程式視窗均可直接打字。若 KeyKey 暫時未出現於頂部列輸入來源清單，登出再登入一次，然後重開 **開始使用 KeyKey** 按 **再檢查一次** 即可。
 
@@ -145,12 +145,12 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
 - **Ubuntu — 驗證 SHA-256 並以 `apt` 安裝（`amd64`）：**
   ```bash
   sha256sum -c SHA256SUMS.txt --ignore-missing
-  sudo apt install ./keykey_1.1.4_amd64.deb
+  sudo apt install ./keykey_1.2.1_amd64.deb
   ```
 - **Fedora Workstation — 驗證 SHA-256 並以 `dnf` 安裝（`x86_64`）：**
   ```bash
   sha256sum -c SHA256SUMS.txt --ignore-missing
-  sudo dnf install ./keykey-1.1.4-1.x86_64.rpm
+  sudo dnf install ./keykey-1.2.1-1.x86_64.rpm
   ```
 - **移除（Ubuntu / Fedora）或透過原始碼解除安裝腳本：**
   ```bash
@@ -180,7 +180,7 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
 
 ## 介面與工具預覽
 
-以下所有截圖均直接擷取自 KeyKey for Ubuntu 原生 **GTK 3 + Cairo / Pango** `IBus` 輸入法浮動介面與九個分頁 `keykey-preferences` 偏好設定程式。
+以下所有截圖均直接擷取自 KeyKey for Ubuntu 原生 **GTK 3 + Cairo / Pango** `IBus` 輸入法浮動介面與八個分頁 `keykey-preferences` 偏好設定程式。
 
 ### 原生螢幕輔助工具、橫式候選字列與多主題浮動狀態列
 
@@ -192,7 +192,7 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
   <sub><strong>上排：</strong>46 鍵 QWERTY 螢幕標點符號鍵盤（<code>Ctrl + Alt + ,</code>）與 18 分類符號與罐頭訊息表（<code>Ctrl + Alt + .</code>） · <strong>中排：</strong>經典 KeyKey 紫黑橫式 10 鍵候選字列 · <strong>下排：</strong>淺色、經典紫黑與深色浮動狀態列（支援 GNOME 頂部列 IBus 選單同步切換）。</sub>
 </p>
 
-### 偏好設定與個人化調整（`keykey-preferences` — 9 個原生分頁）
+### 偏好設定與個人化調整（`keykey-preferences` — 8 個原生分頁）
 
 <table>
   <tr>
@@ -285,13 +285,13 @@ KeyKey for Ubuntu 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作�
 
 ## 為何選擇 KeyKey for Ubuntu
 
-| 比較項目 | 傳統 Linux 查表式輸入法 | KeyKey for Ubuntu（`v1.1.4`，2026） |
+| 比較項目 | 傳統 Linux 查表式輸入法 | KeyKey for Ubuntu（`v1.2.1`，2027） |
 | :--- | :--- | :--- |
 | **系統架構** | 零散腳本、外部函式庫或僅支援單一桌面協定 | **原生 `.deb`（Ubuntu `amd64`/`arm64`）+ `.rpm`（Fedora Workstation `x86_64`/`aarch64`）**，內建 **IBus + GTK 3 + Cairo**（同時支援 **X11 與 Wayland**）+ 零外部套件純 Rust 核心 |
 | **詞庫記憶體** | 每次按鍵查詢 SQLite 或高記憶體啟動 | **`KKLM2026`（`KeyKeyLexicon.klm`，`45.34 MiB`）** 零拷貝 POSIX `mmap(PROT_READ, MAP_SHARED)` 與 FNV-1a 校驗，低於 1 毫秒冷啟動 |
 | **個人詞庫與耐用性** | 非原子覆寫易於異常斷電損毀 | 系統 **`libsqlite3`（WAL 模式 + 不可變唯讀快速路徑）** + 全套 **POSIX 原子落盤**（`0600` 權限保護、`fsync`、原子 `rename`、上層目錄 `fsync`） |
 | **粵語與香港支援** | 偏重粵拼或缺乏整句／香港標準字形 | **連續智慧粵語 Viterbi**（新耶魯預設／耶魯／劉錫祥／教院／粵拼排最後）+ **鬆馳耶魯** + **新耶魯** + 香港 **速成／倉頡 `3代` 與 `5代`** + **混合輸入（倉頡＋粵語＋英譯）** + **五筆畫 G6** + 正統 **漢語拼音（香港繁體）** |
-| **桌面整合與私隱** | 隱藏浮動列後難切換設定，密碼欄偶有殘留 | **GNOME 頂部列完整 IBus 選單** + **密碼欄自動清除（`IBUS_INPUT_PURPOSE_PASSWORD`）** + 9 分頁原生設定程式 + **100% 離線輸入法引擎** |
+| **桌面整合與私隱** | 隱藏浮動列後難切換設定，密碼欄偶有殘留 | **GNOME 頂部列完整 IBus 選單** + **密碼欄自動清除（`IBUS_INPUT_PURPOSE_PASSWORD`）** + 8 分頁原生設定程式 + **100% 離線輸入法引擎** |
 | **跨平台相容** | Linux 專屬格式，難以與其他系統共用 | 與 [`KeyKeyWin`](https://github.com/keithligh/KeyKeyWin) 及 [`KeyKeyMac`](https://github.com/keithligh/KeyKeyMac) **100% 相容 `.plist` 與 SQLite WAL 個人詞庫**，Windows ↔ macOS ↔ Ubuntu 無縫遷移 |
 | **授權與語料** | 來源分散或混合 Copyleft／非商用語料 | **MIT 開源授權**；**27 個經 SHA-256 校驗的寬鬆授權上游資料集（11 個來源）** + 內嵌 WHATWG HKSCS-2016（`CC0-1.0`）+ `Relaxhk.cin`（`MIT`）與 `NewYale.cin`（`MIT`／`CC-BY-4.0`） |
 
@@ -365,7 +365,7 @@ cargo test --manifest-path EngineRust/Cargo.toml --lib
 ./Tools/smoke-linux.sh
 
 # 5. 本機安裝測試
-sudo apt install ./dist/keykey_1.1.4_$(dpkg --print-architecture).deb
+sudo apt install ./dist/keykey_1.2.1_$(dpkg --print-architecture).deb
 ```
 
 <details>
@@ -381,7 +381,7 @@ sudo dnf install -y \
 cargo test --manifest-path EngineRust/Cargo.toml --lib
 ./Tools/build-linux.sh
 ./Packaging/fedora/build-rpm.sh
-sudo dnf install ./dist/keykey-1.1.4-1.$(uname -m).rpm
+sudo dnf install ./dist/keykey-1.2.1-1.$(uname -m).rpm
 ```
 
 </details>

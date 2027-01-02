@@ -1590,13 +1590,13 @@ typedef struct {
 
 static const BuiltinImName k_builtin_im_names[] = {
     { "SmartCantonese",          "智慧粵語",                     "智慧粤语",                     "Smart Cantonese",                   "Smart Cantonese" },
+    { "BlendedMixed",            "混合輸入（倉頡＋粵語＋英譯）", "混合输入（仓颉＋粤语＋英译）", "Mixed (Cangjie + Cantonese + EN)",  "Mixed (Cangjie + Cantonese + EN)" },
+    { "Generic-NewYale-cin",     "新耶魯（單字碼表）",           "新耶鲁（单字码表）",           "NewYale (Single-Char Table)",       "NewYale (Single-Char Table)" },
     { "Generic-Relaxhk-cin",     "鬆馳耶魯",                     "松驰耶鲁",                     "RelaxHK",                           "RelaxHK Cantonese (鬆馳耶魯)" },
-    { "Generic-NewYale-cin",     "新耶魯",                       "新耶鲁",                       "NewYale",                           "NewYale Cantonese (新耶魯)" },
     { "Generic-simplex-cin",     "速成三代",                     "速成三代",                     "Quick 3",                           "Quick 3" },
     { "Generic-cj-cin",          "倉頡三代",                     "仓颉三代",                     "Cangjie 3",                         "Cangjie 3" },
     { "Generic-simplex5-hk-cin", "速成五代（香港）",             "速成五代（香港）",             "Quick 5 (HK)",                      "Quick 5 (HK)" },
     { "Generic-cj5-hk-cin",      "倉頡五代（香港）",             "仓颉五代（香港）",             "Cangjie 5 (HK)",                    "Cangjie 5 (HK)" },
-    { "BlendedMixed",            "混合輸入（倉頡＋粵語＋英譯）", "混合输入（仓颉＋粤语＋英译）", "Mixed (Cangjie + Cantonese + EN)",  "Mixed (Cangjie + Cantonese + EN)" },
     { "Generic-stroke5-cin",     "五筆畫",                       "五笔画",                       "5-Stroke",                          "5-Stroke" },
     { "HanyuPinyin",             "漢語拼音",                     "汉语拼音",                     "Hanyu Pinyin",                      "Hanyu Pinyin" },
     { "SmartMandarin",           "好打注音",                     "好打注音",                     "Smart Phonetic",                    "Smart Phonetic" },

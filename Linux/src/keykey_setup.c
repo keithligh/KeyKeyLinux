@@ -278,7 +278,7 @@ static int launch_typing_pad(SetupApp *app) {
         }
         return -1;
     }
-    set_label_state(app->try_status, setup_t(app, "打字練習已開啟。試下 mgoi，再按空白鍵，應該出現「唔該」。", "打字练习已打开。试试 mgoi，再按空格键，应该出现“唔該”。", "The typing pad is open. Type mgoi, then Space, and you should see 唔該."), "kk-ok");
+    set_label_state(app->try_status, setup_t(app, "打字練習已開啟。試下 mgoi，再按 1 或 Enter（空白鍵可翻頁），應該出現「唔該」。", "打字练习已打开。试试 mgoi，再按 1 或 Enter（空格键可翻页），应该出现“唔該”。", "The typing pad is open. Type mgoi, then press 1 or Enter (Space flips pages), and you should see 唔該."), "kk-ok");
     return 0;
 }
 

@@ -1,0 +1,25 @@
+{
+  "plan_id": "KKU-2027-01-02-V121",
+  "service": "keykey",
+  "created_date": "2027-01-02",
+  "package": {
+    "kind": "deb",
+    "arch": "amd64",
+    "filename": "keykey_1.2.1_amd64.deb"
+  },
+  "ux": {
+    "ssot": "KeyKey",
+    "preferences_tabs": 8,
+    "floating_bar": true,
+    "candidate_panel": true,
+    "symbol_panel": true,
+    "punctuation_keyboard": true,
+    "atomic_port": true
+  },
+  "verification": {
+    "smoke_required": true,
+    "human_release_approval_required": true
+  },
+  "results_summary": "Synced KeyKeyWin v1.2.1 (ed8f796, covering v1.1.5, v1.2.0 2027 New Year Release, and v1.2.1) shared EngineRust, Tools/BuildDatabase.py, and THIRD_PARTY_NOTICES.md; recooked KeyKeyLexicon.klm (20,296 spoken HK Cantonese sentence bigrams and 18,281 @E: English-to-HK entries); aligned canonical 12-item built-in IM order, Cantonese-first Space=NextPage default, and 3 SmartCantonese flags default ON (seed-missing-only); redesigned GTK 3 Preferences into an 8-tab user-centered layout; verified across Rust (121 tests), Ubuntu 24.04 .deb, Fedora 41 .rpm, and live desktop GUI.",
+  "decision": "Awaiting explicit human approval before tagging, pushing, or publishing a GitHub Release."
+}

@@ -413,9 +413,9 @@ int main(int argc, char **argv) {
     gtk_box_pack_start(GTK_BOX(root), title, FALSE, FALSE, 0);
 
     GtkWidget *sub = gtk_label_new(pad_t(&app,
-        "這是與系統輸入法同一套浮動狀態列、候選窗、符號表和標點鍵盤。先試 mgoi，再按空白鍵，應出現「唔該」。",
-        "这是与系统输入法同一套浮动状态栏、候选窗、符号表和标点键盘。先试 mgoi，再按空格键，应出现“唔该”。",
-        "This pad uses the same floating bar, candidate panel, symbol table, and punctuation keyboard as the system input method. Type mgoi, then Space, to commit 唔該."));
+        "這是與系統輸入法同一套浮動狀態列、候選窗、符號表和標點鍵盤。先試 mgoi，再按 1 或 Enter（空白鍵可翻頁），應出現「唔該」。",
+        "这是与系统输入法同一套浮动状态栏、候选窗、符号表和标点键盘。先试 mgoi，再按 1 或 Enter（空格键可翻页），应出现“唔该”。",
+        "This pad uses the same floating bar, candidate panel, symbol table, and punctuation keyboard as the system input method. Type mgoi, then press 1 or Enter (Space flips pages), to commit 唔該."));
     gtk_label_set_line_wrap(GTK_LABEL(sub), TRUE);
     gtk_widget_set_halign(sub, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(root), sub, FALSE, FALSE, 0);

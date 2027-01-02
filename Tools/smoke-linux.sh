@@ -16,7 +16,9 @@ has $'SmartCantonese\t智慧粵語' "$ims" || fail "SmartCantonese zh-HK name mi
 has $'BlendedMixed\t混合輸入（倉頡＋粵語＋英譯）' "$ims" || fail "BlendedMixed zh-HK name mismatch: $ims"
 has $'SmartMandarin\t好打注音' "$ims" || fail "SmartMandarin runtime name mismatch: $ims"
 has $'Generic-Relaxhk-cin\t鬆馳耶魯' "$ims" || fail "RelaxHK zh-HK name mismatch: $ims"
-has $'Generic-NewYale-cin\t新耶魯' "$ims" || fail "NewYale zh-HK name mismatch: $ims"
+if has 'Generic-NewYale-cin' "$ims"; then
+  fail "Fresh profile --list-ims should suppress Generic-NewYale-cin by default: $ims"
+fi
 
 en_dir="$(mktemp -d /tmp/keykey-en-XXXX)"
 cat > "$en_dir/com.keykeywin.KeyKey.plist" <<'EOF'
@@ -24,23 +26,43 @@ cat > "$en_dir/com.keykeywin.KeyKey.plist" <<'EOF'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>UiLanguage</key><string>en</string>
+<key>ModulesSuppressedFromUI</key><array/>
 </dict></plist>
 EOF
 en_ims="$(KEYKEY_USER_DIR="$en_dir" "$CLI" --user-dir "$en_dir" --list-ims)"
 has $'Generic-Relaxhk-cin\tRelaxHK' "$en_ims" || fail "RelaxHK English runtime name mismatch: $en_ims"
-has $'Generic-NewYale-cin\tNewYale' "$en_ims" || fail "NewYale English runtime name mismatch: $en_ims"
+has $'Generic-NewYale-cin\tNewYale (Single-Char Table)' "$en_ims" || fail "NewYale English runtime name mismatch: $en_ims"
 has $'SmartCantonese\tSmart Cantonese' "$en_ims" || fail "SmartCantonese English name mismatch: $en_ims"
 has $'BlendedMixed\tMixed (Cangjie + Cantonese + EN)' "$en_ims" || fail "BlendedMixed English name mismatch: $en_ims"
 en_ux="$(KEYKEY_USER_DIR="$en_dir" "$ROOT_DIR/build/keykey-preferences" --dump-ux)"
 has "^im.BlendedMixed=Mixed (Cangjie + Cantonese + EN)$" "$en_ux" || fail "English Preferences BlendedMixed name mismatch: $en_ux"
-has "^tab.3=Cangjie/Quick$" "$en_ux" || fail "English Preferences Cangjie tab is not Cangjie/Quick: $en_ux"
+has "^tab.1=Smart Cantonese$" "$en_ux" || fail "English Preferences tab 1 is not Smart Cantonese: $en_ux"
+has "^tab.2=Mixed & Tables$" "$en_ux" || fail "English Preferences tab 2 is not Mixed & Tables: $en_ux"
 rm -rf "$en_dir"
 
 out="$("$CLI" --keys "mgoi ")"
-has "committed=唔該" "$out" || fail "mgoi did not commit 唔該: $out"
+has "visible=1" "$out" || fail "v1.2.1 default SmartCantonese mgoi + Space should page instead of committing: $out"
+if has "committed=唔該" "$out"; then
+  fail "v1.2.1 default SmartCantonese mgoi + Space unexpectedly committed 唔該: $out"
+fi
 
-out="$("$CLI" --keys "neihou ")"
-has "committed=你好" "$out" || fail "neihou did not commit 你好: $out"
+out="$("$CLI" --keys "mgoi1")"
+has "committed=唔該" "$out" || fail "mgoi1 did not commit 唔該: $out"
+
+out="$("$CLI" --keys "neihou1")"
+has "committed=你好" "$out" || fail "neihou1 did not commit 你好: $out"
+
+out="$("$CLI" --keys "ngogokdak1")"
+has "committed=我覺得" "$out" || fail "v1.2.1 ngogokdak1 did not commit 我覺得: $out"
+
+out="$("$CLI" --keys "keoiwaa1")"
+has "committed=佢話" "$out" || fail "v1.2.1 keoiwaa1 did not commit 佢話: $out"
+
+out="$("$CLI" --keys "yatgo1")"
+has "committed=一個" "$out" || fail "v1.2.1 yatgo1 did not commit 一個: $out"
+
+out="$("$CLI" --keys "mji1")"
+has "committed=唔知" "$out" || fail "v1.2.1 mji1 did not commit 唔知: $out"
 
 out="$("$CLI" --im Generic-Relaxhk-cin --keys "ngo1")"
 has "committed=我" "$out" || fail "RelaxHK ngo1 did not commit 我: $out"
@@ -106,6 +128,13 @@ has "^committed=。$" "$out" || fail "BlendedMixed digit+Space+period did not re
 out="$("$CLI" --im BlendedMixed --keys "zero")"
 has "零" "$out" || fail "BlendedMixed zero did not surface English translation 零: $out"
 
+out="$("$CLI" --im BlendedMixed --keys "gas")"
+has "煤氣" "$out" || fail "v1.2.1 BlendedMixed gas did not surface @E: 煤氣: $out"
+has "英譯" "$out" || fail "v1.2.1 BlendedMixed gas missing 英譯 annotation: $out"
+
+out="$("$CLI" --im BlendedMixed --keys "hqi ")"
+has "committed=我" "$out" || fail "v1.2.1 BlendedMixed single-page hqi + Space did not commit 我: $out"
+
 out="$("$CLI" --im Generic-NewYale-cin --keys "m1")"
 has "committed=唔" "$out" || fail "NewYale m1 did not commit 唔: $out"
 
@@ -142,11 +171,11 @@ has "但係" "$v1037_but" || fail "Quick 3 but with EnableEnglishTranslation did
 has "but · 英譯" "$v1037_but" || fail "Quick 3 but with EnableEnglishTranslation did not emit English annotation: $v1037_but"
 rm -rf "$v1037_dir"
 
-out="$("$CLI" --im HanyuPinyin --keys "wo ")"
-has "committed=我" "$out" || fail "Hanyu Pinyin wo did not commit 我: $out"
+out="$("$CLI" --im HanyuPinyin --keys "wo1")"
+has "committed=我" "$out" || fail "Hanyu Pinyin wo1 did not commit 我: $out"
 
-out="$("$CLI" --im HanyuPinyin --keys $'dao\t ')"
-has "committed=刀" "$out" || fail "Hanyu Pinyin dao Tab did not commit 刀: $out"
+out="$("$CLI" --im HanyuPinyin --keys $'dao\t1')"
+has "committed=刀" "$out" || fail "Hanyu Pinyin dao Tab 1 did not commit 刀: $out"
 
 out="$("$CLI" --im SmartMandarin --keys "su3 ")"
 has "committed=你" "$out" || fail "Smart Phonetic su3 did not commit 你: $out"
@@ -171,7 +200,7 @@ has "Usage: keykey-setup" "$setup_help" || fail "Setup --help did not print usag
 engine_help="$("$ENGINE" --help)"
 has "Usage: ibus-engine-keykey --ibus" "$engine_help" || fail "IBus engine --help did not print usage: $engine_help"
 UX="$("$PREFS" --dump-ux)"
-has "preferences_tabs=9" "$UX" || fail "preferences are not the nine KeyKey tabs"
+has "preferences_tabs=8" "$UX" || fail "preferences are not the eight KeyKey tabs"
 has "floating_bar=1" "$UX" || fail "floating bar missing from UX contract"
 has "candidate_panel=1" "$UX" || fail "candidate panel missing from UX contract"
 has "symbol_panel=1" "$UX" || fail "symbol panel missing from UX contract"
@@ -274,17 +303,19 @@ rm -rf "$loc_dir"
 case "$ui_lang" in
   en)
     has "^im.Generic-Relaxhk-cin=RelaxHK Cantonese (鬆馳耶魯)$" "$UX" || fail "dump-ux English RelaxHK name mismatch: $UX"
-    has "^im.Generic-NewYale-cin=NewYale Cantonese (新耶魯)$" "$UX" || fail "dump-ux English NewYale name mismatch: $UX"
+    has "^im.Generic-NewYale-cin=NewYale (Single-Char Table)$" "$UX" || fail "dump-ux English NewYale name mismatch: $UX"
     has "^im.Generic-simplex5-hk-cin=Quick 5 (HK)$" "$UX" || fail "dump-ux English Quick 5 name mismatch: $UX"
     has "^im.Generic-cj5-hk-cin=Cangjie 5 (HK)$" "$UX" || fail "dump-ux English Cangjie 5 name mismatch: $UX"
     has "^im.Generic-stroke5-cin=5-Stroke$" "$UX" || fail "dump-ux English 5-Stroke name mismatch: $UX"
     ;;
   zh-CN)
     has "^im.Generic-Relaxhk-cin=松驰耶鲁$" "$UX" || fail "dump-ux zh-CN RelaxHK name mismatch: $UX"
+    has "^im.Generic-NewYale-cin=新耶鲁（单字码表）$" "$UX" || fail "dump-ux zh-CN NewYale name mismatch: $UX"
     has "^im.SmartMandarin=好打注音$" "$UX" || fail "dump-ux zh-CN Smart Phonetic name mismatch: $UX"
     ;;
   *)
     has "^im.Generic-Relaxhk-cin=鬆馳耶魯$" "$UX" || fail "dump-ux zh-HK RelaxHK name mismatch: $UX"
+    has "^im.Generic-NewYale-cin=新耶魯（單字碼表）$" "$UX" || fail "dump-ux zh-HK NewYale name mismatch: $UX"
     has "^im.SmartMandarin=好打注音$" "$UX" || fail "dump-ux zh-HK Smart Phonetic name mismatch: $UX"
     ;;
 esac
@@ -583,7 +614,7 @@ def step3():
     for line in tree.splitlines():
         if "KeyKey Candidates" in line:
             cand_geom.append(line.strip())
-    for ch in "goi ":
+    for ch in "goi1":
         ctx.process_key_event(ord(ch), 0, 0)
     for ch in "neihou":
         ctx.process_key_event(ord(ch), 0, 0)
@@ -617,7 +648,7 @@ def step5c():
     return False
 
 def step5d():
-    for ch in "mgoi ":
+    for ch in "mgoi1":
         ctx.process_key_event(ord(ch), 0, 0)
     GLib.timeout_add(200, step5e)
     return False
@@ -651,7 +682,7 @@ def step5f():
     return False
 
 def step5g():
-    for ch in "hai ":
+    for ch in "hai1":
         ctx2.process_key_event(ord(ch), 0, 0)
     GLib.timeout_add(200, step5h)
     return False
@@ -1052,7 +1083,7 @@ def s1():
     return False
 
 def s2():
-    for ch in "hoenggong ":
+    for ch in "hoenggong1":
         ctx.process_key_event(ord(ch), 0, 0)
     GLib.timeout_add(150, s3)
     return False

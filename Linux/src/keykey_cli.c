@@ -203,7 +203,7 @@ int main(int argc, char **argv) {
 
         KkSnapshot snap;
         kk_snapshot_init(&snap);
-        const char *commit_keys = "mgoi ";
+        const char *commit_keys = "mgoi1";
         for (const char *p = commit_keys; *p; p++) {
             kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
         }
@@ -744,8 +744,23 @@ int main(int argc, char **argv) {
         kk_linux_handle_key_ex(&sess, 'o', 24, 0, 0, &snap);
         kk_linux_handle_key_ex(&sess, 'i', 23, 0, 0, &snap);
         kk_linux_handle_key_ex(&sess, ' ', 57, 0, 0, &snap);
+        if (!snap.candidate_visible || snap.current_page != 1) {
+            fprintf(stderr, "parity-selftest: evdev Space keycode did not flip page on mgoi (vis=%d page=%u commit=%s)\n",
+                    snap.candidate_visible, snap.current_page,
+                    snap.committed_text ? snap.committed_text : "");
+            kk_snapshot_free(&snap);
+            kk_linux_session_close(&sess);
+            return 1;
+        }
+        kk_session_clear(sess.session);
+        kk_session_activate(sess.session, sess.runtime);
+        kk_linux_handle_key_ex(&sess, 'm', 50, 0, 0, &snap);
+        kk_linux_handle_key_ex(&sess, 'g', 34, 0, 0, &snap);
+        kk_linux_handle_key_ex(&sess, 'o', 24, 0, 0, &snap);
+        kk_linux_handle_key_ex(&sess, 'i', 23, 0, 0, &snap);
+        kk_linux_handle_key_ex(&sess, '1', 2, 0, 0, &snap);
         if (!snap.committed_text || strcmp(snap.committed_text, "唔該") != 0) {
-            fprintf(stderr, "parity-selftest: evdev Space keycode did not commit 唔該 (got %s composing %s)\n",
+            fprintf(stderr, "parity-selftest: mgoi + 1 did not commit 唔該 (got %s composing %s)\n",
                     snap.committed_text ? snap.committed_text : "",
                     snap.composing_text ? snap.composing_text : "");
             kk_snapshot_free(&snap);
@@ -1161,12 +1176,24 @@ int main(int argc, char **argv) {
             kk_linux_set_primary_im(&sess, "HanyuPinyin");
             kk_session_clear(sess.session);
             kk_session_activate(sess.session, sess.runtime);
-            const char *py_keys = "wo ";
+            const char *py_page_keys = "wo ";
+            for (const char *p = py_page_keys; *p; p++) {
+                kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
+            }
+            if (!snap.candidate_visible || snap.current_page != 1) {
+                fprintf(stderr, "parity-selftest: HanyuPinyin wo + Space default did not flip page (vis=%d page=%u)\n",
+                        snap.candidate_visible, snap.current_page);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_handle_key(&sess, 0xff1b, 0, 0, &snap);
+            const char *py_keys = "wo1";
             for (const char *p = py_keys; *p; p++) {
                 kk_linux_handle_key(&sess, (unsigned char)*p, 0, 0, &snap);
             }
             if (!snap.committed_text || strcmp(snap.committed_text, "我")) {
-                fprintf(stderr, "parity-selftest: HanyuPinyin wo + Space did not commit 我\n");
+                fprintf(stderr, "parity-selftest: HanyuPinyin wo + 1 did not commit 我\n");
                 kk_snapshot_free(&snap);
                 kk_linux_session_close(&sess);
                 return 1;
@@ -1229,8 +1256,18 @@ int main(int argc, char **argv) {
                 return 1;
             }
             kk_linux_handle_key_ex(&sess, ' ', 65, 0, 0, &snap);
+            if (!snap.candidate_visible || snap.current_page != 1) {
+                fprintf(stderr, "parity-selftest: Space after evdev Tab did not flip page on dāo (vis=%d page=%u commit=%s)\n",
+                        snap.candidate_visible, snap.current_page,
+                        snap.committed_text ? snap.committed_text : "");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            kk_linux_handle_key_ex(&sess, 0xff55, 112, 0, 0, &snap);
+            kk_linux_handle_key_ex(&sess, '1', 10, 0, 0, &snap);
             if (!snap.committed_text || strcmp(snap.committed_text, "刀")) {
-                fprintf(stderr, "parity-selftest: Space after evdev Tab did not commit 刀 (got %s)\n",
+                fprintf(stderr, "parity-selftest: 1 after evdev Tab did not commit 刀 (got %s)\n",
                         snap.committed_text ? snap.committed_text : "");
                 kk_snapshot_free(&snap);
                 kk_linux_session_close(&sess);
@@ -1342,7 +1379,7 @@ int main(int argc, char **argv) {
             kk_linux_handle_key(&sess, 'g', 0, 0, &snap);
             kk_linux_handle_key(&sess, 'o', 0, 0, &snap);
             kk_linux_handle_key(&sess, 'i', 0, 0, &snap);
-            kk_linux_handle_key(&sess, ' ', 0, 0, &snap);
+            kk_linux_handle_key(&sess, '1', 0, 0, &snap);
             if (!snap.candidate_visible) {
                 fprintf(stderr, "parity-selftest: associated candidates did not open before Ctrl+\\\n");
                 kk_snapshot_free(&snap);
@@ -1382,16 +1419,32 @@ int main(int argc, char **argv) {
                 kk_linux_session_close(&sess);
                 return 1;
             }
+            static const char *const k_v121_order[12] = {
+                "SmartCantonese",
+                "BlendedMixed",
+                "Generic-NewYale-cin",
+                "Generic-Relaxhk-cin",
+                "Generic-simplex-cin",
+                "Generic-cj-cin",
+                "Generic-simplex5-hk-cin",
+                "Generic-cj5-hk-cin",
+                "Generic-stroke5-cin",
+                "HanyuPinyin",
+                "SmartMandarin",
+                "TraditionalMandarin",
+            };
             KkImInfo *all_ims = NULL;
             int all_n = kk_linux_list_ims_all(&sess, 1, &all_ims);
-            int cj5_idx = -1, bm_idx = -1;
-            for (int i = 0; i < all_n; i++) {
-                if (!strcmp(all_ims[i].identifier, "Generic-cj5-hk-cin")) cj5_idx = i;
-                if (!strcmp(all_ims[i].identifier, "BlendedMixed")) bm_idx = i;
+            int order_ok = (all_n >= 12);
+            for (int i = 0; order_ok && i < 12; i++) {
+                if (strcmp(all_ims[i].identifier, k_v121_order[i]) != 0) {
+                    fprintf(stderr, "parity-selftest: v1.2.1 canonical IM order mismatch at #%d (want=%s got=%s)\n",
+                            i + 1, k_v121_order[i], all_ims[i].identifier);
+                    order_ok = 0;
+                }
             }
             kk_linux_ims_free(all_ims);
-            if (cj5_idx < 0 || bm_idx != cj5_idx + 1) {
-                fprintf(stderr, "parity-selftest: BlendedMixed not immediately after Generic-cj5-hk-cin (cj5=%d bm=%d)\n", cj5_idx, bm_idx);
+            if (!order_ok) {
                 kk_snapshot_free(&snap);
                 kk_linux_session_close(&sess);
                 return 1;
@@ -2138,15 +2191,25 @@ int main(int argc, char **argv) {
             if (bm_ok) {
                 for (const char *p = rrr; *p; p++) kk_linux_handle_key(&bm, (unsigned char)*p, 0, 0, &bsnap);
                 kk_linux_handle_key(&bm, ' ', 0, 0, &bsnap);
-                if (!bsnap.committed_text || strcmp(bsnap.committed_text, "品") != 0) {
-                    fprintf(stderr, "parity-selftest: v1.1.3 BlendedMixed 'rrr'+Space did not commit '品'\n");
+                if (!bsnap.candidate_visible || bsnap.current_page != 1) {
+                    fprintf(stderr, "parity-selftest: v1.2.1 BlendedMixed 'rrr'+Space default did not flip page (vis=%d page=%u)\n",
+                            bsnap.candidate_visible, bsnap.current_page);
                     bm_ok = 0;
+                }
+                kk_linux_handle_key(&bm, 0xff1b, 0, 0, &bsnap);
+                if (bm_ok) {
+                    for (const char *p = rrr; *p; p++) kk_linux_handle_key(&bm, (unsigned char)*p, 0, 0, &bsnap);
+                    kk_linux_handle_key(&bm, '1', 0, 0, &bsnap);
+                    if (!bsnap.committed_text || strcmp(bsnap.committed_text, "品") != 0) {
+                        fprintf(stderr, "parity-selftest: v1.2.1 BlendedMixed 'rrr'+1 did not commit '品'\n");
+                        bm_ok = 0;
+                    }
                 }
             }
 
-            /* 2. `tlw`: #1 苖, #2 銅鑼灣 ahead of Layer 3.5 tail even after committing `香` (`hda `). */
+            /* 2. `tlw`: #1 苖, #2 銅鑼灣 ahead of Layer 3.5 tail even after committing `香` (`hda1`). */
             if (bm_ok) {
-                const char *heung = "hda ";
+                const char *heung = "hda1";
                 for (const char *p = heung; *p; p++) kk_linux_handle_key(&bm, (unsigned char)*p, 0, 0, &bsnap);
                 const char *tlw = "tlw";
                 for (const char *p = tlw; *p; p++) kk_linux_handle_key(&bm, (unsigned char)*p, 0, 0, &bsnap);
@@ -2303,7 +2366,7 @@ int main(int argc, char **argv) {
                     fprintf(stderr, "parity-selftest: v1.1.4 hoenggong did not annotate 香港 -> hoeng1 gong2\n");
                     v114_ok = 0;
                 } else {
-                    kk_linux_handle_key(&s4, ' ', 0, 0, &s4snap);
+                    kk_linux_handle_key(&s4, '1', 0, 0, &s4snap);
                     if (!s4snap.committed_text || strcmp(s4snap.committed_text, "香港") != 0) {
                         fprintf(stderr, "parity-selftest: v1.1.4 hoenggong commit corrupted: '%s'\n",
                                 s4snap.committed_text ? s4snap.committed_text : "");
@@ -2836,6 +2899,238 @@ int main(int argc, char **argv) {
                     kk_linux_session_close(&sess);
                     return 1;
                 }
+            }
+        }
+        /* v1.2.1 parity: spoken HK Cantonese sentence bigrams, @E:gas -> 煤氣, canonical 12-item order + NewYale default suppression,
+         * Cantonese-first Space=NextPage defaults vs single-page commit, 3 SmartCantonese flags default ON + explicit false override,
+         * and collision guards (tlw, ngo, gam, hqi, rrr). */
+        {
+            char v121_dir[] = "/tmp/keykey-v121-XXXXXX";
+            if (!mkdtemp(v121_dir)) {
+                fprintf(stderr, "parity-selftest: cannot create temp dir for v1.2.1 check\n");
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            int v121_ok = 1;
+            KkLinuxSession s121;
+            if (kk_linux_session_open(&s121, data_dir, v121_dir) != 0) {
+                fprintf(stderr, "parity-selftest: cannot open v1.2.1 fresh session\n");
+                rmdir(v121_dir);
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
+            }
+            KkSnapshot s121snap;
+            kk_snapshot_init(&s121snap);
+
+            /* 1. Fresh profile canonical 12-item IM order + absent-key NewYale suppression + localized labels. */
+            {
+                KkImInfo *all = NULL, *vis = NULL;
+                int n_all = kk_linux_list_ims_all(&s121, 1, &all);
+                int n_vis = kk_linux_list_ims_all(&s121, 0, &vis);
+                if (n_all != 12 || n_vis != 11 ||
+                    strcmp(all[0].identifier, "SmartCantonese") != 0 ||
+                    strcmp(all[1].identifier, "BlendedMixed") != 0 ||
+                    strcmp(all[2].identifier, "Generic-NewYale-cin") != 0 ||
+                    !all[2].suppressed ||
+                    strcmp(all[3].identifier, "Generic-Relaxhk-cin") != 0) {
+                    fprintf(stderr, "parity-selftest: v1.2.1 fresh IM order/suppression mismatch (all=%d vis=%d #3=%s supp=%d)\n",
+                            n_all, n_vis, n_all > 2 ? all[2].identifier : "", n_all > 2 ? all[2].suppressed : -1);
+                    v121_ok = 0;
+                }
+                kk_linux_ims_free(all);
+                kk_linux_ims_free(vis);
+
+                char ny_hk[128] = {0}, ny_cn[128] = {0}, ny_en[128] = {0};
+                kk_linux_localize_im_name("Generic-NewYale-cin", "", "zh-HK", ny_hk, sizeof(ny_hk));
+                kk_linux_localize_im_name("Generic-NewYale-cin", "", "zh-CN", ny_cn, sizeof(ny_cn));
+                kk_linux_localize_im_name("Generic-NewYale-cin", "", "en", ny_en, sizeof(ny_en));
+                if (strcmp(ny_hk, "新耶魯（單字碼表）") != 0 ||
+                    strcmp(ny_cn, "新耶鲁（单字码表）") != 0 ||
+                    strcmp(ny_en, "NewYale (Single-Char Table)") != 0) {
+                    fprintf(stderr, "parity-selftest: v1.2.1 NewYale localized names mismatch (hk='%s' cn='%s' en='%s')\n",
+                            ny_hk, ny_cn, ny_en);
+                    v121_ok = 0;
+                }
+            }
+
+            /* 2. Spoken HK Cantonese sentence bigrams (v1.2.0 recooked KLM). */
+            if (v121_ok) {
+                static const struct { const char *keys; const char *want; } k_canto_sents[] = {
+                    { "ngogokdak", "我覺得" },
+                    { "keoiwaa", "佢話" },
+                    { "yatgo", "一個" },
+                    { "mji", "唔知" },
+                };
+                for (size_t k = 0; k < sizeof(k_canto_sents) / sizeof(k_canto_sents[0]) && v121_ok; k++) {
+                    for (const char *p = k_canto_sents[k].keys; *p; p++) {
+                        kk_linux_handle_key(&s121, (unsigned char)*p, 0, 0, &s121snap);
+                    }
+                    if (!s121snap.candidate_visible || s121snap.candidate_count < 1 ||
+                        strcmp(s121snap.candidates[0], k_canto_sents[k].want) != 0) {
+                        fprintf(stderr, "parity-selftest: v1.2.1 spoken Cantonese '%s' expected #1 '%s', got '%s'\n",
+                                k_canto_sents[k].keys, k_canto_sents[k].want,
+                                s121snap.candidate_count > 0 ? s121snap.candidates[0] : "");
+                        v121_ok = 0;
+                    }
+                    kk_session_clear(s121.session);
+                    kk_session_activate(s121.session, s121.runtime);
+                }
+            }
+
+            /* 3. SmartCantonese 3 helpers default ON (mgs -> 唔該晒, dunglc -> 凍檸茶, lei -> 你) + collision guards (ngo, gam). */
+            if (v121_ok) {
+                static const struct { const char *keys; const char *want; int must_be_first; } k_helpers[] = {
+                    { "mgs", "唔該晒", 0 },
+                    { "dunglc", "凍檸茶", 0 },
+                    { "lei", "你", 0 },
+                    { "ngo", "我", 1 },
+                    { "gam", "今", 0 },
+                };
+                for (size_t k = 0; k < sizeof(k_helpers) / sizeof(k_helpers[0]) && v121_ok; k++) {
+                    for (const char *p = k_helpers[k].keys; *p; p++) {
+                        kk_linux_handle_key(&s121, (unsigned char)*p, 0, 0, &s121snap);
+                    }
+                    int found = 0;
+                    if (k_helpers[k].must_be_first) {
+                        found = (s121snap.candidate_count > 0 && strcmp(s121snap.candidates[0], k_helpers[k].want) == 0);
+                    } else {
+                        for (uint32_t i = 0; i < s121snap.candidate_count; i++) {
+                            if (strcmp(s121snap.candidates[i], k_helpers[k].want) == 0) { found = 1; break; }
+                        }
+                    }
+                    if (!found) {
+                        fprintf(stderr, "parity-selftest: v1.2.1 SmartCantonese '%s' missing '%s' (first='%s')\n",
+                                k_helpers[k].keys, k_helpers[k].want,
+                                s121snap.candidate_count > 0 ? s121snap.candidates[0] : "");
+                        v121_ok = 0;
+                    }
+                    kk_session_clear(s121.session);
+                    kk_session_activate(s121.session, s121.runtime);
+                }
+            }
+
+            /* 4. Space = NextPage default on SmartCantonese, BlendedMixed, HanyuPinyin + single-page Space commit on BlendedMixed hqi & Cangjie 3 hqi + @E:gas -> 煤氣. */
+            if (v121_ok) {
+                /* 4a. SmartCantonese default Space=NextPage vs explicit true commit. */
+                for (const char *p = "mgoi "; *p; p++) kk_linux_handle_key(&s121, (unsigned char)*p, 0, 0, &s121snap);
+                if (!s121snap.candidate_visible || s121snap.current_page != 1) {
+                    fprintf(stderr, "parity-selftest: v1.2.1 SmartCantonese default Space did not flip page\n");
+                    v121_ok = 0;
+                }
+                kk_session_clear(s121.session);
+                kk_session_activate(s121.session, s121.runtime);
+
+                /* 4b. Explicit false override for 3 SmartCantonese flags & explicit true Space commit respected (seed-missing-only). */
+                if (v121_ok) {
+                    KkPlist *sc = kk_linux_plist_open(&s121, "SmartCantonese");
+                    kk_linux_plist_set_bool(sc, "FuzzyLazySounds", 0);
+                    kk_linux_plist_set_bool(sc, "EnablePhonologicalAbbreviations", 0);
+                    kk_linux_plist_set_bool(sc, "EnableMixedPhonologicalAbbreviations", 0);
+                    kk_linux_plist_set_bool(sc, "UseSpaceAsFirstCandidateSelectionKey", 1);
+                    kk_linux_plist_write(sc);
+                    kk_linux_plist_close(sc);
+                    kk_linux_reload(&s121);
+                    for (const char *p = "mgoi "; *p; p++) kk_linux_handle_key(&s121, (unsigned char)*p, 0, 0, &s121snap);
+                    if (!s121snap.committed_text || strcmp(s121snap.committed_text, "唔該") != 0) {
+                        fprintf(stderr, "parity-selftest: v1.2.1 explicit SmartCantonese Space=commit override failed\n");
+                        v121_ok = 0;
+                    }
+                    for (const char *p = "mgs"; *p; p++) kk_linux_handle_key(&s121, (unsigned char)*p, 0, 0, &s121snap);
+                    int mgs_leaked = 0;
+                    for (uint32_t i = 0; i < s121snap.candidate_count; i++) {
+                        if (strcmp(s121snap.candidates[i], "唔該晒") == 0) mgs_leaked = 1;
+                    }
+                    if (mgs_leaked) {
+                        fprintf(stderr, "parity-selftest: v1.2.1 explicit EnablePhonologicalAbbreviations=false was ignored\n");
+                        v121_ok = 0;
+                    }
+                    kk_session_clear(s121.session);
+                    kk_session_activate(s121.session, s121.runtime);
+                }
+
+                /* 4c. BlendedMixed: @E:gas -> 煤氣 (· 英譯), single-page hqi + Space -> 我, multi-page rrr + Space -> page 1, opt-in Space=commit -> 品. */
+                if (v121_ok) {
+                    kk_linux_set_primary_im(&s121, "BlendedMixed");
+                    kk_session_clear(s121.session);
+                    kk_session_activate(s121.session, s121.runtime);
+                    for (const char *p = "gas"; *p; p++) kk_linux_handle_key(&s121, (unsigned char)*p, 0, 0, &s121snap);
+                    int found_gas = 0;
+                    for (uint32_t i = 0; i < s121snap.candidate_count; i++) {
+                        if (strcmp(s121snap.candidates[i], "煤氣") == 0 &&
+                            i < s121snap.candidate_annotation_count && s121snap.candidate_annotations[i] &&
+                            strstr(s121snap.candidate_annotations[i], "英譯") != NULL) {
+                            found_gas = 1;
+                            break;
+                        }
+                    }
+                    if (!found_gas) {
+                        fprintf(stderr, "parity-selftest: v1.2.1 BlendedMixed 'gas' missing 煤氣 (· 英譯)\n");
+                        v121_ok = 0;
+                    }
+                    kk_linux_handle_key(&s121, 0xff1b, 0, 0, &s121snap);
+
+                    for (const char *p = "hqi "; *p; p++) kk_linux_handle_key(&s121, (unsigned char)*p, 0, 0, &s121snap);
+                    if (!s121snap.committed_text || strcmp(s121snap.committed_text, "我") != 0) {
+                        fprintf(stderr, "parity-selftest: v1.2.1 BlendedMixed single-page hqi + Space did not commit 我 (got='%s')\n",
+                                s121snap.committed_text ? s121snap.committed_text : "");
+                        v121_ok = 0;
+                    }
+
+                    KkPlist *bmp = kk_linux_plist_open(&s121, "BlendedMixed");
+                    kk_linux_plist_set_bool(bmp, "UseSpaceAsFirstCandidateSelectionKey", 1);
+                    kk_linux_plist_write(bmp);
+                    kk_linux_plist_close(bmp);
+                    kk_linux_reload(&s121);
+                    for (const char *p = "rrr "; *p; p++) kk_linux_handle_key(&s121, (unsigned char)*p, 0, 0, &s121snap);
+                    if (!s121snap.committed_text || strcmp(s121snap.committed_text, "品") != 0) {
+                        fprintf(stderr, "parity-selftest: v1.2.1 BlendedMixed explicit Space=commit did not commit 品\n");
+                        v121_ok = 0;
+                    }
+                }
+
+                /* 4d. Pure Cangjie 3 keeps classic single-page Space commit (`hqi ` -> `我`). */
+                if (v121_ok) {
+                    kk_linux_set_primary_im(&s121, "Generic-cj-cin");
+                    kk_session_clear(s121.session);
+                    kk_session_activate(s121.session, s121.runtime);
+                    for (const char *p = "hqi "; *p; p++) kk_linux_handle_key(&s121, (unsigned char)*p, 0, 0, &s121snap);
+                    if (!s121snap.committed_text || strcmp(s121snap.committed_text, "我") != 0) {
+                        fprintf(stderr, "parity-selftest: v1.2.1 pure Cangjie 3 hqi + Space did not commit 我\n");
+                        v121_ok = 0;
+                    }
+                }
+
+                /* 4e. PrimaryInputMethod == Generic-NewYale-cin keeps NewYale unsuppressed (12 visible). */
+                if (v121_ok) {
+                    kk_linux_set_primary_im(&s121, "Generic-NewYale-cin");
+                    KkImInfo *vis2 = NULL;
+                    int n_vis2 = kk_linux_list_ims_all(&s121, 0, &vis2);
+                    kk_linux_ims_free(vis2);
+                    if (n_vis2 != 12) {
+                        fprintf(stderr, "parity-selftest: v1.2.1 NewYale suppressed even when PrimaryInputMethod=Generic-NewYale-cin (vis=%d)\n", n_vis2);
+                        v121_ok = 0;
+                    }
+                }
+            }
+
+            kk_snapshot_free(&s121snap);
+            kk_linux_session_close(&s121);
+            {
+                char p[320];
+                snprintf(p, sizeof(p), "%s/com.keykeywin.KeyKey.plist", v121_dir); unlink(p);
+                snprintf(p, sizeof(p), "%s/com.keykeywin.KeyKey.SmartCantonese.plist", v121_dir); unlink(p);
+                snprintf(p, sizeof(p), "%s/com.keykeywin.KeyKey.BlendedMixed.plist", v121_dir); unlink(p);
+                snprintf(p, sizeof(p), "%s/SmartMandarinUserData.db", v121_dir); unlink(p);
+                snprintf(p, sizeof(p), "%s/SmartMandarinUserData.db-wal", v121_dir); unlink(p);
+                snprintf(p, sizeof(p), "%s/SmartMandarinUserData.db-shm", v121_dir); unlink(p);
+                rmdir(v121_dir);
+            }
+            if (!v121_ok) {
+                kk_snapshot_free(&snap);
+                kk_linux_session_close(&sess);
+                return 1;
             }
         }
         printf("parity-selftest OK\n");

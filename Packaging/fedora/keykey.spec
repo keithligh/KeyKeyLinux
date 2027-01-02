@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           keykey
-Version:        %{?_kk_version}%{!?_kk_version:1.1.4}
+Version:        %{?_kk_version}%{!?_kk_version:1.2.1}
 Release:        1
 Summary:        KeyKey Cantonese-first Traditional Chinese IME (Fedora Workstation GNOME / IBus)
 License:        MIT AND CC0-1.0 AND CC-BY-4.0 AND Apache-2.0 AND Unicode-3.0
@@ -26,7 +26,7 @@ KeyKey is an offline Cantonese-first Traditional Chinese IBus input method
 (Smart Cantonese NewYale default, Mixed Cangjie+Cantonese+EN, RelaxHK,
 NewYale, Quick/Cangjie 3 & 5, 5-Stroke, Orthodox Hanyu Pinyin, Smart and
 Traditional Phonetic, and custom .cin tables) with a floating status bar,
-candidate panel, symbol table, punctuation keyboard, and nine-tab GTK 3
+candidate panel, symbol table, punctuation keyboard, and eight-tab GTK 3
 preferences app. Scoped for Fedora Workstation (GNOME + IBus).
 
 %install
@@ -118,6 +118,10 @@ fi
 %{_datadir}/ibus/component/keykey.xml
 
 %changelog
+* Sat Jan 02 2027 Keith Li <https://keithli.com> - 1.2.1-1
+- Sync upstream KeyKeyWin v1.2.1 (covering v1.1.5, v1.2.0 2027 New Year Release, and v1.2.1): recooked KeyKeyLexicon.klm with 20,296 spoken HK Cantonese sentence bigrams and 18,281-word offline English-to-HK-Cantonese lexicon, opt-level=s release profile, Cantonese-first Space=NextPage default, and 3 SmartCantonese flags default ON (seed-missing-only)
+- Reorder canonical 12 built-in input methods (#1 SmartCantonese -> #2 BlendedMixed -> #3 NewYale single-char table -> #4 RelaxHK) and consolidate GTK 3 Preferences into an 8-tab user-centered layout
+
 * Thu Dec 31 2026 Keith Li <https://keithli.com> - 1.1.4-1
 - Sync upstream KeyKeyWin v1.1.4: opt-in inline Cantonese Jyutping + tone candidate annotations (ShowCantonesePronunciation, Ref: keithligh/KeyKeyLinux#1) and opt-in Spacebar page-cycling for multi-page Associated Phrases (AssociatedPhraseSpacePages, Ref: keithligh/KeyKeyMac#7)
 - Wire both opt-in checkboxes in GTK 3 Preferences and widen candidate annotation buffers to 160 bytes for long Cantonese phrases
